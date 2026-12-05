@@ -1,5 +1,6 @@
+import { fixtureContract } from './support/task-contract.mjs';
 import { test } from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { initializeRepository } from '../skills/gidd/scripts.js/shared/repository-data.mjs';
 import { inspectData } from '../skills/gidd/scripts.js/shared/data-inspection.mjs';
@@ -10,9 +11,6 @@ import { main } from '../skills/gidd/scripts.js/gidd.mjs';
 import { parseConfiguration } from '../skills/gidd/scripts.js/shared/storage.mjs';
 import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
 import { newCreatePending, saveCreatePending, createPendingPath } from '../skills/gidd/scripts.js/shared/create-pending.mjs';
-import { readDraft } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { readPolicy } from '../skills/gidd/scripts.js/shared/policies.mjs';
-import { policySnapshot } from '../skills/gidd/scripts.js/shared/policy-definition.mjs';
 import { assert, bindFixture, existsSync, findGit, fixture, join, mkdirSync, ok, readFileSync, run, snapshot, write, writeResource } from './support/helpers.mjs';
 
 function installation() {
@@ -80,11 +78,11 @@ test('doctor distinguishes pending Issue creation, uncertain remote outcome and 
   const s = installation();
   try {
     await s.init();
-    const storage = { path: s.data }, source = join(s.root, 'draft.md'), policy = policySnapshot(readPolicy('00/00'));
+    const storage = { path: s.data }, source = join(s.root, 'draft.md'), contract = fixtureContract(s.target);
     write(source, '# Create\nAcceptance');
-    const pending = newCreatePending(source, readDraft(source).sha256, '00/00', {
-      schema: 'gidd.task/v1', target_branch: 'main', policy, github_account: 'tester',
-      delivery: { mode: policy.mode, remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+    const pending = newCreatePending(source, createHash('sha256').update(readFileSync(source)).digest('hex'), {
+      schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
+      delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     });
     for (const phase of ['planned', 'creating', 'created', 'ready']) {
@@ -105,10 +103,10 @@ test('doctor reports incomplete task registration and target preparation without
   const s = installation();
   try {
     await s.init();
-    const policy = policySnapshot(readPolicy('00/00')), start = s.native(['rev-parse', 'main']), path = join(s.data, '42/state.json');
-    const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', policy, github_account: 'tester',
+    const contract = fixtureContract(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, '42/state.json');
+    const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', contract, github_account: 'tester',
       registration: { id: randomUUID(), complete: false }, preparation: { start_commit: start, previous_commit: start },
-      delivery: { mode: policy.mode, remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+      delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     };
     write(path, JSON.stringify(task));

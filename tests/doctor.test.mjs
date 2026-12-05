@@ -12,7 +12,6 @@ const checkOrder = [
   'tool.platform', 'tool.js_runtime', 'tool.git', 'tool.gh',
   'folder.git.worktree', 'folder.git.identity', 'folder.gidd',
   'config.toml', 'config.ui.language', 'folder.git.remote', 'folder.gidd.remote',
-  'folder.gidd.policy',
   'tool.gh.account..online', 'folder.git.remote..online',
 ];
 const byId = (report, id) => {
@@ -58,7 +57,7 @@ test('doctor catalog rejects malformed declarations before executing any checks'
       [catalogText.replace('executable = "ensure"', 'executable = "shell"'), 'invalid_command'],
       [catalogText.replace('args = []', 'args = [1]'), 'invalid_syntax'],
       [catalogText.replace('args = []', 'args = ["{untrusted}"]'), 'unknown_placeholder'],
-      [catalogText.replace('required_inputs = ["mode-id"]', 'required_inputs = true'), 'invalid_command'],
+      [catalogText.replace('args = []', 'args = []\nrequired_inputs = true'), 'invalid_command'],
       [catalogText.replace('push.en = "Push permission is not checked."', ''), 'missing_translation'],
       [catalogText.replace('push.en = "Push permission is not checked."', 'push.en = "Unknown report context {id}"'), 'unknown_placeholder'],
       [catalogText.replace('hint.en = "This check is disabled', 'typo.en = "This check is disabled'), 'unknown_field'],

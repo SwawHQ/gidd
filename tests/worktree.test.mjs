@@ -1,3 +1,5 @@
+import { fixtureContract } from './support/task-contract.mjs';
+import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { test } from 'node:test';
 import { realpathSync, symlinkSync, unlinkSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -7,8 +9,6 @@ import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-repo
 import { acquireStorageLock } from '../skills/gidd/scripts.js/shared/managed-storage.mjs';
 import { saveTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { worktreePaths } from '../skills/gidd/scripts.js/shared/git-worktrees.mjs';
-import { policySnapshot } from '../skills/gidd/scripts.js/shared/policy-definition.mjs';
-import { readPolicy } from '../skills/gidd/scripts.js/shared/policies.mjs';
 import { adapter, assert, bindFixture, compile, copySkill, dirname, existsSync, findGit, fixture, initializeDataFixture, join, json, mkdirSync, ok, readFileSync, run, snapshot, write, resourceText, writeResource } from './support/helpers.mjs';
 import { runRepositoryCommand } from './support/repository.mjs';
 
@@ -368,7 +368,7 @@ test('reuse retains a released workspace while a task still references it', asyn
     const first = await s.command('acquire', ['codex/first']);
     const storage = { path: s.state, initialized: true };
     const task = { schema: 'gidd.task/v1', issue: 1, target_branch: 'main',
-      delivery: acquireOptions('codex/first').delivery, policy: policySnapshot(readPolicy('01/00')),
+      delivery: acquireOptions('codex/first').delivery, contract: fixtureContract(s.target, 'direct-merge'),
       github_account: 'fixture', workspace: first.id };
     saveTask(storage, task);
     await s.command('cleanup', ['codex/first']);
@@ -1046,7 +1046,7 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     const env = { PATH: '', GIDD_ISSUE_FIXTURE: issueFile, GIDD_ISSUE_INPUT: inputFile, GIDD_TEST_GIT: s.git, GIDD_TEST_REMOTE: bare };
     const cli = (args, cwd = s.target) => {
       const result = runRepositoryCommand(s.target, args, { cwd, env, entry: join(skill, 'gidd.cmd') });
-      if (/^(?:worktree\.|[0-9]+(?:\.|$)|issue$|gh\.auth$)/.test(args[0]) && !args[0].endsWith('.policy')) {
+      if (/^(?:worktree\.|[0-9]+(?:\.|$)|issue$|gh\.auth$)/.test(args[0])) {
         const report = json(result);
         assert.equal(Object.hasOwn(report, 'reason'), false);
         if (report.status === 'error') {
@@ -1066,16 +1066,17 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     assert.deepEqual(json(ok(cli(['worktree.list']))).worktrees, []);
     assert.equal(json(cli(['worktree.remove', s.target])).details.code, 'worktree_target_repository_protected');
     const caller = join(s.root, 'caller'); s.native(['worktree', 'add', '-b', 'caller', caller, 'main']);
-    assert.equal(json(cli(['7', '--policy', '01/00'], caller)).details.code, 'execution_worktree_unregistered');
+    assert.equal(json(cli(['7'], caller)).details.code, 'execution_worktree_unregistered');
     const bodyFile = join(s.root, 'issue draft.md'), body = '需求与验收\r\n"quoted" $literal `code`\n';
-    write(bodyFile, '# [gidd] 创建测试\n\n' + body);
+    const contents = stringify(fixtureContract(s.target, 'direct-merge', {title: '[gidd] 创建测试', body}));
+    write(bodyFile, contents);
     assert.equal(json(cli(['issue'])).details.code, 'invalid_arguments');
-    const created = json(ok(cli(['issue', '--file', bodyFile, '--policy', '01/00'])));
+    const created = json(ok(cli(['issue', '--file', bodyFile])));
     assert.deepEqual(created.issue, { number: 7, url: 'https://github.com/test/repo/issues/7' });
     assert.equal(created.task, undefined); assert.equal(created.workspace.state, 'assigned');
     assert.deepEqual(JSON.parse(readFileSync(inputFile, 'utf8')), { title: '[gidd] 创建测试', body });
-    assert.equal(readFileSync(bodyFile, 'utf8'), '# [gidd] 创建测试\n\n' + body);
-    const acquired = json(ok(cli(['7', '--policy', '01/00'])));
+    assert.equal(readFileSync(bodyFile, 'utf8'), contents);
+    const acquired = json(ok(cli(['issue', '--file', bodyFile])));
     const acquiredId = readRecords(join(s.state, 'storage.json'), s.state).find(record => record.path === acquired.workspace.path).id;
     assert.equal(acquired.target.path, s.target);
     assert.equal(Object.hasOwn(acquired.target, 'repository'), false);
@@ -1092,7 +1093,7 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     assert.equal(resumed.workspace.head, acquired.workspace.start_commit);
     assert.equal(json(ok(cli(['7'], acquired.workspace.path))).workspace.path, acquired.workspace.path);
     assert.equal(s.readRecord(acquiredId), beforeResume);
-    const duplicate = json(cli(['7', '--policy', '01/00']));
+    const duplicate = json(cli(['issue', '--file', bodyFile]));
     assert.equal(duplicate.status, 'success'); assert.equal(duplicate.workspace.path, acquired.workspace.path);
     const shown = json(ok(cli(['worktree.show', acquired.workspace.path])));
     assert.deepEqual(shown.workspace, resumed.workspace); assert.deepEqual(shown.issue, acquired.issue);
@@ -1130,12 +1131,10 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     ok(cli(['7.cleanup']));
     assert.equal(json(ok(cli(['worktree.remove', relative(s.target, acquired.workspace.path)]))).removed, true);
     define(8, 'direct-commit');
-    ok(cli(['8', '--policy', '00/00']));
+    write(bodyFile, stringify(fixtureContract(s.target, 'direct-commit', {number: 8})));
+    ok(cli(['issue', '--file', bodyFile]));
     const contextPath = join(s.state, '8/state.json'), beforeDuplicate = readFileSync(contextPath, 'utf8');
-    assert.equal(json(ok(cli(['8', '--policy', '00/00']))).workspace.path, s.target);
-    ok(cli(['8.policy.set', '00/04']));
-    assert.match(ok(cli(['8.policy', '--lang', 'zh'])).stdout, /\| commit \| ask \|/);
-    assert.equal(json(cli(['8.policy.set', '01/00'])).details.code, 'task_policy_mode_locked');
+    assert.equal(json(ok(cli(['issue', '--file', bodyFile]))).workspace.path, s.target);
     assert.equal(JSON.parse(readFileSync(contextPath, 'utf8')).github_account, JSON.parse(beforeDuplicate).github_account);
     assert.equal(json(cli(['7.workspace'])).details.code, 'invalid_arguments');
     for (const route of ['workflow.gh.auth', 'workflow.issue', 'workflow.workspace', 'workflow.push', 'workflow.merge', 'workflow.target-sync', 'workflow.close-issue', 'workflow.cleanup'])

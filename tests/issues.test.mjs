@@ -1,49 +1,6 @@
 import { test } from 'node:test';
-import { createHash } from 'node:crypto';
 import { closeIssue, createIssue, readIssue } from '../skills/gidd/scripts.js/shared/issues.mjs';
-import { readDraft } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { assert, fixture, join, readFileSync, write } from './support/helpers.mjs';
-
-test('new Issue drafts normalize the title prefix without changing the source or body', () => {
-  const f = fixture();
-  try {
-    const file = join(f.root, 'draft.md');
-    const body = '# Body heading\r\n正文 $value\n';
-    for (const heading of ['修复登录问题', '[gidd] 修复登录问题', '[GIDD] 修复登录问题', '[gidd][gidd] 修复登录问题']) {
-      for (const separator of ['\n', '\n\n', '\r\n', '\r\n\r\n']) {
-        for (const prefix of ['', '\uFEFF', '\n', '\uFEFF\r\n \t\r\n']) {
-          const source = prefix + '# ' + heading + separator + body;
-          write(file, source);
-          assert.deepEqual(readDraft(file), {
-            title: '[gidd] 修复登录问题', body,
-            sha256: createHash('sha256').update(source).digest('hex'),
-            text: prefix + '# [gidd] 修复登录问题' + separator + body,
-          });
-          assert.equal(readFileSync(file, 'utf8'), source);
-        }
-      }
-    }
-    for (const prefix of ['说明\n', '\n说明\n', '\uFEFF说明\r\n', '---\n']) {
-      const source = prefix + '# 标题\n' + body;
-      write(file, source);
-      assert.throws(() => readDraft(file), /issue_draft_invalid/);
-      assert.equal(readFileSync(file, 'utf8'), source);
-    }
-  } finally { f.dispose(); }
-});
-
-test('Issue drafts reject damaged UTF-8 before accepting a title or body', () => {
-  const f = fixture();
-  try {
-    const file = join(f.root, 'draft.md');
-    for (const bytes of [[0xd6, 0xd0], [0xe4, 0xb8], [0xff]]) {
-      const source = Buffer.concat([Buffer.from('# Title\n\n'), Buffer.from(bytes)]);
-      write(file, source);
-      assert.throws(() => readDraft(file), /issue_draft_invalid/);
-      assert.deepEqual(readFileSync(file), source);
-    }
-  } finally { f.dispose(); }
-});
+import { assert } from './support/helpers.mjs';
 
 test('Issue creation saves intent after remote verification and stops before POST if saving fails', async () => {
   const target = { repository: 'https://github.com/test/repo', hostname: 'github.com' };

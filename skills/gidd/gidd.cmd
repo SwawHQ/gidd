@@ -9,13 +9,7 @@ if /i "%~1"=="bun" goto :tool
 if /i "%~1"=="node" goto :tool
 if exist "%USERPROFILE%\.agents\skills.tools\gidd\bun.link.cmd" goto :bun
 if exist "%USERPROFILE%\.agents\skills.tools\gidd\node.link.cmd" goto :node
-rem Use the same preparer as tools.ensure.cmd without CALL re-expansion.
-set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%GIDD_ENTRY_DIRECTORY%scripts.powershell\bootstrap.ps1" 1>&2
-if errorlevel 1 exit /b %ERRORLEVEL%
-if exist "%USERPROFILE%\.agents\skills.tools\gidd\bun.link.cmd" goto :bun
-if exist "%USERPROFILE%\.agents\skills.tools\gidd\node.link.cmd" goto :node
->&2 echo GIDD: runtime_unavailable. Run tools.ensure.cmd to repair shared tools.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%GIDD_ENTRY_DIRECTORY%scripts.powershell\tool-runtime.ps1" -Unavailable js
 exit /b 2
 :tool
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%GIDD_ENTRY_DIRECTORY%scripts.powershell\tool-runtime.ps1"

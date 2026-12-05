@@ -59,7 +59,6 @@ test('doctor and invalid first task requests leave data absent without a setup c
       assert.equal((await s.invoke(args)).report.details.code, 'invalid_arguments');
     assert.deepEqual(snapshot(s.root), before);
     await s.initialize();
-    assert.equal(existsSync(join(s.data, 'policy-history.jsonl')), false);
     const after = (await s.invoke(['doctor', '--offline'])).report;
     assert.equal(after.checks.find(row => row.id === 'folder.gidd').status, 'ready');
   } finally { s.dispose(); }

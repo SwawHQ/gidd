@@ -1,3 +1,5 @@
+import { stringify } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
+import { fixtureContract } from './task-contract.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../../skills/gidd/scripts.js/commands/issue-task/index.mjs';
 import { parseIssueArguments, issueCommand } from '../../skills/gidd/scripts.js/commands/issue/index.mjs';
 import { worktreeCommand } from '../../skills/gidd/scripts.js/commands/worktree/index.mjs';
@@ -47,9 +49,13 @@ export function installation(t) {
     number, title: '[gidd] Fixture ' + number, node_id: 'I_' + number, state: 'open', html_url: 'https://github.com/test/repo/issues/' + number, body: 'Requirements and acceptance',
   });
   let selected;
-  const select = mode => {
-    const id = { 'direct-commit': '00', 'direct-merge': '01', 'pr-merge': '02' }[mode];
-    selected = id + '/00';
+  const select = mode => { selected = mode; };
+  const contractFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'direct-commit') => {
+    const contract = fixtureContract(target, mode, issue);
+    if (control.mergeMethod) contract.git.merge_method = control.mergeMethod;
+    const path = join(f.root, name + '.toml');
+    write(path, stringify(contract));
+    return path;
   };
   const execute = (exe, args, options) => track(executeCommand(exe, args, { ...options, signal }));
   const executeCommand = async (exe, args, options) => {
@@ -125,35 +131,27 @@ export function installation(t) {
   const invoke = (action, args = [], cwd = target) => {
     signal.throwIfAborted();
     args = [...args];
-    if (action === 'issue' && selected && !args.includes('--policy')) args.push('--policy', selected);
-    const number = action === 'issue' ? null : args.shift();
-    if (action === 'workspace' && !args.includes('--policy')) {
-      const task = readTasks({ path: target + '.gidd' }).find(task => task.issue === Number(number));
-      if (task) args.push('--policy', task.policy.selector);
+    if (action === 'workspace') {
+      const number = Number(args[0]), path = join(f.root, 'existing-' + number + '.toml');
+      if (!existsSync(path)) contractFile('existing-' + number, { number }, args[1]);
+      return invoke('issue', ['--file', path], cwd);
     }
-    const route = action === 'issue' ? action : number + (['status', 'workspace'].includes(action) ? '' : '.' + action);
+    const number = action === 'issue' ? null : args.shift();
+    const route = action === 'issue' ? action : number + (action === 'status' ? '' : '.' + action);
     const command = route === 'issue' ? issueCommand : issueTaskCommand;
     const parsed = route === 'issue' ? parseIssueArguments(route, args) : parseIssueTaskArguments(route, args);
     return track(command(target, parsed, { execute, cwd, signal }).then(workspaceReport));
   };
-  const command = (action, args = [], cwd = target) => {
-    if (action === 'workspace' && !args.includes('--policy') && !readTasks({ path: target + '.gidd' }).some(task => task.issue === Number(args[0]))) {
-      select(plans.get(Number(args[0])) ?? 'direct-commit');
-      args = [...args, '--policy', selected];
-    }
-    return invoke(action, args, cwd);
-  };
-  const create = async (number, policy = selected) => {
-    const draft = join(f.root, 'create-' + number + '.md'), previous = control.nextIssue;
-    const issue = control.issues.get(Number(number));
-    write(draft, '# ' + (issue?.title ?? 'Fixture') + '\n\n' + (issue?.body ?? 'Acceptance'));
+  const create = async (number, mode = selected) => {
+    const previous = control.nextIssue, issue = control.issues.get(Number(number));
+    const file = contractFile('create-' + number, { title: issue?.title ?? 'Fixture', body: issue?.body ?? 'Acceptance' }, mode);
     control.nextIssue = Number(number);
-    try { return await invoke('issue', ['--file', draft, '--policy', policy]); }
+    try { return await invoke('issue', ['--file', file]); }
     finally { control.nextIssue = previous; }
   };
-  const register = async (number, policy = selected) => {
+  const register = async (number, mode = selected) => {
     const previous = control.fetchFailure; control.fetchFailure = true;
-    try { await assert.rejects(invoke('workspace', [number, '--policy', policy]), /delivery_remote_failed/); }
+    try { await assert.rejects(invoke('workspace', [number, mode]), /delivery_remote_failed/); }
     finally { control.fetchFailure = previous; }
     await invoke('cleanup', [number]);
     return invoke('status', [number]);
@@ -168,17 +166,17 @@ export function installation(t) {
     return head;
   };
   async function delivery() {
-    const workspace = await command('workspace', ['7']);
+    const workspace = await invoke('workspace', ['7']);
     control.issues.delete(7); // Later operations must not depend on Issue availability.
     const head = change(workspace.workspace.path);
-    await command('push', ['7'], workspace.workspace.path);
+    await invoke('push', ['7'], workspace.workspace.path);
     native(['merge', '--squash', 'gidd-issue-7']); native(['commit', '-m', 'squash delivery']);
     const merge = native(['rev-parse', 'HEAD']); native(['push', bare, 'main']); native(['reset', '--hard', initial]);
     control.pr = { number: 42, node_id: 'PR_42', state: 'closed', merged: true, merged_at: '2026-10-03T00:00:00Z', merge_commit_sha: merge,
       head: { ref: 'gidd-issue-7', sha: head, repo: { full_name: 'test/repo' } }, base: { ref: 'main', repo: { full_name: 'test/repo' } } };
     return { workspace, head, merge };
   }
-  return { ...f, git, target, bare, initial, native, config, configuration, control, select, invoke, execute, binding, command, create, register, show, change, advanceRemote, delivery, signal, track };
+  return { ...f, git, target, bare, initial, native, config, configuration, control, contractFile, select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
 }
 
 export async function noPreparedResources(s, head) {

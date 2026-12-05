@@ -341,7 +341,7 @@ export async function worktreeCommand(repository, options, { execute, signal, st
       const record = selectRecord(records, options.path);
       if (record.preparation) fail('worktree_preparation_pending');
       return await cleanupWorktree({ repository, record, git, rows, inspect, key, report,
-        save: () => saveRecord(directory, record), execute, signal, account: options.github_account });
+        save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract });
     }
     if (options.action === 'remove') {
       const record = selectRecord(records, options.path);

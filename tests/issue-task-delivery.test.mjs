@@ -4,9 +4,6 @@ import { syncBuiltinESMExports } from 'node:module';
 import { realpathSync, unlinkSync } from 'node:fs';
 import { worktreeCommand } from '../skills/gidd/scripts.js/commands/worktree/index.mjs';
 import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
-import { readPolicy } from '../skills/gidd/scripts.js/shared/policies.mjs';
-import { policySnapshot } from '../skills/gidd/scripts.js/shared/policy-definition.mjs';
-import { recordPolicyUse, policyStorage } from '../skills/gidd/scripts.js/shared/policy-history.mjs';
 import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
 import { installation } from './support/issue-task.mjs';
 
@@ -98,7 +95,7 @@ test('current workspace retains its starting point, pushes only the target and c
     const head = s.change(s.target);
     s.native(['branch', 'other']); s.native(['tag', '-a', 'do-not-push', '-m', 'tag']);
     s.native(['config', 'push.followTags', 'true']); s.native(['config', 'remote.origin.mirror', 'true']);
-    recordPolicyUse(policyStorage(s.target), policySnapshot(readPolicy('02/00')));
+
     const continued = await s.command('status', ['1']);
     assert.equal(continued.workspace.start_commit, s.initial);
     assert.equal(continued.workspace.head, head);
@@ -382,6 +379,7 @@ test('PR proof failures and partial cleanup remain inspectable and retry through
 
 test('PR merge requires a unique current head, confirms delivery and can be safely retried', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['7']);
     s.control.issues.delete(7);
@@ -440,7 +438,7 @@ test('direct-commit closure requires published target commits and preserves the 
     });
     assert.equal(s.control.issues.get(1).state, 'open');
     await s.command('push', ['1']); write(join(s.target, 'keep.tmp'), 'user file');
-    // Existing delivery settings remain authoritative after a policy change.
+    // Existing delivery settings remain authoritative when a different template is selected for a future task.
     s.select('pr-merge');
     const result = await s.command('close-issue', ['1']);
     assert.equal(result.status, 'success'); assert.equal(result.issue_closed, true);
@@ -548,6 +546,7 @@ test('closure detects a concurrent development change before making GitHub mutat
 
 test('PR merge retains rebase and completes synchronization and cleanup', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'rebase';
   try {
     const workspace = await s.command('workspace', ['7']), source = s.change(workspace.workspace.path);
     await s.command('push', ['7']);

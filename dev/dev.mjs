@@ -7,7 +7,7 @@ import { disposeTestProcesses, startTestProcess, testProcessExecutable } from '.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const [command, argument = '', ...extra] = process.argv.slice(2);
-const suites = ['doctor', 'setup', 'process', 'dev', 'skill', 'config', 'github', 'entry', 'policy', 'worktree', 'gh', 'issue', 'issue-task', 'data', 'init'];
+const suites = ['doctor', 'setup', 'process', 'dev', 'skill', 'config', 'github', 'entry', 'contract', 'worktree', 'gh', 'issue', 'issue-task', 'data', 'init'];
 if (process.platform !== 'win32') {
   console.error('Development tests currently require Windows. Other platforms are not yet verified.');
   process.exit(1);
@@ -15,11 +15,11 @@ if (process.platform !== 'win32') {
 if (extra.length || !['.test', '.test-live'].includes(command) ||
     (command === '.test-live' && argument) ||
     (command === '.test' && argument && argument !== 'all' && !suites.includes(argument))) {
-  console.error('Use dev.cmd .test [all|doctor|setup|process|dev|skill|config|github|entry|policy|worktree|gh|issue|issue-task|data|init] or .test-live.');
+  console.error('Use dev.cmd .test [all|doctor|setup|process|dev|skill|config|github|entry|contract|worktree|gh|issue|issue-task|data|init] or .test-live.');
   process.exit(1);
 }
 const files = command === '.test-live' ? ['tests/live.test.mjs'] :
-  (argument && argument !== 'all' ? [argument] : suites).flatMap(suite => suite === 'gh'
+  (argument && argument !== 'all' ? [argument] : suites).flatMap(suite => suite === 'contract' ? ['tests/task-contract.test.mjs', 'tests/contract-registration.test.mjs'] : suite === 'gh'
     ? ['tests/repository-auth.test.mjs', 'tests/gh.test.mjs'] : suite === 'issue'
     ? ['tests/issues.test.mjs', 'tests/issue.test.mjs'] : suite === 'entry'
     ? ['tests/entry.test.mjs', 'tests/repository-entry.test.mjs'] : suite === 'github'
@@ -83,7 +83,7 @@ console.log(`\nSuite summary: ${results.length - failures.length} passed, ${fail
 const quote = value => `'${value.replaceAll("'", "''")}'`;
 for (const { file, seconds } of failures) {
   const rerun = command === '.test-live' ? '.test-live' :
-    `.test-${process.versions.bun ? 'bun' : 'node'} ${file.includes('repository-auth') ? 'gh' : file.includes('issues') ? 'issue' : file.includes('repository-entry') ? 'entry' : file.includes('execution.test') ? 'github' : file.includes('remotes.test') ? 'config' : file.includes('issue-task') ? 'issue-task' : file.split('/').at(-1).replace('.test.mjs', '')}`;
+    `.test-${process.versions.bun ? 'bun' : 'node'} ${file.includes('contract') ? 'contract' : file.includes('repository-auth') ? 'gh' : file.includes('issues') ? 'issue' : file.includes('repository-entry') ? 'entry' : file.includes('execution.test') ? 'github' : file.includes('remotes.test') ? 'config' : file.includes('issue-task') ? 'issue-task' : file.split('/').at(-1).replace('.test.mjs', '')}`;
   console.log(`FAIL ${file} (${seconds}s)\nRerun (PowerShell): & ${quote(fileURLToPath(new URL('../dev.cmd', import.meta.url)))} ${rerun}`);
 }
 process.exit(interrupted ? 130 : failures.length ? 1 : 0);

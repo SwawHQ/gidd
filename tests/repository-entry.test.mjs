@@ -1,11 +1,8 @@
 import { test } from 'node:test';
 import { renameSync } from 'node:fs';
 import { runRepositoryCommand } from './support/repository.mjs';
-import { policySnapshot } from '../skills/gidd/scripts.js/shared/policy-definition.mjs';
-import { loadPolicy } from '../skills/gidd/scripts.js/shared/policies.mjs';
-import { recordPolicyUse, policyStorage } from '../skills/gidd/scripts.js/shared/policy-history.mjs';
 import { adapter, assert, bindFixture, copySkill, dirname, existsSync, findGit, fixture, join, json,
-  mkdirSync, ok, readFileSync, run, snapshot, toolsRoot, write, compile, stub, rmSync, initializeDataFixture } from './support/helpers.mjs';
+  mkdirSync, ok, readFileSync, run, snapshot, toolsRoot, write, rmSync, initializeDataFixture, executionFailure } from './support/helpers.mjs';
 
 function setup() {
   const f = fixture(), git = findGit(), skill = join(f.root, "技能 %GIDD_SENTINEL% ! & ' spaces");
@@ -57,10 +54,7 @@ test('one static entry discovers each calling repository and shares main data wi
     }
     assert.deepEqual(snapshot(s.root), before);
     initializeDataFixture(s.target);
-    recordPolicyUse(policyStorage(s.target), policySnapshot(loadPolicy('00/00')));
-    assert.equal(existsSync(join(s.target + '.gidd', 'policy-history.jsonl')), true);
     assert.equal(existsSync(linked + '.gidd'), false);
-    assert.equal(ok(s.invoke(['policy.history', '--lang', 'zh'], nested)).stdout, '授权方案记录（最新在前，最多200条）：\n00/00\n');
   } finally { s.dispose(); }
 });
 
@@ -79,47 +73,36 @@ test('static entry can move with its skill and preserves argument boundaries', (
   } finally { s.dispose(); }
 });
 
-test('a missing runtime prepares tools and then runs the original command', () => {
-  const s = setup();
+test('a missing runtime stops commands and help without preparing tools', () => {
+  const f = fixture(), skill = join(f.root, "技能 %GIDD_SENTINEL% ! & ' (spaces)");
+  const home = join(f.root, "用户 %GIDD_SENTINEL% ! & ' (spaces)");
   try {
-    const home = join(s.root, 'empty home'), bin = join(s.root, 'native tools'); mkdirSync(join(home, 'AppData/Roaming'), {recursive:true});
-    stub(compile(s.root), join(bin, 'gh.exe'));
-    const result = ok(s.invoke(['policy.deliveries', '--lang', 'zh'], s.root, {
-      USERPROFILE: home, PATH: [dirname(process.execPath), dirname(s.git), bin].join(';'),
-    }));
-    assert.ok(json(result).deliveries.length);
-    assert.match(result.stderr, /gidd.tools\/v1/);
-    const root = toolsRoot(home);
-    for (const name of [process.versions.bun ? 'bun' : 'node', 'git', 'gh']) assert.ok(existsSync(join(root, name + '.link.cmd')));
-    assert.equal(existsSync(s.target + '.gidd'), false);
-    const before = snapshot(s.root);
-    assert.match(ok(s.invoke(['help', 'en'], s.root, {USERPROFILE:home})).stdout, /^GIDD \(/);
-    assert.deepEqual(snapshot(s.root), before);
-  } finally { s.dispose(); }
+    copySkill(skill);
+    mkdirSync(join(home, 'AppData/Roaming'), {recursive:true});
+    write(join(skill, 'scripts.powershell/bootstrap.ps1'), "[Console]::Error.WriteLine('fixture_preparation_failed'); exit 7");
+    const before = snapshot(f.root);
+    for (const args of [[], ['help'], ['--help'], ['-h'], ['doctor', '--offline'], ['task']]) {
+      const result = runRepositoryCommand(f.root, args, {
+        entry: join(skill, 'gidd.cmd'), timeout: 15000,
+        env: { USERPROFILE: home, PATH: dirname(process.execPath), GIDD_SENTINEL: 'must-not-expand' },
+      });
+      assert.equal(executionFailure(result).code, 'runtime_unavailable');
+      assert.deepEqual(result.stderr.trimEnd().split(/\r?\n/), [
+        `GIDD: runtime_unavailable. Run tools.ensure.cmd ("${join(skill, 'tools.ensure.cmd')}") to prepare a JS runtime before using gidd.`,
+        '  Setup: Reuse usable tools from PATH or existing GIDD installations.',
+        '  Download: If no usable version is available, download and set up a portable version.',
+        `  Directory: "${toolsRoot(home)}"`,
+      ]);
+    }
+    assert.deepEqual(snapshot(f.root), before);
+  } finally { f.dispose(); }
 });
 
-test('automatic preparation failure stops once and keeps stdout empty', () => {
-  const s = setup();
-  try {
-    const home = join(s.root, 'empty home'); mkdirSync(join(home, 'AppData/Roaming'), {recursive:true});
-    write(join(s.skill, 'scripts.powershell/bootstrap.ps1'), "[Console]::Error.WriteLine('fixture_preparation_failed'); exit 7");
-    const before = snapshot(s.root), result = s.invoke(['help'], s.target, {USERPROFILE:home});
-    assert.equal(result.status, 7); assert.equal(result.stdout, '');
-    assert.equal(result.stderr.trim(), 'fixture_preparation_failed');
-    assert.deepEqual(snapshot(s.root), before);
-  } finally { s.dispose(); }
-});
-
-test('catalog queries and doctor work without Git bindings or a repository', () => {
+test('doctor works without Git bindings or a repository', () => {
   const s = setup();
   try {
     rmSync(join(toolsRoot(s.root), 'tool-bindings.json'));
     const before = snapshot(s.root);
-    for (const args of [['policy.deliveries'], ['policy.list','00'], ['policy.issue','00/00']]) {
-      const report = json(ok(s.invoke([...args,'--lang','zh'],s.root)));
-      assert.equal(report.scope, undefined);
-    }
-    assert.match(ok(s.invoke(['policy','00/00','--lang','zh'],s.root)).stdout, /步骤与授权/);
     const report = json(s.invoke(['doctor','--offline'],s.root));
     assert.equal(report.schema, 'gidd.doctor/v1');
     assert.ok(report.checks.length > 5);

@@ -1,17 +1,11 @@
+import { fixtureContract } from './support/task-contract.mjs';
 import { test } from 'node:test';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
-import { unlinkSync } from 'node:fs';
 import { repositoryCommandContext } from '../skills/gidd/scripts.js/shared/repository-command.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../skills/gidd/scripts.js/commands/issue-task/index.mjs';
 import { parseGhArguments, ghCommand } from '../skills/gidd/scripts.js/commands/gh/index.mjs';
-import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
 import { repositoryConnection } from '../skills/gidd/scripts.js/shared/repository-remote.mjs';
 import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
 import { readTasks, validTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { readPolicy } from '../skills/gidd/scripts.js/shared/policies.mjs';
-import { policySnapshot } from '../skills/gidd/scripts.js/shared/policy-definition.mjs';
-import { recordPolicyUse, policyStorage, readPolicyHistory } from '../skills/gidd/scripts.js/shared/policy-history.mjs';
 import { assert, existsSync, join, readFileSync, until, write } from './support/helpers.mjs';
 import { installation, noPreparedResources } from './support/issue-task.mjs';
 
@@ -80,16 +74,16 @@ test('task fixture cancels active commands and waits before deleting their files
 });
 
 test('task records require delivery and reject the retired field', () => {
-  const policy = policySnapshot(readPolicy('00/04'));
-  const task = { schema: 'gidd.task/v1', issue: 7, target_branch: 'main', policy, github_account: 'Fixture',
-    delivery: { mode: policy.mode, remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+  const contract = fixtureContract('D:/repo');
+  const task = { schema: 'gidd.task/v1', issue: 7, target_branch: 'main', contract, github_account: 'Fixture',
+    delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
       push: { repository: 'https://github.com/test/repo' } } } };
   assert.equal(validTask(task), true);
-  const { policy: savedPolicy, ...withoutPolicy } = task;
-  assert.equal(validTask({ ...withoutPolicy, flow: savedPolicy }), false);
-  assert.equal(validTask({ ...task, flow: savedPolicy }), false);
-  assert.equal(validTask({ ...withoutPolicy, spec: savedPolicy }), false);
-  assert.equal(validTask({ ...task, spec: savedPolicy }), false);
+  const { contract: savedContract, ...withoutContract } = task;
+  assert.equal(validTask({ ...withoutContract, flow: savedContract }), false);
+  assert.equal(validTask({ ...task, flow: savedContract }), false);
+  assert.equal(validTask({ ...withoutContract, spec: savedContract }), false);
+  assert.equal(validTask({ ...task, spec: savedContract }), false);
   const { delivery, ...fields } = task;
   assert.equal(validTask({ ...fields, workflow: delivery }), false);
   assert.equal(validTask({ ...task, workflow: delivery }), false);
@@ -134,90 +128,6 @@ test('doctor and offline resume reject changed bindings while explicit equivalen
     const changed = report.checks.find(row => row.id === 'folder.gidd.remote');
     assert.equal(changed.status, 'invalid');
     assert.equal(changed.details.issues[0].issue, 1);
-  } finally { await s.dispose(); }
-});
-
-test('task policy changes preserve bindings and history failures restore the previous plan', async (t) => {
-  const s = installation(t);
-  try {
-    const created = await s.register('1', '00/00');
-    assert.equal(created.next, '1 --policy 00.direct-commit/00.auto');
-    const path = join(s.target + '.gidd', '1/state.json'), copy = readFileSync(join(s.target + '.gidd', '1/issue.md'), 'utf8');
-    const original = JSON.parse(readFileSync(path, 'utf8'));
-    write(path, JSON.stringify({ ...original, registration: { ...original.registration, complete: false } }));
-    await assert.rejects(s.invoke('policy.set', ['1', '01/00']), /task_registration_pending/);
-    write(path, JSON.stringify(original));
-    const changed = await s.invoke('policy.set', ['1', '01/00']);
-    assert.equal(changed.policy.mode, 'direct-merge');
-    const record = JSON.parse(readFileSync(path, 'utf8'));
-    assert.equal(record.delivery.mode, 'direct-merge');
-    assert.deepEqual(record.delivery.remote, original.delivery.remote);
-    assert.equal(record.target_branch, original.target_branch);
-    assert.equal(record.github_account, original.github_account);
-    assert.equal(readFileSync(join(s.target + '.gidd', '1/issue.md'), 'utf8'), copy);
-    assert.equal(readPolicyHistory(policyStorage(s.target)).length, 2);
-    const before = readFileSync(path, 'utf8'), history = readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8');
-    await s.invoke('policy.set', ['1', '01/00']);
-    assert.equal(readFileSync(path, 'utf8'), before);
-    assert.equal(readPolicyHistory(policyStorage(s.target)).length, 2);
-    // Bun does not update named builtin imports through syncBuiltinESMExports.
-    if (!process.versions.bun) {
-      const open = fs.openSync;
-      try {
-        fs.openSync = (file, flags, ...args) => {
-          if (String(file).endsWith('policy-history.jsonl') && flags === 'a') throw new Error('injected_history_failure');
-          return open(file, flags, ...args);
-        };
-        syncBuiltinESMExports();
-        await assert.rejects(s.invoke('policy.set', ['1', '00/04']), /injected_history_failure/);
-      } finally { fs.openSync = open; syncBuiltinESMExports(); }
-    }
-    assert.equal(readFileSync(path, 'utf8'), before);
-    assert.equal(readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8'), history);
-    write(join(s.target + '.gidd', 'policy-history.jsonl'), '{}\n');
-    await assert.rejects(s.invoke('policy.set', ['1', '00/04']), /policy_history_invalid/);
-    assert.equal(readFileSync(path, 'utf8'), before);
-    write(join(s.target + '.gidd', 'policy-history.jsonl'), history);
-    const prepared = await s.invoke('workspace', ['1']);
-    assert.equal(prepared.workspace.delivery_mode, 'direct-merge');
-    await assert.rejects(s.invoke('policy.set', ['1', '00/00']), /task_policy_mode_locked/);
-    assert.equal(JSON.parse(readFileSync(path, 'utf8')).workspace, prepared.id);
-    const interrupted = JSON.parse(readFileSync(path, 'utf8')); delete interrupted.workspace;
-    write(path, JSON.stringify(interrupted));
-    assert.equal((await s.invoke('status', ['1'])).workspace.path, prepared.workspace.path);
-    assert.equal(JSON.parse(readFileSync(path, 'utf8')).workspace, undefined);
-    await assert.rejects(s.invoke('policy.set', ['1', '00/00']), /task_policy_mode_locked/);
-    await s.invoke('workspace', ['1']);
-    assert.equal(JSON.parse(readFileSync(path, 'utf8')).workspace, prepared.id);
-    assert.equal(readPolicyHistory(policyStorage(s.target)).length, 2);
-  } finally { await s.dispose(); }
-});
-
-test('prepared task policies change approval points within the same delivery mode offline', async (t) => {
-  const s = installation(t);
-  try {
-    await s.command('workspace', ['1']);
-    const path = join(s.target + '.gidd', '1/state.json'), original = JSON.parse(readFileSync(path, 'utf8'));
-    s.control.calls.length = 0;
-    const changed = await s.invoke('policy.set', ['1', '00/04']);
-    assert.equal(changed.policy.authorization.commit, 'ask');
-    const record = JSON.parse(readFileSync(path, 'utf8'));
-    assert.deepEqual({ ...record, policy: original.policy }, original);
-    assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'fetch', 'ls-remote', 'push'].includes(arg))));
-    assert.equal(s.native(['rev-parse', 'HEAD']), s.initial);
-    assert.equal(readPolicyHistory(policyStorage(s.target)).length, 2);
-    await assert.rejects(s.invoke('workspace', ['1', '--policy', '00/00']), /task_policy_changed/);
-    assert.equal((await s.invoke('workspace', ['1', '--policy', '00/04'])).policy.authorization.commit, 'ask');
-    await assert.rejects(s.invoke('policy.set', ['1', '02/00']), /task_policy_mode_locked/);
-    assert.equal(readPolicyHistory(policyStorage(s.target)).length, 2);
-    const manifest = join(s.target + '.gidd', 'storage.json'), owner = readFileSync(manifest, 'utf8');
-    const state = readFileSync(path, 'utf8');
-    unlinkSync(manifest);
-    try {
-      await assert.rejects(s.invoke('workspace', ['1']), /data_needs_attention/);
-      assert.equal(readFileSync(path, 'utf8'), state);
-      assert.equal(s.native(['rev-parse', 'HEAD']), s.initial);
-    } finally { write(manifest, owner); }
   } finally { await s.dispose(); }
 });
 
@@ -268,19 +178,16 @@ test('released worktree evidence does not become the workspace of a newly regist
     s.select('direct-merge');
     await s.create('2');
     assert.equal((await s.invoke('status', ['2'])).workspace.state, 'assigned');
-    const second = await s.invoke('workspace', ['2']);
+    const second = await s.invoke('status', ['2']);
     assert.equal(second.workspace.path, first.workspace.path);
   } finally { await s.dispose(); }
 });
 
 test('Issue task routes accept numbered commands and reject other command domains', () => {
-  assert.deepEqual(parseIssueTaskArguments('7', ['--policy', '01/00']), { action: 'workspace', issue: 7, policy: '01/00' });
   assert.throws(() => parseIssueTaskArguments('7.workspace', []), /invalid_arguments/);
   assert.deepEqual(parseIssueTaskArguments('7', []), { action: 'status', issue: 7 });
-  assert.deepEqual(parseIssueTaskArguments('7.policy', ['--lang', 'zh']), { action: 'policy', issue: 7, lang: 'zh-CN' });
   assert.throws(() => parseGhArguments('7', []), /invalid_arguments/);
   assert.throws(() => parseGhArguments('issue', []), /invalid_arguments/);
-  assert.deepEqual(parseIssueTaskArguments('7.policy.set', ['01/00']), { action: 'policy.set', issue: 7, policy: '01/00' });
   assert.equal(parseIssueTaskArguments('7.merge', ['--squash']).method, 'squash');
   assert.equal(parseIssueTaskArguments('7.merge', ['--rebase']).method, 'rebase');
   assert.throws(() => parseIssueTaskArguments('7.merge', ['--restart']), /invalid_arguments/);
@@ -290,7 +197,7 @@ test('Issue task routes accept numbered commands and reject other command domain
     for (const number of ['0', '-1', '01', '9007199254740992', 'main', 'D:/repo'])
       assert.throws(() => parseIssueTaskArguments(number + '.' + action, []), /invalid_arguments/);
   for (const [route, args] of [
-    ['issue', ['--file', 'draft']], ['gh.auth', []], ['task', []],
+    ['issue', ['--file', 'draft']], ['gh.auth', []], ['task', ['unexpected']],
     ['7.policy', ['--lang', '']], ['7.policy', ['--lang', '--lang']], ['7.policy', ['--lang']],
     ['7.workspace', ['--resume']], ['7.workspace', ['--file', 'draft']],
     ['7.workspace', ['--policy', '00/00', '--policy', '01/00']], ['7.workspace', ['--policy', '--bad']],
@@ -300,13 +207,12 @@ test('Issue task routes accept numbered commands and reject other command domain
   ]) assert.throws(() => parseIssueTaskArguments(route, args), /invalid_arguments/);
 });
 
-test('task policies and accounts remain independent of later selections and active gh accounts', async (t) => {
+test('task contracts and accounts remain independent of later selections and active gh accounts', async (t) => {
   const s = installation(t);
   try {
-    const registered = await s.command('workspace', ['8', '--policy', '01/00']);
+    const registered = await s.command('workspace', ['8', 'direct-merge']);
     assert.equal(registered.github_account, 'tester');
     const state = join(s.target + '.gidd', '8/state.json'), original = readFileSync(state, 'utf8');
-    recordPolicyUse(policyStorage(s.target), policySnapshot(readPolicy('02/00')));
     s.control.intercept = (exe, args, options) => {
       if (exe !== process.execPath) return;
       if (args[0] === 'config') return { ok: true, text: 'another' };
@@ -315,13 +221,10 @@ test('task policies and accounts remain independent of later selections and acti
       // Fixture API accepts either authenticated identity.
       if (options.env.GH_TOKEN === 'another-token') options.env.GH_TOKEN = 'fixture-token';
     };
-    const second = await s.create('3', '02/00');
+    const second = await s.create('3', 'pr-merge');
     assert.equal(second.github_account, 'another');
-    await assert.rejects(s.invoke('workspace', ['8', '--policy', '02/00']), /task_policy_changed/);
     assert.equal(readFileSync(state, 'utf8'), original);
     assert.equal((await s.invoke('status', ['8'])).github_account, 'tester');
-    const history = readPolicyHistory({ path: s.target + '.gidd' });
-    assert.equal(history.filter(entry => entry.selector === registered.policy.selector).length, 1);
     s.control.calls.length = 0;
     const prepared = await s.command('workspace', ['8']);
     assert.equal(prepared.workspace.delivery_mode, 'direct-merge');
@@ -330,7 +233,6 @@ test('task policies and accounts remain independent of later selections and acti
     await assert.rejects(s.command('close-issue', ['8']), /unexpected_account/);
     assert.equal(JSON.parse(readFileSync(state)).github_account, 'tester');
     await s.command('cleanup', ['8']);
-    assert.deepEqual(readPolicyHistory({ path: s.target + '.gidd' }), history);
   } finally { await s.dispose(); }
 });
 
@@ -362,17 +264,16 @@ test('resume and direct delivery use only local context after Issue edits or cre
   } finally { await s.dispose(); }
 });
 
-test('new workspaces reject closed Issues, missing policies and duplicate bindings', async (t) => {
+test('new workspaces reject closed Issues, detached targets and duplicate bindings', async (t) => {
   const s = installation(t);
   try {
     assert.throws(() => parseIssueTaskArguments('1', ['--policy']), /invalid_arguments/);
     await assert.rejects(s.invoke('status', ['1']), /task_required/);
     s.native(['checkout', '--detach']);
-    await assert.rejects(s.command('workspace', ['1']), /delivery_target_branch_required/);
+    await assert.rejects(s.command('workspace', ['1']), /task_contract_invalid/);
     s.native(['checkout', 'main']);
     s.native(['branch', 'gidd-issue-2']);
     await assert.rejects(s.command('workspace', ['2']), /worktree_branch_exists/);
-    await assert.rejects(s.invoke('workspace', ['1', '--policy', 'invalid-selection']), /policy_/);
     s.control.issues.get(1).state = 'closed';
     await assert.rejects(s.command('workspace', ['1']), /issue_closed/);
     s.control.issues.get(1).state = 'open';
@@ -380,50 +281,5 @@ test('new workspaces reject closed Issues, missing policies and duplicate bindin
     s.control.issues.get(1).state = 'closed';
     assert.equal((await s.command('workspace', ['1'])).issue.number, 1);
     assert.equal((await s.command('status', ['1'])).issue.number, 1);
-  } finally { await s.dispose(); }
-});
-
-test('registered workspaces recover saved policies after presets change or disappear', async (t) => {
-  const s = installation(t);
-  try {
-    const prepared = await s.invoke('workspace', ['8', '--policy', '01/00']);
-    const state = join(s.target + '.gidd', '8/state.json'), saved = JSON.parse(readFileSync(state, 'utf8'));
-    s.control.fetchFailure = true;
-    for (const number of ['2', '10'])
-      await assert.rejects(s.invoke('workspace', [number, '--policy', '01/00']), /delivery_remote_failed/);
-    s.control.fetchFailure = false;
-    const history = readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8');
-    const { copySkill } = await import('./support/helpers.mjs');
-    const { pathToFileURL } = await import('node:url');
-    const skill = join(s.root, 'skill');
-    copySkill(skill);
-    const { issueTaskCommand: copiedCommand } = await import(pathToFileURL(join(skill, 'scripts.js/commands/issue-task/index.mjs')).href);
-    const resume = (number, policy = saved.policy.selector) => s.track(copiedCommand(s.target,
-      parseIssueTaskArguments(number, ['--policy', policy]), { execute: s.execute, cwd: s.target, signal: s.signal }).then(workspaceReport));
-    const preset = join(skill, 'policies', saved.policy.selector + '.toml');
-    const original = readFileSync(preset, 'utf8');
-    const changed = original.replace(/^direct_merge\s*=\s*"auto"/m, 'direct_merge = "ask"');
-    assert.notEqual(changed, original);
-    write(preset, changed);
-    for (const selector of [saved.policy.selector, '01/00']) {
-      const repeated = await resume('8', selector);
-      assert.equal(repeated.workspace.path, prepared.workspace.path);
-      assert.deepEqual(repeated.policy, saved.policy);
-    }
-    assert.deepEqual((await resume('2', '01/00')).policy, saved.policy);
-    await assert.rejects(resume('8', '00/00'), /task_policy_changed/);
-    unlinkSync(preset);
-    assert.deepEqual((await resume('8')).policy, saved.policy);
-    const pending = await s.invoke('status', ['10']);
-    assert.equal(pending.workspace.state, 'needs_check');
-    assert.equal(pending.next, '10 --policy ' + saved.policy.selector);
-    const [number, ...args] = pending.next.split(' ');
-    const completed = workspaceReport(await s.track(copiedCommand(s.target, parseIssueTaskArguments(number, args),
-      { execute: s.execute, cwd: s.target, signal: s.signal })));
-    assert.equal(completed.workspace.state, 'assigned');
-    assert.deepEqual(completed.policy, saved.policy);
-    await assert.rejects(resume('7'), /policy_resources_missing/);
-    assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')), saved);
-    assert.equal(readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8'), history);
   } finally { await s.dispose(); }
 });

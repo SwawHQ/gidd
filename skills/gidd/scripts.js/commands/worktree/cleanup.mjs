@@ -13,7 +13,7 @@ export function validCleanupRecord(value) {
       typeof value.identity === 'string' && remoteAddress(value.identity)?.identity === value.identity);
 }
 
-export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account }) {
+export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract }) {
   const mode = record.delivery.mode;
   if (!record.branch || !record.target_branch || !record.start_commit || record.branch === record.target_branch) fail('worktree_delivery_metadata_missing');
   if (record.cleanup && record.cleanup.mode !== mode) fail('worktree_cleanup_mode_mismatch');
@@ -56,11 +56,11 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
     const commit = await localDeliveryCommit(record, head, target, args => git(repository, args));
     if (record.local_merge && !record.local_merge.commit) record.local_merge = { head, commit };
   } else {
-    connection = await prConnection(repository, execute, signal, { ...record, github_account: account });
+    connection = await prConnection(repository, execute, signal, { ...record, github_account: account, contract });
     if (record.cleanup && record.cleanup.identity !== connection.target.repository) fail('worktree_cleanup_remote_changed');
-    proof = await connection.proof(record, head, record.cleanup?.pr);
+    proof = await connection.proof({ ...record, contract }, head, record.cleanup?.pr);
     await ancestor(proof.merge, target); // includes squash/rebase result in local target
-    const remote = await connection.remoteHead(record.branch);
+    const remote = await connection.remoteHead(contract?.git?.push_branch ?? record.branch);
     if (remote.head !== null && remote.head !== head) fail('worktree_remote_branch_changed');
   }
   // Persist only resource cleanup evidence. On interruption retain the source
@@ -77,7 +77,7 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
     if (changed) fail(changed);
     if (!before.detached) await git(record.path, ['checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', head, '--']);
     progress.detached = true;
-    if (connection) { await connection.removeRemote(record.branch, head); progress.remote_branch_deleted = true; }
+    if (connection) { await connection.removeRemote(contract?.git?.push_branch ?? record.branch, head); progress.remote_branch_deleted = true; }
     const current = await rows(), detached = current.find(item => key(item.path) === key(record.path));
     if (!detached?.detached || detached.head !== head || current.some(row => row.branch === record.branch)) fail('worktree_state_changed');
     const after = await inspect(detached);

@@ -12,7 +12,7 @@ test('authorization route needs no Issue and removed forwarding routes fail as u
   for (const route of ['gh.auth.clear', 'git.auth', 'gh.auth.git.clear'])
     assert.throws(() => parseGhArguments(route, []), /invalid_arguments/);
   const url = pathToFileURL(join(repo, 'skills/gidd/scripts.js/gidd.mjs')).href;
-  for (const command of ['.git', '.gh', 'task']) {
+  for (const command of ['.git', '.gh', 'policy.deliveries']) {
     const result = run(process.execPath, ['--input-type=module', '-e',
       `const {main}=await import(${JSON.stringify(url)}); process.exitCode=await main([${JSON.stringify(command)}]);`]);
     assert.equal(result.status, 2);

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import { unlinkSync } from 'node:fs';
 import { readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { readPolicyHistory } from '../skills/gidd/scripts.js/shared/policy-history.mjs';
 import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
 import { installation, noPreparedResources } from './support/issue-task.mjs';
 
@@ -9,38 +8,36 @@ test('workspace registration retains its plan after preparation fails and repeat
   const s = installation(t);
   try {
     s.control.fetchFailure = true;
-    await assert.rejects(s.invoke('workspace', ['1', '--policy', '01/00']), /delivery_remote_failed/);
+    await assert.rejects(s.invoke('workspace', ['1', 'direct-merge']), /delivery_remote_failed/);
     const registered = await s.invoke('status', ['1']);
     assert.equal(registered.workspace.state, 'needs_check');
     assert.equal(registered.issue.number, 1);
     assert.equal(registered.workspace.delivery_mode, 'direct-merge');
-    assert.equal(registered.next, '1 --policy 01.direct-merge/00.auto');
+    assert.equal(registered.next, 'issue --file <contract>');
     await noPreparedResources(s, s.initial);
     s.control.fetchFailure = false;
     s.select('direct-commit');
     const prepared = await s.invoke('workspace', ['1']);
     assert.equal(prepared.workspace.branch, 'gidd-issue-1');
     const state = readFileSync(join(s.target + '.gidd', '1/state.json'), 'utf8');
-    const history = readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8');
     s.control.calls.length = 0;
     const repeated = await s.invoke('workspace', ['1']);
     assert.equal(repeated.workspace.path, prepared.workspace.path);
     assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
     assert.equal(readFileSync(join(s.target + '.gidd', '1/state.json'), 'utf8'), state);
-    assert.equal(readFileSync(join(s.target + '.gidd', 'policy-history.jsonl'), 'utf8'), history);
   } finally { await s.dispose(); }
 });
 
-test('first registration failures retain the Issue policy in the retry context and release the lock', async (t) => {
+test('first registration failures retain the contract in the retry context and release the lock', async (t) => {
   const s = installation(t);
   try {
     const data = s.target + '.gidd';
     unlinkSync(join(data, 'storage.json'));
-    await assert.rejects(s.invoke('workspace', ['1', '--policy', '00/00']), error => {
+    await assert.rejects(s.invoke('workspace', ['1', 'direct-commit']), error => {
       assert.equal(error.message, 'data_needs_attention');
       assert.equal(error.workspace.issue, 1);
-      assert.equal(error.workspace.policy.selector, '00.direct-commit/00.auto');
-      assert.equal(error.workspace.retry, '1 --policy 00.direct-commit/00.auto');
+      assert.equal(error.workspace.contract.workspace, 'target');
+      assert.equal(error.workspace.retry, 'issue --file <contract>');
       return true;
     });
     assert.equal(existsSync(join(data, '.lock')), false);
@@ -89,8 +86,7 @@ test('failed allocation cleanup retains the Issue plan and permits preparation a
     s.control.intercept = null;
     const resumed = await s.command('workspace', ['2']);
     assert.equal(resumed.workspace.state, 'assigned');
-    assert.deepEqual(resumed.policy, planned.policy);
-    assert.equal(readPolicyHistory({ path: s.target + '.gidd' }).length, 1);
+    assert.deepEqual(resumed.contract, planned.contract);
   } finally { await s.dispose(); }
 });
 
@@ -134,12 +130,16 @@ test('PR preparation checks remote branches; parallel workspaces never share a g
   try {
     s.native(['branch', 'absent']);
     s.native(['checkout', 'absent']);
+    const path = s.contractFile('existing-4', { number: 4 });
+    const mainContract = readFileSync(path, 'utf8');
+    write(path, mainContract.replace('branch = "main"', 'branch = "absent"'));
     await assert.rejects(s.command('workspace', ['4']), /delivery_remote_target_missing/);
     s.native(['checkout', 'main']);
     // Preparation failure retains the plan; changing checkout cannot retarget it.
     const pending = readTasks({ path: s.target + '.gidd' }).find(task => task.issue === 4);
     assert.equal(pending.target_branch, 'absent');
     await s.invoke('cleanup', ['4']);
+    write(path, mainContract);
     s.native(['push', s.bare, 'main:refs/heads/gidd-issue-6']);
     await assert.rejects(s.command('workspace', ['6']), /delivery_remote_branch_exists/);
     const a = await s.command('workspace', ['4']);

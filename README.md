@@ -45,7 +45,7 @@ pr merge 后同步本地目标分支
 
 ## 特性
 
-① 自带 git、gh（GitHub CLI）、bun/node 准备：会优先沿用系统已存在的，缺少时自动下载/设置便携版；放置于：~/.agents/skills.tools/gidd/
+① 自带 git、gh（GitHub CLI）、bun/node 准备：先执行 `tools.ensure.cmd`，会优先沿用系统已存在的，缺少时下载/设置便携版；放置于：~/.agents/skills.tools/gidd/
 
 ② 也可用于 Git/GitHub 操作，如 clone、Issue、PR、Release 等。
 

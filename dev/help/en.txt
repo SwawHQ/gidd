@@ -15,7 +15,7 @@ GIDD repository development (Windows x64 / Windows PowerShell 5.1)
   dev.cmd sys node [args...]  #Run Node from PATH.
 
 Suites: all (default), doctor, setup, process, dev, skill, config,
-github, entry, policy, worktree, gh, issue, issue-task, data, init.
+github, entry, contract, worktree, gh, issue, issue-task, data, init.
 
 No arguments show help. Use .help en or .help zh to select a language.
 .setup and .test-live can download tools. .test does not install tools.

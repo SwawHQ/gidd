@@ -26,7 +26,7 @@ test('test command executes every suite and rejects failures or premature zero e
     write(join(f.root,'dev/node-test.cjs'),readFileSync(join(repo,'dev/node-test.cjs'),'utf8'));
     for (const name of ['test-process.mjs', 'test-process.cs', 'compile-test-process.ps1'])
       write(join(f.root, 'dev', name), readFileSync(join(repo, 'dev', name), 'utf8'));
-    const suites = ['doctor','setup','process','dev','skill','config','remotes','github','execution','entry','repository-entry','policy','worktree','repository-auth','issues','gh','issue','issue-task','issue-task-create','issue-task-prepare','issue-task-delivery','issue-task-merge','data','init'];
+    const suites = ['doctor','setup','process','dev','skill','config','remotes','github','execution','entry','repository-entry','task-contract','contract-registration','worktree','repository-auth','issues','gh','issue','issue-task','issue-task-create','issue-task-prepare','issue-task-delivery','issue-task-merge','data','init'];
     for (const suite of suites) {
       const marker=join(f.root,`${suite}.ran`);
       write(join(f.root,`tests/${suite}.test.mjs`),
@@ -34,7 +34,7 @@ test('test command executes every suite and rejects failures or premature zero e
     }
     const result=run(process.execPath,[runner,'.test']);
     assert.equal(result.status,1,'A failing suite must fail the command');
-    assert.match(result.stdout,/Suite summary: 22 passed, 2 failed/);
+    assert.match(result.stdout,/Suite summary: 23 passed, 2 failed/);
     assert.match(result.stderr,/Test worker did not complete: tests\/entry.test.mjs \(exit 0\)/);
     assert.match(result.stdout,/FAIL tests\/setup.test.mjs \(\d+\.\d+s\)/);
     assert.match(result.stdout,/Rerun \(PowerShell\): .*\.test-(bun|node) setup/);

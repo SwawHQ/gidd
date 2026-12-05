@@ -6,46 +6,48 @@ license: MIT
 
 ## 准备
 
-技能安装目录应存在`gidd.cmd`和`tools.ensure.cmd`命令入口，可以`path/to/gidd/gidd help`、`path/to/gidd/tools.ensure help`查看用法。
+技能安装目录应存在`gidd.cmd`命令入口，使用前先执行一次`gidd doctor --offline`确认环境ok。
 
-使用前先执行一次`gidd doctor --offline`确认环境ok，初次执行会自动准备 git、gh、bun/node（可能下载资源），要手动准备或修复时请使用`tools.ensure.cmd`。
+## 术语
 
-gidd 的相关子命令会沿用 git 设置，只是若存在名为 for.swaw.gidd 的远端会优先应用；gh 账号，则需在仓库中执行一次`gidd gh.auth`请求单独指定授权（需要交互）
+任务目标分支（`target.branch`）：登记任务时，目标仓库主工作区检出的分支。
+
+## 新建任务
+
+按需要的交付模式，选择任务合同模板：
+
+- 在主工作区的任务目标分支上直接开发、提交：`references/contract/direct-commit.toml`
+- 从任务目标分支建立专用工作分支和 worktree（支持并发开发），开发后在本地合并回任务目标分支：`references/contract/direct-merge.toml`
+- 从任务目标分支建立专用工作分支和 worktree，开发后推送工作分支，通过 PR 合并到与任务目标分支同名的远端分支：`references/contract/pr-merge.toml`
+
+
+填写、新建带注释的任务合同 TOML（不要直接改合同模板，在别处建立）。
+
+
+`gidd issue --file <合同路径>`  #新建或关联 Issue，登记任务并返回编号和工作区路径
+
+`gidd <任务编号>.commands`  #查询可用的命令
 
 
 
-## 授权方案
+## 任务继续
 
-Git/GitHub 功能繁多，gidd 预设了一些授权方案（包含`交付模式`和`步骤授权`），以帮助简化与用户的对齐。
+`gidd task`  #列出当前目标仓库已登记、尚未清理的任务及其编号
+`gidd <任务编号>`  #打印任务详情
 
-授权方案按交付模式分组。
+## 特性
 
-- `gidd policy.deliveries`：列出交付模式，例如`00.direct-commit`。
-- `gidd policy.list 00`：列出 `00` 号交付模式下的授权方案。
-- `gidd policy 00/05`：查看`00`号交付模式下的`05`号授权方案。
-- `gidd policy.issue 00/05`：查看该授权方案的 Issue 模板。
-- `gidd policy.history`：查看授权方案选用记录。
+gh 账号，则需在仓库中执行一次`gidd gh.auth`请求单独指定授权
 
-授权方案指定哪些步骤自动执行、哪些步骤需要确认。它用于生成 Agent 执行提示；GIDD 命令本身不会弹出步骤授权确认。配置说明见 [授权方案配置](policies/README.md)。
+gh 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`
 
-## 任务与工作区
-
-`gidd issue --file <文件> --policy <授权方案>` 从 Markdown 创建 Issue、登记任务并准备工作区。`gidd <Issue编号> --policy <授权方案>` 登记已有 Issue，并准备或恢复工作区。
-
-两个命令均返回任务工作区路径。直接提交模式使用目标仓库目录；直接合并和 PR 合并模式领用专用工作树。
-
-- `gidd <Issue编号>`：查看任务和工作区状态。
-- `gidd <Issue编号>.policy`：查看任务保存的授权方案。
-- `gidd <Issue编号>.policy.set <授权方案>`：修改任务的授权方案。
-- 任务交付：编号命令提供推送、合并、目标分支同步、关闭 Issue 和清理功能。
-- 工作树管理：`gidd worktree.list`、`gidd worktree.show <目录>` 和 `gidd worktree.remove <目录>` 提供查询和移除已释放工作区的功能。
-- 输出语言：`gidd lang.set zh|en` 设置全局默认语言。
-
-## 仓库与账号
-
-`gidd gh.auth` 的配置保存在 `<目标仓库>.gidd/gh/`。任务命令使用登记时保存的账号；`gidd gh` 使用当前目录对应配置中的当前账号，保留显式的 `GH_CONFIG_DIR` 和令牌环境变量，`--repo` 不改变配置目录。Git 使用原有身份与凭据。
+git、gh（GitHub CLI）、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
 
 ## 详细帮助
+
+`path/to/gidd/gidd help`
+
+`path/to/gidd/tools.ensure help`
 
 - [命令与参数](references/gidd.help.zh-CN.md)：任务、交付和工具命令。
 - [工具准备参数](references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。
