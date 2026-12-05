@@ -5,6 +5,7 @@ import { locateStorage } from './managed-storage.mjs';
 import { toolEnvironment } from './tools.mjs';
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { toolsRoot } from './storage.mjs';
+import { remoteAddress } from './config.mjs';
 
 // Delivery operations verify repository identities and resolve current
 // transports. Git inherits native credentials; API identity is discovered or task-bound.
@@ -40,8 +41,13 @@ export async function repositoryConnection(repository, { execute, signal, github
       args = ['-c', key + '=', '-c', key + "=!'" + gh + "' auth git-credential", ...args];
       commandEnv = env;
     }
+    const sshPush = tool === 'git' && args[2] === 'push' && remoteAddress(remote.push.url)?.protocol === 'ssh';
+    let writeDenied = false;
     const result = await invoke(bindings[tool].path, args, { cwd, env: commandEnv,
-      signal, timeoutMs: 60000, input });
+      signal, timeoutMs: 60000, input, onStderrLine: sshPush ? line => {
+        if (/^ERROR: Permission to \S+ denied to \S+\.\s*$/i.test(line)) writeDenied = true;
+      } : undefined });
+    if (!result.ok && result.reason === 'command_failed' && writeDenied) throw new Error('push_ssh_write_denied');
     if (!result.ok) throw new Error(result.reason === 'command_failed' ? prefix + '_remote_failed' : result.reason);
     return result.text;
   };

@@ -313,8 +313,18 @@ test('changed configuration, mismatched URLs, branch changes and network failure
     s.native(['checkout', '-b', 'renamed'], a.workspace.path);
     await assert.rejects(s.command('push', ['8']), /workspace_branch_changed/);
     s.native(['checkout', 'gidd-issue-8'], a.workspace.path);
-    s.control.intercept = async (exe, args) => args.includes('push') ? { ok: false, reason: 'command_failed' } : undefined;
+    let diagnostic = 'ERROR: Permission to test/repo.git denied to example.';
+    s.control.intercept = async (exe, args, options) => {
+      if (!args.includes('push')) return;
+      options.onStderrLine?.(diagnostic);
+      return { ok: false, reason: 'command_failed' };
+    };
     await assert.rejects(s.command('push', ['8']), /delivery_remote_failed/);
+    s.native(['config', 'remote.origin.pushurl', 'git@github.com:test/repo.git']);
+    await assert.rejects(s.command('push', ['8']), /push_ssh_write_denied/);
+    diagnostic = 'fatal: Could not read from remote repository.';
+    await assert.rejects(s.command('push', ['8']), /delivery_remote_failed/);
+    s.native(['config', '--unset', 'remote.origin.pushurl']);
     s.control.intercept = null; s.control.fetchFailure = true;
     await assert.rejects(s.command('cleanup', ['8']), /delivery_remote_failed/);
     assert.equal(s.native(['for-each-ref', '--format=%(refname)', 'refs/gidd/']), '');
