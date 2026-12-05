@@ -15,7 +15,7 @@ GIDD 仓库开发（Windows x64 / Windows PowerShell 5.1）
   dev.cmd sys node [参数...]   #运行 PATH 中的 Node。
 
 测试组：all（默认）, doctor, setup, process, dev, skill, config,
-github, entry, policy, worktree, gh, issue, issue-task, data, init.
+github, entry, contract, worktree, gh, issue, issue-task, data, init.
 
 无参数显示帮助。用 .help zh 或 .help en 选择语言。
 .setup 和 .test-live 可以下载工具。.test 不安装工具。

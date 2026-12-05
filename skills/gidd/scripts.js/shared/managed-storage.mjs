@@ -12,10 +12,10 @@ const inside = (parent, child) => {
   const value = relative(canonical(parent), canonical(child));
   return value === '' || !isAbsolute(value) && value !== '..' && !value.startsWith('..' + sep);
 };
-export function readJson(path) {
+export function readJson(path, maxBytes = 1024 * 1024) {
   plainPath(path);
   const stat = lstatSync(path);
-  if (!stat.isFile() || stat.size > 1024 * 1024) fail('data_record_invalid');
+  if (!stat.isFile() || stat.size > maxBytes) fail('data_record_invalid');
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { fail('data_record_invalid'); }
 }
 export function atomicWrite(path, content) {

@@ -17,7 +17,7 @@ export async function prConnection(repository, execute, signal, record) {
   const repo = new URL(target.repository).pathname.slice(1);
   const endpoint = `repos/${repo}/pulls`;
   const branchesMatch = (pr, record) => Number.isSafeInteger(pr?.number) && pr.number > 0 &&
-    pr.head?.ref === record.branch && pr.base?.ref === record.target_branch &&
+    pr.head?.ref === (record.contract?.git?.push_branch ?? record.branch) && pr.base?.ref === record.target_branch &&
     pr.head?.repo?.full_name?.toLowerCase() === repo && pr.base?.repo?.full_name?.toLowerCase() === repo;
   const delivered = (pr, record, head) => branchesMatch(pr, record) && pr.state === 'closed' &&
     !!pr.merged_at && pr.head.sha === head && oid(pr.merge_commit_sha);
@@ -25,7 +25,7 @@ export async function prConnection(repository, execute, signal, record) {
     const candidates = [];
     for (let page = 1; ; page++) {
       if (page > 20) fail('worktree_pr_discovery_incomplete');
-      const query = new URLSearchParams({ state, head: repo.split('/')[0] + ':' + record.branch,
+      const query = new URLSearchParams({ state, head: repo.split('/')[0] + ':' + (record.contract?.git?.push_branch ?? record.branch),
         base: record.target_branch, per_page: '100', page: String(page) });
       const list = await api(endpoint + '?' + query);
       if (!Array.isArray(list)) fail('worktree_pr_response_invalid');

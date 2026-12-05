@@ -1,10 +1,10 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { atomicWrite, initializeStorage, readJson } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { validRemoteBinding } from './remote-binding.mjs';
-import { validPolicySnapshot } from './policy-definition.mjs';
+import { validateTaskContract } from './task-contract.mjs';
 
 const fail = () => { throw new Error('task_invalid'); };
 const number = value => /^[1-9][0-9]*$/.test(String(value)) && Number.isSafeInteger(Number(value));
@@ -19,30 +19,14 @@ export function taskDirectory(storage, issue) {
 }
 export const taskPath = (storage, issue) => join(taskDirectory(storage, issue), 'state.json');
 export const issuePath = (storage, issue) => join(taskDirectory(storage, issue), 'issue.md');
-export function readDraft(path) {
-  plainPath(path);
-  if (!existsSync(path)) throw new Error('issue_draft_missing');
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('issue_draft_invalid');
-  const bytes = readFileSync(path);
-  if (bytes.length > 1024 * 1024) throw new Error('issue_draft_invalid');
-  let text;
-  try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-  catch { throw new Error('issue_draft_invalid'); }
-  const match = /^\uFEFF?(?:[ \t]*\r?\n)*# ([^\r\n]*)(?:\r?\n|$)/.exec(text);
-  if (!match || /[\x00-\x1f\x7f]/.test(match[1])) throw new Error('issue_draft_invalid');
-  const subject = match[1].trim().replace(/^(?:\[gidd\]\s*)+/i, '').trim();
-  if (!subject) throw Object.assign(new Error('issue_title_empty'), { details: { path, title: match[1] } });
-  const title = '[gidd] ' + subject;
-  // Keep the source file untouched. The stored copy uses the submitted title
-  // and preserves the draft's body, line endings and optional UTF-8 BOM.
-  return { title, sha256: createHash('sha256').update(bytes).digest('hex'), body: text.slice(match[0].length).replace(/^\r?\n/, ''),
-    text: text.replace(/^(\uFEFF?(?:[ \t]*\r?\n)*# )[^\r\n]*/, (_, heading) => heading + title) };
-}
 export const saveIssue = (storage, issue, text) => atomicWrite(issuePath(storage, issue), text);
 export function validTask(record) {
+  try {
+    if (validateTaskContract(record.contract) !== record.delivery?.mode || record.contract.target.branch !== record.target_branch ||
+        record.contract.issue.number !== undefined && record.contract.issue.number !== record.issue) return false;
+  } catch { return false; }
   return record?.schema === 'gidd.task/v1' &&
-    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'policy', 'github_account', 'registration', 'preparation'].includes(key)) &&
+    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation'].includes(key)) &&
     (record.registration === undefined || record.registration && Object.keys(record.registration).length === 2 &&
       uuid(record.registration.id) && typeof record.registration.complete === 'boolean') &&
     (record.preparation === undefined || record.preparation &&
@@ -50,7 +34,6 @@ export function validTask(record) {
       oid(record.preparation.start_commit) && oid(record.preparation.previous_commit) &&
       (record.preparation.reference === undefined || typeof record.preparation.reference === 'string' && record.preparation.reference.startsWith('refs/gidd/delivery/') &&
         uuid(record.preparation.reference.slice('refs/gidd/delivery/'.length)))) &&
-    validPolicySnapshot(record.policy) && record.policy.mode === record.delivery?.mode &&
     typeof record.github_account === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/i.test(record.github_account) &&
     typeof record.target_branch === 'string' && !!record.target_branch &&
     !/^[-/.]|[\x00-\x20\x7f\\:]/.test(record.target_branch) && !record.target_branch.startsWith('refs/') &&
@@ -65,8 +48,8 @@ export function readTask(storage, issue) {
   const path = taskPath(storage, issue);
   plainPath(path);
   if (!existsSync(path)) throw new Error('task_required');
-  if (!lstatSync(path).isFile() || lstatSync(path).size > 4096) fail();
-  const record = readJson(path);
+  if (!lstatSync(path).isFile() || lstatSync(path).size > 8 * 1024 * 1024) fail();
+  const record = readJson(path, 8 * 1024 * 1024);
   if (!validTask(record) || record.issue !== Number(issue)) fail();
   return record;
 }

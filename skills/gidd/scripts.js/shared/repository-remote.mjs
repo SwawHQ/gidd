@@ -9,7 +9,8 @@ import { toolsRoot } from './storage.mjs';
 // Delivery operations verify repository identities and resolve current
 // transports. Git inherits native credentials; API identity is discovered or task-bound.
 export async function repositoryConnection(repository, { execute, signal, github = false, prefix = 'delivery', record, branch } = {}) {
-  const needsGh = github;
+  const useGh = record?.contract?.git?.credential_provider === 'gh';
+  const needsGh = github || useGh;
   const bindings = boundTools(toolsRoot(), needsGh ? ['git', 'gh'] : ['git']);
   const invoke = boundExecutor(bindings, execute);
   const inspect = async (path, args) => {
@@ -22,7 +23,7 @@ export async function repositoryConnection(repository, { execute, signal, github
   const target = remoteTarget(remote, record?.github_account);
   let env = noninteractiveEnvironment(bindings.git.path,
     toolEnvironment(bindings.git.path, process.env));
-  if (github) {
+  if (needsGh) {
     const storage = await locateStorage(repository, inspect);
     const selected = await selectRepositoryAccount({ gh: bindings.gh.path, ...target },
       { storage, env, cwd: repository, signal, execute: invoke });
@@ -30,8 +31,16 @@ export async function repositoryConnection(repository, { execute, signal, github
     target.account = selected.identity.details.actual;
   }
   const call = async (tool, args, cwd = repository, input) => {
-    const result = await invoke(bindings[tool].path, args, { cwd, env: tool === 'git'
-      ? noninteractiveEnvironment(bindings.git.path, toolEnvironment(bindings.git.path, process.env)) : env,
+    let commandEnv = tool === 'git' ? noninteractiveEnvironment(bindings.git.path, toolEnvironment(bindings.git.path, process.env)) : env;
+    if (tool === 'git' && useGh && [remote.push.url, remote.fetch.url].some(url => url.startsWith('https://') && args.includes(url))) {
+      const url = [remote.push.url, remote.fetch.url].find(value => args.includes(value));
+      if (new URL(url).hostname !== target.hostname) throw new Error('credential_host_mismatch');
+      const key = 'credential.https://' + target.hostname + '.helper';
+      const gh = bindings.gh.path.replaceAll('\\', '/').replaceAll("'", "'\\''");
+      args = ['-c', key + '=', '-c', key + "=!'" + gh + "' auth git-credential", ...args];
+      commandEnv = env;
+    }
+    const result = await invoke(bindings[tool].path, args, { cwd, env: commandEnv,
       signal, timeoutMs: 60000, input });
     if (!result.ok) throw new Error(result.reason === 'command_failed' ? prefix + '_remote_failed' : result.reason);
     return result.text;

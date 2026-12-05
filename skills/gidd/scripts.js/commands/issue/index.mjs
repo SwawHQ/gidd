@@ -1,37 +1,40 @@
 import { resolve } from 'node:path';
+import { readTaskContract } from '../../shared/task-contract.mjs';
+import { sameRepositoryPath } from '../../shared/repository-command.mjs';
 import { createIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { repositoryCommandContext } from '../../shared/repository-command.mjs';
 import { completeTaskRegistration, prepareTaskRegistration } from '../../shared/task-registration.mjs';
 import { sameRemoteBinding, verifyRemoteBinding } from '../../shared/remote-binding.mjs';
-import { readDraft, readTask, prepareTaskStorage } from '../../shared/task-records.mjs';
+import { readTask, prepareTaskStorage } from '../../shared/task-records.mjs';
 import { createPendingPath, newCreatePending, readCreatePending, sameCreationRequest, saveCreatePending } from '../../shared/create-pending.mjs';
 import { executeTaskOperation } from '../../shared/task-operations.mjs';
 import { withSignals } from '../../shared/signals.mjs';
 
 export function parseIssueArguments(route, args) {
   if (route !== 'issue') throw new Error('invalid_arguments');
-  const result = { action: 'create' }, rest = [...args];
-  while (rest.length) {
-    const flag = rest.shift(), value = rest.shift();
-    if (!['--policy', '--file'].includes(flag) || typeof value !== 'string' || !value.trim() ||
-        value.startsWith('-') || /[\x00-\x1f\x7f]/.test(value) || Object.hasOwn(result, flag.slice(2))) throw new Error('invalid_arguments');
-    result[flag.slice(2)] = value;
-  }
-  if (result.file === undefined) throw new Error('invalid_arguments');
-  return result;
+  if (args.length !== 2 || args[0] !== '--file' || !args[1]?.trim() || args[1].startsWith('-')) throw new Error('invalid_arguments');
+  return { action: 'create', file: args[1] };
 }
 
 export async function issueCommand(repository, options, { execute, signal, cwd = process.cwd() } = {}) {
   if (options.action !== 'create') throw new Error('invalid_arguments');
+  const { contract, mode, path: source, sha256 } = readTaskContract(resolve(cwd, options.file));
+  if (repository && !sameRepositoryPath(repository, contract.target.repository)) throw new Error('repository_root_mismatch');
+  repository = resolve(contract.target.repository);
+  cwd = repository;
+  options = { contract, mode, issue: contract.issue.number };
   const context = await repositoryCommandContext(repository, { execute, signal, cwd, required: false });
   const { storage, lease } = context;
   let task;
   try {
-    // Read the complete body before authentication or remote writes.
-    const source = resolve(cwd, options.file), draft = readDraft(source), sha256 = draft.sha256;
+    if (options.issue) {
+      const report = await executeTaskOperation(repository, { ...options, action: 'workspace' }, { execute, signal, cwd, context });
+      return { ...report, issue_created: false };
+    }
+    const draft = contract.issue;
     let pending = readCreatePending(storage), tasks;
-    if (pending && !sameCreationRequest(pending, source, sha256, options.policy)) {
+    if (pending && !sameCreationRequest(pending, source, sha256)) {
       if (pending.phase === 'created') {
         let saved;
         try { saved = readTask(storage, pending.task.issue); }
@@ -61,7 +64,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
       const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
       task.github_account = connection.target.account;
       if (!pending) {
-        pending = newCreatePending(source, sha256, options.policy, task);
+        pending = newCreatePending(source, sha256, task);
         saveCreatePending(storage, pending);
       }
       const issue = await createIssue(connection, draft.title, draft.body, { beforeWrite: () => {
@@ -72,7 +75,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
       // A changed remote must not replace a task with the same Issue number.
       if (tasks?.some(item => item.issue === task.issue)) throw new Error('issue_registered');
     }
-    task = completeTaskRegistration(storage, task, draft.text);
+    task = completeTaskRegistration(storage, task, '# ' + draft.title + '\n\n' + draft.body);
     const report = await executeTaskOperation(repository, { action: 'workspace', issue: task.issue },
       { execute, signal, cwd, context });
     if (report.status === 'ready') { pending.phase = 'ready'; saveCreatePending(storage, pending); }
@@ -80,9 +83,9 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
   } catch (error) {
     if (task) error.workspace = { ...error.workspace,
       issue: task.issue, target_repository: repository, target_branch: task.target_branch,
-      delivery: task.delivery, policy: task.policy, github_account: task.github_account,
+      delivery: task.delivery, github_account: task.github_account,
       ...(task.issue ? { issue_created: true,
-        ...(error.message === 'issue_registered' ? {} : { retry: task.issue + ' --policy ' + task.policy.selector }) } : {}) };
+        ...(error.message === 'issue_registered' ? {} : { retry: 'issue --file ' + JSON.stringify(source) }) } : {}) };
     throw error;
   } finally { lease.release(); }
 }

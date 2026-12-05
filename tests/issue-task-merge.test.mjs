@@ -31,6 +31,7 @@ test('local merge preserves dirty targets and conflicts, and uses the requested 
 
 test('local squash records the source and result, supports later target commits, and completes delivery', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']);
     s.change(workspace.workspace.path, 'first change');
@@ -75,6 +76,7 @@ test('local merge records accept only completed hashes or a complete recovery pl
 test('local squash preserves additional source work and refuses a reset target', async (t) => {
   for (const change of ['source', 'target']) {
     const s = installation(t);
+    s.control.mergeMethod = 'squash';
     try {
       const workspace = await s.command('workspace', ['2']);
       const source = s.change(workspace.workspace.path);
@@ -97,6 +99,7 @@ test('local squash preserves additional source work and refuses a reset target',
 test('local squash resumes interruptions before staging, before commit, and after commit without duplication', async (t) => {
   for (const interruption of ['before-stage', 'before-commit', 'after-commit']) {
     const s = installation(t);
+    s.control.mergeMethod = 'squash';
     try {
       const workspace = await s.command('workspace', ['2']);
       const source = s.change(workspace.workspace.path);
@@ -130,6 +133,7 @@ test('local squash resumes interruptions before staging, before commit, and afte
 test('local squash does not commit additional staged or unstaged files during recovery', async (t) => {
   for (const staged of [false, true]) {
     const s = installation(t);
+    s.control.mergeMethod = 'squash';
     try {
       const workspace = await s.command('workspace', ['2']); s.change(workspace.workspace.path);
       s.control.intercept = async (exe, args) => args.includes('commit') ? { ok: false, reason: 'command_failed' } : undefined;
@@ -147,6 +151,7 @@ test('local squash does not commit additional staged or unstaged files during re
 
 test('local squash recovers a completed commit before later target commits and can verify without replaying merge', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']); const source = s.change(workspace.workspace.path);
     s.control.intercept = async (exe, args, options) => {
@@ -170,6 +175,7 @@ test('local squash recovers a completed commit before later target commits and c
 
 test('local squash recovery rejects a changed result tree and preserves the working branch', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']); const source = s.change(workspace.workspace.path);
     s.control.intercept = async (exe, args, options) => {
@@ -192,6 +198,7 @@ test('local squash recovery rejects a changed result tree and preserves the work
 
 test('local squash detects conflicts before changing the target', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']); const source = s.change(workspace.workspace.path, 'source work');
     const target = s.change(s.target, 'target work');
@@ -207,6 +214,7 @@ test('local squash detects conflicts before changing the target', async (t) => {
 
 test('local squash refuses to commit if the target checkout switches branches after staging', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']); s.change(workspace.workspace.path);
     s.control.intercept = async (exe, args, options) => {
@@ -225,6 +233,7 @@ test('local squash refuses to commit if the target checkout switches branches af
 
 test('local squash records delivery when the combined change is empty', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']);
     s.native(['commit', '--allow-empty', '-m', 'empty source change'], workspace.workspace.path);
@@ -255,6 +264,7 @@ test('local merge updates an unoccupied target only by fast-forward and leaves t
 
 test('local squash preserves content added in source merge commits', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']), path = workspace.workspace.path;
     s.native(['checkout', '-b', 'topic'], path);
@@ -279,6 +289,7 @@ test('local squash preserves content added in source merge commits', async (t) =
 
 test('local squash uses its planned tree despite user merge configuration', async (t) => {
   const s = installation(t);
+  s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['2']), path = workspace.workspace.path;
     s.change(path, 'first source change');
@@ -311,14 +322,14 @@ test('local merge rejects rebase before changing branches or creating a replay c
     const target = s.native(['rev-parse', 'main']);
     const worktrees = s.native(['worktree', 'list', '--porcelain']);
     s.control.calls.length = 0;
-    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_not_applicable/);
+    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_method_mismatch/);
     assert.equal(s.native(['rev-parse', 'main']), target);
     assert.equal(s.native(['rev-parse', 'gidd-issue-2']), source);
     assert.equal(s.native(['worktree', 'list', '--porcelain']), worktrees);
     assert.equal(s.control.calls.some(args => args.includes('rebase') || args.includes('merge') || args.includes('add')), false);
     assert.equal((await s.show(workspace.workspace.path)).record.local_merge, undefined);
     await s.command('merge', ['2']);
-    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_not_applicable/);
+    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_method_mismatch/);
     assert.equal(s.native(['rev-parse', 'main']), source);
   } finally { await s.dispose(); }
 });

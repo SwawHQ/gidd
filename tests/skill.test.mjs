@@ -1,12 +1,133 @@
 import { test } from 'node:test';
-import { assert, fixture, join, repo, write } from './support/helpers.mjs';
+import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { validateFrontmatter, validateLocalLinks, validateSkill } from '../dev/validate-skill.mjs';
+const deliveryModeNames = ['direct-commit', 'direct-merge', 'pr-merge'];
+import { parse } from '../skills/gidd/scripts.js/vendor/toml.mjs';
+import { remoteAddress } from '../skills/gidd/scripts.js/shared/config.mjs';
 
 const skill = (header = 'name: example\ndescription: A useful skill.', body = '# Instructions\n') => `---\n${header}\n---\n${body}`;
 
 test('GIDD skill metadata and local Markdown links are valid', () => {
   const errors = validateSkill(join(repo, 'skills/gidd'));
   assert.deepEqual(errors, [], errors.join('\n'));
+});
+
+test('task contracts keep the existing delivery and authorization rules', () => {
+  const directory = join(repo, 'skills/gidd/references/contract');
+  const read = name => parse(readFileSync(join(directory, name + '.toml'), 'utf8'));
+  const schema = JSON.parse(readFileSync(join(directory, 'schema.json'), 'utf8'));
+  assert.equal(schema.additionalProperties, false);
+  for (const key of ['mode', 'authorization']) {
+    assert.equal(schema.properties[key], undefined);
+    assert.equal(schema.required.includes(key), false);
+  }
+  for (const key of ['workspace', 'push_from', 'steps']) assert.ok(schema.required.includes(key), key);
+  assert.equal(schema.properties.steps.type, 'array');
+  assert.equal(schema.properties.steps.items.$ref, '#/$defs/step');
+  assert.equal(schema.oneOf.length, deliveryModeNames.length);
+  const stepSchema = schema.$defs.step, grants = schema.$defs.authorization.enum;
+  assert.deepEqual(grants, ['auto', 'ask']);
+  assert.deepEqual(stepSchema.required, ['action', 'authorization']);
+  assert.equal(stepSchema.additionalProperties, false);
+  assert.equal(stepSchema.properties.authorization.$ref, '#/$defs/authorization');
+  assert.equal(stepSchema.properties.error_authorization.$ref, '#/$defs/authorization');
+  const errorRule = stepSchema.allOf[0];
+  assert.deepEqual(errorRule.if.properties.action.enum, ['direct_merge', 'push', 'pr_merge', 'target_sync']);
+  assert.deepEqual(errorRule.then.required, ['error_authorization']);
+  assert.equal(errorRule.else.properties.error_authorization, false);
+  const actions = new Set();
+  for (const [index, mode] of deliveryModeNames.entries()) {
+    const contract = read(mode);
+    const middle = { 'direct-commit': ['push'], 'direct-merge': ['direct_merge', 'push'],
+      'pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
+    const expected = ['development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
+    const rule = schema.oneOf[index];
+    assert.equal(contract.schema, schema.properties.schema.const);
+    assert.equal(contract.mode, undefined);
+    assert.equal(contract.authorization, undefined);
+    assert.equal(contract.workspace, mode === 'direct-commit' ? 'target' : 'worktree');
+    assert.equal(contract.push_from, mode === 'pr-merge' ? 'work' : 'target');
+    assert.equal(rule.properties.workspace.const, contract.workspace);
+    assert.equal(rule.properties.push_from.const, contract.push_from);
+    assert.deepEqual(contract.steps.map(step => step.action), expected);
+    assert.deepEqual(rule.properties.steps.prefixItems.map(item => item.properties.action.const), expected);
+    assert.equal(rule.properties.steps.minItems, expected.length);
+    assert.equal(rule.properties.steps.maxItems, expected.length);
+    for (const [key, field] of Object.entries(schema.properties.target.properties)) {
+      assert.match(contract.target[key], new RegExp(field.pattern));
+    }
+    for (const [key, field] of Object.entries(schema.properties.issue.oneOf[0].properties)) {
+      assert.match(contract.issue[key], new RegExp(field.pattern));
+    }
+    for (const step of contract.steps) {
+      actions.add(step.action);
+      assert.equal(step.authorization, 'ask', mode + ':' + step.action);
+      const error = step.action + '_error', hasError = errorRule.if.properties.action.enum.includes(step.action);
+      assert.deepEqual(Object.keys(step).sort(), (hasError
+        ? ['action', 'authorization', 'error_authorization'] : ['action', 'authorization']).sort());
+      if (hasError) {
+        assert.equal(step.error_authorization, 'ask', mode + ':' + error);
+      }
+    }
+  }
+  assert.deepEqual(new Set(stepSchema.properties.action.enum), actions);
+});
+
+test('optional contract Git examples preserve defaults and mode limits', () => {
+  const directory = join(repo, 'skills/gidd/references/contract');
+  const schema = JSON.parse(readFileSync(join(directory, 'schema.json'), 'utf8'));
+  assert.equal(schema.required.includes('git'), false);
+  assert.equal(schema.required.includes('github'), false);
+  for (const [index, mode] of deliveryModeNames.entries()) {
+    const text = readFileSync(join(directory, mode + '.toml'), 'utf8');
+    const defaults = parse(text);
+    assert.deepEqual(defaults.git, {});
+    assert.deepEqual(defaults.github, {});
+    const filled = parse(text.replace(/^# ((?:credential_provider|fetch_url|fetch_branch|push_url|push_branch|work_branch|merge_method|account)\s*=)/gm, '$1'));
+    const rule = schema.oneOf[index];
+    for (const [key, value] of Object.entries(filled.git)) {
+      const field = schema.properties.git.properties[key];
+      const limit = rule.properties.git?.properties[key];
+      assert.notEqual(limit, false, mode + ':' + key);
+      assert.equal(typeof value, field.type, key);
+      if (field.enum) assert.ok(field.enum.includes(value), key);
+      if (limit?.enum) assert.ok(limit.enum.includes(value), key);
+      if (field.pattern) assert.match(value, new RegExp(field.pattern));
+    }
+    for (const key of ['fetch_url', 'push_url']) {
+      assert.equal(remoteAddress(filled.git[key])?.identity, 'https://github.com/team/repo');
+    }
+    assert.equal(filled.git.push_branch, mode === 'pr-merge' ? 'review/task' : 'release');
+    if (mode === 'pr-merge') assert.notEqual(filled.git.push_branch, filled.target.branch);
+    assert.match(filled.github.account, new RegExp(schema.properties.github.properties.account.pattern));
+    assert.equal(schema.properties.git.properties.credential_provider.default, 'native');
+    if (mode === 'direct-commit') {
+      assert.equal(rule.properties.git.properties.work_branch, false);
+      assert.equal(rule.properties.git.properties.merge_method, false);
+      assert.equal(filled.git.work_branch, undefined);
+      assert.equal(filled.git.merge_method, undefined);
+    } else {
+      assert.equal(filled.git.work_branch, 'task/example');
+      const methods = rule.properties.git?.properties.merge_method?.enum ?? schema.properties.git.properties.merge_method.enum;
+      assert.deepEqual(methods, mode === 'direct-merge' ? ['merge', 'squash'] : ['merge', 'squash', 'rebase']);
+    }
+  }
+});
+
+test('task contract patterns reject empty text and invalid target paths', () => {
+  const schema = JSON.parse(readFileSync(join(repo, 'skills/gidd/references/contract/schema.json'), 'utf8'));
+  const fields = [
+    [schema.properties.target.properties.repository, ['D:/repo', '\\\\server\\share\\repo'], ['', 'repo', 'D:repo', 'D:/repo\nother', 'D:/repo\n', 'D:/repo\r']],
+    [schema.properties.target.properties.branch, ['main', 'feature/task'], ['', 'refs/heads/main', '-main', 'two branches', 'main\n']],
+    [schema.properties.git.properties.push_branch, ['release', 'review/task'], ['', 'refs/heads/release', '-release', 'two branches', 'release\n']],
+    [schema.properties.issue.oneOf[0].properties.title, ['[gidd] 任务'], ['', ' ', 'title\nother', 'title\n']],
+    [schema.properties.issue.oneOf[0].properties.body, ['## 需求\n\n任务说明'], ['', ' \t\r\n']],
+  ];
+  for (const [field, accepted, rejected] of fields) {
+    const pattern = new RegExp(field.pattern);
+    for (const value of accepted) assert.equal(pattern.test(value), true, JSON.stringify(value));
+    for (const value of rejected) assert.equal(pattern.test(value), false, JSON.stringify(value));
+  }
 });
 
 test('frontmatter accepts YAML multiline text, comments and optional metadata under CRLF', () => {

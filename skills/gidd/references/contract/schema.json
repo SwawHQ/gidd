@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GIDD 任务合同",
+  "description": "任务合同直接约定目标仓库、Issue、工作区、推送对象，以及有序步骤和各步骤的授权。",
+  "type": "object",
+  "required": [
+    "schema",
+    "workspace",
+    "push_from",
+    "steps",
+    "target",
+    "issue"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "gidd.task-contract/v1"
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "target",
+        "worktree"
+      ],
+      "description": "开发工作区：target 使用目标仓库主工作区；worktree 使用从目标分支建立的专用工作区。"
+    },
+    "push_from": {
+      "type": "string",
+      "enum": [
+        "target",
+        "work"
+      ],
+      "description": "本地被推送分支：target 使用 target.branch；work 使用专用工作分支。远端接收分支由 git.push_branch 指定，省略时与本地被推送分支同名。"
+    },
+    "steps": {
+      "type": "array",
+      "description": "按数组顺序定义正常步骤。每个动作独立填写授权；支持错误处理的动作还须填写错误处理授权。",
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "repository",
+        "branch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\u0000-\\u001f]*(?![\\s\\S])",
+          "description": "目标仓库主工作区的 Windows 绝对路径。"
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+          "description": "登记时目标仓库主工作区当前检出的分支，后续沿用登记值。"
+        }
+      }
+    },
+    "issue": {
+      "description": "在最终解析的推送目标 GitHub 仓库中新建或查询 Issue。新建使用 title 和 body；关联已有 Issue 仅使用 number，二者互斥。",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "title",
+            "body"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "pattern": "^[^\\u0000-\\u0020\\u007f][^\\u0000-\\u001f\\u007f]*(?![\\s\\S])",
+              "description": "新建 Issue 的标题。"
+            },
+            "body": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "新建 Issue 的 Markdown 正文，按合同模板填写需求、验收清单和完成确认。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "number"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "推送目标 GitHub 仓库中已有的 Issue 编号，登记时读取并保留其远端标题和正文。"
+            }
+          }
+        }
+      ]
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "可选的 Git 约定。来源和推送地址优先取 for.swaw.gidd，否则沿用目标分支的 Git 配置。",
+      "properties": {
+        "credential_provider": {
+          "type": "string",
+          "enum": [
+            "native",
+            "gh"
+          ],
+          "default": "native",
+          "description": "native 沿用 Git 的凭据配置；gh 使用任务选定的 gh 账号提供 HTTPS 凭据，SSH 仍沿用原配置。"
+        },
+        "fetch_url": {
+          "type": "string",
+          "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
+          "description": "可选，更新来源 URL 约束。"
+        },
+        "fetch_branch": {
+          "type": "string",
+          "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+          "description": "可选，更新来源分支约束；省略时沿用目标分支的 upstream 分支，无 upstream 时使用 target.branch。"
+        },
+        "push_url": {
+          "type": "string",
+          "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
+          "description": "可选，推送 URL 约束。"
+        },
+        "push_branch": {
+          "type": "string",
+          "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+          "description": "可选，push 的远端接收分支；省略时与本地被推送分支同名。PR 的源分支使用此值，且不得与 target.branch 相同。"
+        },
+        "work_branch": {
+          "type": "string",
+          "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+          "description": "可选，仅用于本地合并或 PR 模式；省略时在取得 Issue 编号后生成 gidd-issue-<Issue编号>。"
+        },
+        "merge_method": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "squash",
+            "rebase"
+          ],
+          "description": "可选，省略时使用 merge；本地合并仅支持 merge、squash，PR 模式还支持 rebase。"
+        }
+      }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?![\\s\\S])",
+          "description": "可选，gh API 账号登录名；省略时使用仓库已配置账号。Git 凭据默认独立沿用 Git 配置。"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "authorization": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "description": "auto：在前置条件满足及已确认的授权范围内执行；ask：缺少明确授权时请求授权。"
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "action",
+        "authorization"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "development",
+            "internal_acceptance",
+            "add",
+            "commit",
+            "push",
+            "close_issue",
+            "cleanup",
+            "direct_merge",
+            "pr_create",
+            "pr_merge",
+            "target_sync"
+          ],
+          "description": "gidd 已知的固定动作。pr_create 创建或更新 PR；pr_merge 合并 PR。"
+        },
+        "authorization": {
+          "$ref": "#/$defs/authorization"
+        },
+        "error_authorization": {
+          "$ref": "#/$defs/authorization",
+          "description": "处理该动作阻碍时的独立授权，不继承该动作的正常执行授权。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "direct_merge",
+                  "push",
+                  "pr_merge",
+                  "target_sync"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "error_authorization"
+            ]
+          },
+          "else": {
+            "properties": {
+              "error_authorization": false
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "title": "direct-commit",
+      "properties": {
+        "workspace": {
+          "const": "target"
+        },
+        "push_from": {
+          "const": "target"
+        },
+        "steps": {
+          "minItems": 7,
+          "maxItems": 7,
+          "prefixItems": [
+            {
+              "properties": {
+                "action": {
+                  "const": "development"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "internal_acceptance"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "add"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "commit"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "push"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "close_issue"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "cleanup"
+                }
+              }
+            }
+          ]
+        },
+        "git": {
+          "properties": {
+            "work_branch": false,
+            "merge_method": false
+          }
+        }
+      }
+    },
+    {
+      "title": "direct-merge",
+      "properties": {
+        "workspace": {
+          "const": "worktree"
+        },
+        "push_from": {
+          "const": "target"
+        },
+        "steps": {
+          "minItems": 8,
+          "maxItems": 8,
+          "prefixItems": [
+            {
+              "properties": {
+                "action": {
+                  "const": "development"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "internal_acceptance"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "add"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "commit"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "direct_merge"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "push"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "close_issue"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "cleanup"
+                }
+              }
+            }
+          ]
+        },
+        "git": {
+          "properties": {
+            "merge_method": {
+              "enum": [
+                "merge",
+                "squash"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "pr-merge",
+      "properties": {
+        "workspace": {
+          "const": "worktree"
+        },
+        "push_from": {
+          "const": "work"
+        },
+        "steps": {
+          "minItems": 10,
+          "maxItems": 10,
+          "prefixItems": [
+            {
+              "properties": {
+                "action": {
+                  "const": "development"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "internal_acceptance"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "add"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "commit"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "push"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "pr_create"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "pr_merge"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "target_sync"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "close_issue"
+                }
+              }
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "cleanup"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

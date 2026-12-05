@@ -1,0 +1,58 @@
+# 任务合同：在专用工作树开发，本地合并回目标分支。
+# 复制到其他目录填写，不要直接修改模板。
+schema = "gidd.task-contract/v1" # 必填，字符串：固定的合同格式标识。
+workspace = "worktree" # 必填，字符串：target 使用主工作区；worktree 使用专用工作区。
+push_from = "target" # 必填，字符串：target 推送目标分支；work 推送专用工作分支。
+
+# 必填，有序步骤列表；数组顺序就是正常执行顺序。
+# 每步 authorization 均必填；error_authorization 仅在支持错误处理的动作上必填。
+# auto：在已确认的授权范围内执行；ask：缺少明确授权时请求授权。
+steps = [
+  { action = "development",         authorization = "ask" }, # 开发
+  { action = "internal_acceptance", authorization = "ask" }, # 内部验收
+  { action = "add",                 authorization = "ask" }, # 暂存
+  { action = "commit",              authorization = "ask" }, # 提交
+  { action = "direct_merge",        authorization = "ask", error_authorization = "ask" }, # 本地合并
+  { action = "push",                authorization = "ask", error_authorization = "ask" }, # 推送
+  { action = "close_issue",         authorization = "ask" }, # 关闭 Issue
+  { action = "cleanup",             authorization = "ask" }, # 清理
+]
+
+[target]
+repository = "D:/path/to/repository" # 必填，字符串：目标仓库主工作区的绝对路径。
+branch     = "main" # 必填，字符串：登记时主工作区当前检出的分支。
+
+[issue]
+# Issue 在最终解析的推送目标 GitHub 仓库中新建或查询。
+# number = 123 # Issue 编号（正整数），关联已有 Issue 时必填，否则删除此字段。
+title = "[gidd] 任务标题" # 新建 Issue 时必填，非空字符串。number 存在时应删除 title 和 body。
+# 新建 Issue 时必填，字符串：Markdown 正文，可直接换行填写。
+body = '''
+## 需求
+
+说明任务目标、变更范围和不涉及的事项。
+
+## 验收清单
+
+- [ ] 写出可验证的完成结果。
+  验证：写出检查方法或命令及预期结果。
+
+## 完成确认
+
+- [ ] 全部需求已通过验收，并按本任务合同完成交付。
+'''
+
+[git]
+# 以下字段均可选；来源和推送地址优先取 for.swaw.gidd，否则沿用目标分支的 Git 配置。
+# 填写 fetch_url、fetch_branch、push_url 时，用于核对实际解析结果；不一致则报错。
+# credential_provider = "native" # 字符串；native | gh；默认沿用 Git，gh 仅提供 HTTPS 凭据。
+# fetch_url    = "https://github.com/team/repo.git" # 字符串：更新来源 URL。
+# fetch_branch = "main" # 字符串：更新来源分支；默认 upstream 分支，无 upstream 时用 target.branch。
+# push_url     = "https://github.com/team/repo.git" # 字符串：推送 URL。
+# push_branch  = "release" # 可选，字符串：远端接收分支；默认与本地被推送分支同名。
+# work_branch  = "task/example" # 字符串：专用工作分支名；默认 gidd-issue-<Issue编号>。
+# merge_method = "merge" # 字符串；merge | squash；默认 merge。
+# push：target.branch 推送到 push_branch；省略时推送到远端同名分支。
+
+[github]
+# account = "your-account" # 可选，字符串：gh API 账号登录名；默认沿用仓库已配置账号。

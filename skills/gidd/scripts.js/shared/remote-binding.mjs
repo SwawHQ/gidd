@@ -76,6 +76,9 @@ export function sameRemoteBinding(left, right) {
 
 export async function verifyRemoteBinding(git, path, record) {
   const actual = await resolveRemoteBinding(git, path, record.target_branch);
+  const constraints = record.contract?.git;
+  if (constraints?.fetch_url !== undefined && constraints.fetch_url !== actual.fetch.url ||
+      constraints?.push_url !== undefined && constraints.push_url !== actual.push.url) throw new Error('delivery_remote_changed');
   if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
   });

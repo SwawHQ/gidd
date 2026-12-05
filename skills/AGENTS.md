@@ -1,14 +1,11 @@
-# 授权方案配置
+# 任务合同
 
-授权方案包含交付模式和步骤授权。授权方案文件位于 `gidd/policies/<编号.交付模式名>/<授权方案名>.toml`，只维护 `[authorization]`。交付模式编号取目录的两位数字前缀，初始为 `00`～`02`，不在代码或 TOML 中重复定义；编号和模式名各自唯一。所属交付模式的 `description.toml` 维护 `[authorization_schema]`、双语 `description` 一句话简介，以及 `[issue_template]` 相对路径。交付模式不另设标题或长正文，具体约定放在对应环节的参考经验中。三种交付模式决定固定步骤，schema 只约束授权值，不能通过字段顺序改变步骤。
+任务合同位于 `gidd/references/contract/`，由 `gidd issue --file <合同路径>` 读取。格式标识为 `gidd.task-contract/v1`，以 `workspace`、`push_from` 和有序 `steps` 数组定义交付，另含 `[target]`、`[issue]` 及可选的 `[git]`、`[github]`。字段说明维护在模板注释中，结构约束见 `schema.json`；模板文件名不参与执行判断。
 
-共用的环节参考经验位于 `gidd/references/steps/`。每个环节维护一份 TOML，使用 `[zh-CN."*"]`、`[en."*"]` 等表按模式选择 `title` 和 `body`；只有 `*` 是通配符，完整匹配去掉目录编号后的模式名。双语的模式集合须一致，不能有重叠匹配。正文参考已有经验，以几句话说明该环节的动作与约定，不套固定栏目，不决定授权。
+`steps` 每项必填 `action` 和 `authorization`，数组顺序决定执行顺序。`direct_merge`、`push`、`pr_merge`、`target_sync` 必须另填 `error_authorization`，其他动作不得填写。授权值为 `auto` 或 `ask`；正常执行与错误处理分别授权，PR 创建或更新与合并也分别授权。
 
-环节经验只说明 GIDD 工具和资源的特有用法；不重复通用 Git/GitHub 操作。无需补充说明的环节可以不设文件，或将正文留空，生成器仍会列出该环节及其授权。中文未定稿前，英文模式简介、经验标题和正文保留为空。模式简介为空的语言暂不能生成提示，不要为通过检查而补造翻译或混用语言。其他授权方案草稿不应阻断所选授权方案。
+`[git]` 保存凭据、来源、推送和合并约定，`[github]` 保存 API 账号。远端优先取 `for.swaw.gidd`，否则沿用目标分支的 Git 配置。`workspace = "worktree"` 使用专用工作分支，优先采用 `git.work_branch`，省略时命名为 `gidd-issue-<Issue编号>`；合并方式由 `git.merge_method` 指定。
 
-`gidd policy.deliveries` 列出交付模式，`policy.list <mode-id>` 列出授权方案，`policy <mode-id>/<name> --lang zh|en` 生成完整提示。生成器负责步骤、授权说明与适用经验的组装，不再使用 Markdown include 或命令占位符替换。Issue 模板命令始终绑定本次选择的授权方案和语言。
+`push_from` 以 `target` 或 `work` 选择本地被推送分支。远端接收分支优先采用 `git.push_branch`，省略时与本地被推送分支同名。PR 的远端目标分支必须与本地目标分支同名，且不能作为 PR 流程的推送接收分支。PR 源分支、交付核验和远端分支清理使用已登记的实际远端分支。
 
-具体定义见 [policies/README.md](gidd/policies/README.md) 和 [steps/README.md](gidd/references/steps/README.md)。
-
-
-含 merge 的交付模式使用专用工作分支，命名为 gidd-issue-<Issue编号>。push 时，本地源分支与远端目标分支必须同名
+登记时保存合同约定与实际资源，修改原合同不自动改变已登记任务。中断重跑继续原请求；远端创建结果不明时先核对，避免重复创建 Issue。

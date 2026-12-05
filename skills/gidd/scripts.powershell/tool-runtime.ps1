@@ -1,5 +1,18 @@
-param([ValidateSet('','node','bun')][string]$Unavailable = '')
+param([ValidateSet('','node','bun','js')][string]$Unavailable = '')
 $ErrorActionPreference = 'Stop'
+if ($Unavailable -eq 'js') {
+    # Set the redirected stream encoding without changing the console code page.
+    if ([Console]::IsErrorRedirected) {
+        [Console]::SetError([IO.StreamWriter]::new([Console]::OpenStandardError(), [Text.UTF8Encoding]::new($false)))
+    }
+    $ensure = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../tools.ensure.cmd'))
+    [Console]::Error.WriteLine('GIDD: runtime_unavailable. Run tools.ensure.cmd ("' + $ensure + '") to prepare a JS runtime before using gidd.')
+    [Console]::Error.WriteLine('  Setup: Reuse usable tools from PATH or existing GIDD installations.')
+    [Console]::Error.WriteLine('  Download: If no usable version is available, download and set up a portable version.')
+    [Console]::Error.WriteLine('  Directory: "' + (Join-Path $env:USERPROFILE '.agents/skills.tools/gidd') + '"')
+    [Console]::Error.Flush()
+    exit 2
+}
 $env:PSModulePath = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/Modules'
 foreach ($file in @('_process.ps1','_managed.ps1','_tools.ps1','_bootstrap.ps1')) {
     . (Join-Path $PSScriptRoot "lib/$file")
