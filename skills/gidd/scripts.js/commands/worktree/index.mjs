@@ -109,9 +109,9 @@ export async function worktreeCommand(repository, options, { execute, signal, st
   const bindings = boundTools(toolsRoot(), ['git']);
   const invoke = boundExecutor(bindings, execute);
   const env = { ...noninteractiveEnvironment(bindings.git.path, process.env), GIT_NO_LAZY_FETCH: '1' };
-  const git = async (path, args) => {
+  const git = async (path, args, onStdoutLine) => {
     const result = await invoke(bindings.git.path, ['-C', path, '-c', 'core.hooksPath=NUL', ...args],
-      { env, signal, timeoutMs: 120000 });
+      { env, signal, timeoutMs: 120000, onStdoutLine });
     if (!result.ok) fail(result.reason === 'command_failed' ? 'worktree_git_failed' : result.reason);
     return result.text;
   };
@@ -219,7 +219,6 @@ export async function worktreeCommand(repository, options, { execute, signal, st
         if (!argument(name) || name.startsWith('refs/')) fail('worktree_branch_invalid');
         await git(repository, ['check-ref-format', 'refs/heads/' + name]);
       }
-      const branches = (await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/'])).split('\n');
       const pending = records.filter(item => item.preparation && item.issue === options.issue);
       if (pending.length > 1) fail('worktree_selector_ambiguous');
       let record = pending[0] ?? records.find(item => !item.ready_head && !item.cleanup && item.issue === options.issue && item.branch === options.branch);
@@ -229,9 +228,15 @@ export async function worktreeCommand(repository, options, { execute, signal, st
             (options.expected_start !== undefined && options.expected_start !== record.start_commit)) fail('worktree_preparation_mismatch');
         start = record.start_commit;
       } else {
-        if (branches.some(ref => ref.toLowerCase() === ('refs/heads/' + options.branch).toLowerCase())) fail('worktree_branch_exists');
+        const candidate = ('refs/heads/' + options.branch).toLowerCase(), baseRef = 'refs/heads/' + base;
+        let occupied = false, baseExists = false;
+        await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/'], ref => {
+          if (ref.toLowerCase() === candidate) occupied = true;
+          if (ref === baseRef) baseExists = true;
+        });
+        if (occupied) fail('worktree_branch_exists');
         if (records.some(item => item.cleanup && !item.ready_head && item.branch?.toLowerCase() === options.branch.toLowerCase())) fail('worktree_cleanup_pending');
-        if (!branches.includes('refs/heads/' + base)) fail('worktree_base_missing');
+        if (!baseExists) fail('worktree_base_missing');
         start = await git(repository, ['rev-parse', '--verify', 'refs/heads/' + base + '^{commit}']);
         // Save the verified tip once; retries never switch to a newer target.
         if (options.expected_start !== undefined && options.expected_start !== start) fail('delivery_target_changed');
@@ -341,7 +346,8 @@ export async function worktreeCommand(repository, options, { execute, signal, st
       const record = selectRecord(records, options.path);
       if (record.preparation) fail('worktree_preparation_pending');
       return await cleanupWorktree({ repository, record, git, rows, inspect, key, report,
-        save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract });
+        save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract,
+        publishedHead: options.published_head });
     }
     if (options.action === 'remove') {
       const record = selectRecord(records, options.path);

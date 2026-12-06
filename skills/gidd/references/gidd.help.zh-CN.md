@@ -7,12 +7,13 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd doctor --offline                                 #仅检查本地；可配合 --lang zh|en
   gidd gh.auth                                          #交互登录并选择本仓库的 GitHub 账号
   gidd gh.auth.git                                      #让本仓库 Git 的 HTTPS 操作使用 gh 授权
-  gidd issue --file <contract.toml>               #按合同新建或关联 Issue，登记任务并准备工作区
-  gidd task                                           #列出当前仓库尚未清理的任务
+  gidd issue --file <contract.toml>                     #按合同新建或关联 Issue，登记任务并准备工作区
+  gidd task                                             #列出当前仓库尚未清理的任务
   gidd <Issue编号>                                      #查看任务和工作区的本地状态
-  gidd <任务编号>.commands                                #列出该任务适用的 GIDD 命令
+  gidd <任务编号>.commands                              #列出该任务适用的 GIDD 命令
   gidd <Issue编号>.push                                 #按交付模式推送工作分支或目标分支
-  gidd <Issue编号>.merge                              #按合同约定的方式合并
+  gidd <Issue编号>.pr-create [--ready <PR编号>]         #创建草稿 PR，或将指定 PR 标记为可审查
+  gidd <Issue编号>.merge [--message <标题>]             #按合同约定的方式合并
   gidd <Issue编号>.target-sync                          #PR 合并后，同步本地目标分支
   gidd <Issue编号>.close-issue                          #按交付模式核验无误后关闭 Issue
   gidd <Issue编号>.cleanup                              #清理任务记录、工作分支（若有），释放工作区

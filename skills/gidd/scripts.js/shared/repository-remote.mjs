@@ -6,13 +6,48 @@ import { toolEnvironment } from './tools.mjs';
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { toolsRoot } from './storage.mjs';
 import { remoteAddress } from './config.mjs';
+import { githubEnvironment } from './execution-env.mjs';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+
+const helper = fileURLToPath(new URL('./task-git-credential.sh', import.meta.url));
+const quote = value => "'" + value.replaceAll('\\', '/').replaceAll("'", "'\\''") + "'";
+
+// Git HTTP accumulates extraHeader values in config order. A less specific
+// URL match is skipped after a more specific one, and an empty value resets the list.
+async function transportHeaders(git, url) {
+  // The final marker gives --get-regexp a match even for an empty configuration.
+  const text = await git(['-c', 'http.extraHeader=', 'config', '--null', '--get-regexp', '^http\\.(.*\\.)?extraheader$']);
+  const entries = text.split('\0');
+  const headers = [];
+  const probeSection = 'gidd' + randomUUID();
+  let previous = 'http';
+  // Skip the final marker and the empty field after its NUL terminator.
+  for (const entry of entries.slice(0, -2)) {
+    const split = entry.indexOf('\n');
+    if (split < 0) throw new Error('delivery_http_header_invalid');
+    const scope = entry.slice(0, split - '.extraheader'.length);
+    if (scope !== previous) {
+      // Let Git compare URL patterns, including wildcards, paths and ports.
+      const probe = key => probeSection + key.slice(4) + '.selected';
+      const match = await git(['-c', probe(previous) + '=old', '-c', probe(scope) + '=new',
+        'config', '--get-urlmatch', probeSection + '.selected', url]);
+      if (match !== 'new') continue;
+      previous = scope;
+    }
+    const value = entry.slice(split + 1);
+    if (!value) headers.length = 0;
+    else if (/[\r\n]/.test(value)) throw new Error('delivery_http_header_invalid');
+    else if (!/^\s*authorization\s*[:;]/i.test(value)) headers.push(value);
+  }
+  return headers;
+}
 
 // Delivery operations verify repository identities and resolve current
 // transports. Git inherits native credentials; API identity is discovered or task-bound.
 export async function repositoryConnection(repository, { execute, signal, github = false, prefix = 'delivery', record, branch } = {}) {
   const useGh = record?.contract?.git?.credential_provider === 'gh';
-  const needsGh = github || useGh;
-  const bindings = boundTools(toolsRoot(), needsGh ? ['git', 'gh'] : ['git']);
+  const bindings = boundTools(toolsRoot(), ['git']);
   const invoke = boundExecutor(bindings, execute);
   const inspect = async (path, args) => {
     const result = await invoke(bindings.git.path, ['-C', path, ...args],
@@ -24,22 +59,39 @@ export async function repositoryConnection(repository, { execute, signal, github
   const target = remoteTarget(remote, record?.github_account);
   let env = noninteractiveEnvironment(bindings.git.path,
     toolEnvironment(bindings.git.path, process.env));
-  if (needsGh) {
+  let gh;
+  async function authorize() {
+    if (gh) return;
+    const executable = boundTools(toolsRoot(), ['gh']).gh.path;
     const storage = await locateStorage(repository, inspect);
-    const selected = await selectRepositoryAccount({ gh: bindings.gh.path, ...target },
+    const selected = await selectRepositoryAccount({ gh: executable, ...target },
       { storage, env, cwd: repository, signal, execute: invoke });
     env = selected.env;
     target.account = selected.identity.details.actual;
+    gh = executable;
   }
+  if (github) await authorize();
   const call = async (tool, args, cwd = repository, input) => {
     let commandEnv = tool === 'git' ? noninteractiveEnvironment(bindings.git.path, toolEnvironment(bindings.git.path, process.env)) : env;
-    if (tool === 'git' && useGh && [remote.push.url, remote.fetch.url].some(url => url.startsWith('https://') && args.includes(url))) {
-      const url = [remote.push.url, remote.fetch.url].find(value => args.includes(value));
+    if (tool === 'git' && useGh) commandEnv = githubEnvironment(target, commandEnv);
+    const url = tool === 'git' && useGh && [remote.push.url, remote.fetch.url].find(
+      value => remoteAddress(value)?.protocol === 'https' && args.includes(value));
+    if (url) {
       if (new URL(url).hostname !== target.hostname) throw new Error('credential_host_mismatch');
+      await authorize();
       const key = 'credential.https://' + target.hostname + '.helper';
-      const gh = bindings.gh.path.replaceAll('\\', '/').replaceAll("'", "'\\''");
-      args = ['-c', key + '=', '-c', key + "=!'" + gh + "' auth git-credential", ...args];
-      commandEnv = env;
+      const command = [helper, gh, target.hostname, target.account].map(quote).join(' ');
+      // Git can send a configured Authorization header before consulting the credential helper.
+      const headerKey = 'http.' + url + '.extraHeader';
+      const headers = await transportHeaders(query => inspect(args[0] === '-C' ? args[1] : cwd, query), url);
+      const headerArgs = ['-c', headerKey + '='];
+      for (const [index, header] of headers.entries()) {
+        const variable = 'GIDD_HTTP_HEADER_' + index;
+        commandEnv[variable] = header;
+        headerArgs.push('--config-env=' + headerKey + '=' + variable);
+      }
+      args = [...headerArgs, '-c', key + '=', '-c', key + '=!sh ' + command, ...args];
+      commandEnv.GH_CONFIG_DIR = env.GH_CONFIG_DIR;
     }
     const sshPush = tool === 'git' && args[2] === 'push' && remoteAddress(remote.push.url)?.protocol === 'ssh';
     let writeDenied = false;
@@ -59,5 +111,15 @@ export async function repositoryConnection(repository, { execute, signal, github
     Object.assign(target, remoteTarget(actual, target.account));
   };
   if (github) await verifyRemote();
-  return { target, remote, git, verifyRemote, call };
+  async function branchHead(branch, direction = 'push') {
+    await verifyRemote();
+    const ref = 'refs/heads/' + branch;
+    const text = await git(repository, ['ls-remote', '--refs', remote[direction].url, ref]);
+    if (!text) return null;
+    const [head] = text.split('\t');
+    if (text !== head + '\t' + ref || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head))
+      throw new Error('delivery_remote_response_invalid');
+    return head;
+  }
+  return { target, remote, git, verifyRemote, call, branchHead };
 }

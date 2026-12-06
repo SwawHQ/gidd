@@ -39,13 +39,13 @@ test('local squash records the source and result, supports later target commits,
     write(join(s.target, 'target-only.txt'), 'target work\n');
     s.native(['add', 'target-only.txt']); s.native(['commit', '-m', 'target work']);
     const previous = s.native(['rev-parse', 'HEAD']);
-    const merged = await s.command('merge', ['2', '--squash', '--message', 'feat: deliver the task']);
+    const merged = await s.command('merge', ['2', '--message', 'feat: deliver the task']);
     const commit = merged.merge_commit;
     assert.equal(s.native(['log', '-1', '--format=%P']), previous);
     assert.equal(s.native(['log', '-1', '--format=%s']), 'feat: deliver the task');
     assert.notEqual(commit, source);
     assert.deepEqual((await s.show(workspace.workspace.path)).record.local_merge, { head: source, commit });
-    assert.equal((await s.command('merge', ['2', '--squash'])).already_merged, true);
+    assert.equal((await s.command('merge', ['2'])).already_merged, true);
     assert.equal((await s.command('merge', ['2'])).merge_commit, commit);
     write(join(s.target, 'later.txt'), 'later work\n');
     s.native(['add', 'later.txt']); s.native(['commit', '-m', 'later target work']);
@@ -80,7 +80,7 @@ test('local squash preserves additional source work and refuses a reset target',
     try {
       const workspace = await s.command('workspace', ['2']);
       const source = s.change(workspace.workspace.path);
-      await s.command('merge', ['2', '--squash']);
+      await s.command('merge', ['2']);
       await s.command('push', ['2']);
       if (change === 'source') s.change(workspace.workspace.path, 'additional work');
       else s.native(['reset', '--hard', s.initial]);
@@ -89,7 +89,7 @@ test('local squash preserves additional source work and refuses a reset target',
       assert.notEqual(s.native(['branch', '--list', 'gidd-issue-2']), '');
       assert.equal(s.control.issues.get(2).state, 'open');
       if (change === 'target') {
-        assert.equal((await s.command('merge', ['2', '--squash'])).merged, true);
+        assert.equal((await s.command('merge', ['2'])).merged, true);
         assert.equal(s.native(['rev-parse', 'gidd-issue-2']), source);
       }
     } finally { await s.dispose(); }
@@ -112,11 +112,11 @@ test('local squash resumes interruptions before staging, before commit, and afte
         if (interruption === 'after-commit') assert.equal((await runCommand(exe, args, options)).ok, true);
         return { ok: false, reason: 'command_failed' };
       };
-      await assert.rejects(s.command('merge', ['2', '--squash', '--message', 'squash result']), /delivery_merge_failed/);
+      await assert.rejects(s.command('merge', ['2', '--message', 'squash result']), /delivery_merge_failed/);
       assert.equal(stopped, true);
       const planned = (await s.show(workspace.workspace.path)).record.local_merge;
       assert.equal(planned.head, source); assert.equal(planned.commit, undefined);
-      await assert.rejects(s.command('merge', ['2', '--squash', '--message', 'different title']), /delivery_merge_changed/);
+      await assert.rejects(s.command('merge', ['2', '--message', 'different title']), /delivery_merge_changed/);
       s.control.intercept = null;
       const recovered = await s.command('merge', ['2']);
       assert.equal(recovered.already_merged, interruption === 'after-commit');
@@ -137,7 +137,7 @@ test('local squash does not commit additional staged or unstaged files during re
     try {
       const workspace = await s.command('workspace', ['2']); s.change(workspace.workspace.path);
       s.control.intercept = async (exe, args) => args.includes('commit') ? { ok: false, reason: 'command_failed' } : undefined;
-      await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_merge_failed/);
+      await assert.rejects(s.command('merge', ['2']), /delivery_merge_failed/);
       s.control.intercept = null;
       write(join(s.target, 'unrelated.txt'), 'preserve this\n');
       if (staged) s.native(['add', 'unrelated.txt']);
@@ -159,7 +159,7 @@ test('local squash recovers a completed commit before later target commits and c
       assert.equal((await runCommand(exe, args, options)).ok, true);
       return { ok: false, reason: 'command_failed' };
     };
-    await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_merge_failed/);
+    await assert.rejects(s.command('merge', ['2']), /delivery_merge_failed/);
     const commit = s.native(['rev-parse', 'main']);
     s.control.intercept = null;
     write(join(s.target, 'later.txt'), 'later work\n');
@@ -185,7 +185,7 @@ test('local squash recovery rejects a changed result tree and preserves the work
       assert.equal((await runCommand(exe, args, options)).ok, true);
       return { ok: false, reason: 'command_failed' };
     };
-    await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_merge_failed/);
+    await assert.rejects(s.command('merge', ['2']), /delivery_merge_failed/);
     s.control.intercept = null;
     for (const action of ['merge', 'push', 'close-issue'])
       await assert.rejects(s.command(action, ['2']), /delivery_merge_changed/);
@@ -202,13 +202,13 @@ test('local squash detects conflicts before changing the target', async (t) => {
   try {
     const workspace = await s.command('workspace', ['2']); const source = s.change(workspace.workspace.path, 'source work');
     const target = s.change(s.target, 'target work');
-    await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_merge_failed/);
+    await assert.rejects(s.command('merge', ['2']), /delivery_merge_failed/);
     assert.equal(s.native(['rev-parse', 'main']), target);
     assert.equal(s.native(['rev-parse', 'gidd-issue-2']), source);
     assert.equal(s.native(['status', '--porcelain']), '');
     assert.equal((await s.show(workspace.workspace.path)).record.local_merge, undefined);
     s.native(['checkout', '-b', 'parking']);
-    await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_target_checkout_required/);
+    await assert.rejects(s.command('merge', ['2']), /delivery_target_checkout_required/);
   } finally { await s.dispose(); }
 });
 
@@ -224,7 +224,7 @@ test('local squash refuses to commit if the target checkout switches branches af
       s.native(['checkout', '-b', 'parking']);
       return result;
     };
-    await assert.rejects(s.command('merge', ['2', '--squash']), /delivery_target_changed/);
+    await assert.rejects(s.command('merge', ['2']), /delivery_target_changed/);
     assert.equal(s.native(['rev-parse', 'main']), s.initial);
     assert.equal(s.native(['rev-parse', 'parking']), s.initial);
     assert.notEqual(s.native(['diff', '--cached', '--name-only']), '');
@@ -237,7 +237,7 @@ test('local squash records delivery when the combined change is empty', async (t
   try {
     const workspace = await s.command('workspace', ['2']);
     s.native(['commit', '--allow-empty', '-m', 'empty source change'], workspace.workspace.path);
-    const merged = await s.command('merge', ['2', '--squash']);
+    const merged = await s.command('merge', ['2']);
     assert.equal(s.native(['log', '-1', '--format=%P']), s.initial);
     assert.equal(s.native(['rev-parse', 'main^{tree}']), s.native(['rev-parse', s.initial + '^{tree}']));
     assert.equal((await s.command('merge', ['2'])).merge_commit, merged.merge_commit);
@@ -280,7 +280,7 @@ test('local squash preserves content added in source merge commits', async (t) =
     const before = s.native(['rev-parse', 'main']);
     assert.equal(s.native(['rev-parse', 'main']), before);
     assert.equal(s.native(['rev-parse', 'gidd-issue-2']), source);
-    const merged = await s.command('merge', ['2', '--squash']);
+    const merged = await s.command('merge', ['2']);
     assert.equal(readFileSync(join(s.target, 'merge-only.txt'), 'utf8'), 'content added while merging\n');
     assert.equal(readFileSync(join(s.target, 'topic.txt'), 'utf8'), 'topic work\n');
     assert.deepEqual((await s.show(path)).record.local_merge, { head: source, commit: merged.merge_commit });
@@ -301,7 +301,7 @@ test('local squash uses its planned tree despite user merge configuration', asyn
     const mergeOptions = '--no-ff -s ours --autostash --overwrite-ignore';
     s.native(['config', 'merge.ff', 'false']);
     s.native(['config', 'branch.main.mergeOptions', mergeOptions]);
-    const merged = await s.command('merge', ['2', '--squash']);
+    const merged = await s.command('merge', ['2']);
     assert.equal(merged.merged, true);
     assert.equal(s.native(['rev-parse', 'main^{tree}']), tree);
     assert.equal(s.native(['rev-list', '--count', before + '..main']), '1');
@@ -322,14 +322,14 @@ test('local merge rejects rebase before changing branches or creating a replay c
     const target = s.native(['rev-parse', 'main']);
     const worktrees = s.native(['worktree', 'list', '--porcelain']);
     s.control.calls.length = 0;
-    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_method_mismatch/);
+    assert.throws(() => s.command('merge', ['2', '--rebase']), /invalid_arguments/);
     assert.equal(s.native(['rev-parse', 'main']), target);
     assert.equal(s.native(['rev-parse', 'gidd-issue-2']), source);
     assert.equal(s.native(['worktree', 'list', '--porcelain']), worktrees);
     assert.equal(s.control.calls.some(args => args.includes('rebase') || args.includes('merge') || args.includes('add')), false);
     assert.equal((await s.show(workspace.workspace.path)).record.local_merge, undefined);
     await s.command('merge', ['2']);
-    await assert.rejects(s.command('merge', ['2', '--rebase']), /delivery_method_mismatch/);
+    assert.throws(() => s.command('merge', ['2', '--rebase']), /invalid_arguments/);
     assert.equal(s.native(['rev-parse', 'main']), source);
   } finally { await s.dispose(); }
 });

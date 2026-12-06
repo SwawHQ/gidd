@@ -34,6 +34,7 @@ export async function prConnection(repository, execute, signal, record) {
     }
   }
   async function proof(record, head, number) {
+    if (record.published_head !== head) fail('pr_push_required');
     if (!number) {
       const candidates = await discover(record, 'closed', pr => delivered(pr, record, head));
       if (!candidates.length) fail('worktree_pr_not_found');
@@ -44,6 +45,32 @@ export async function prConnection(repository, execute, signal, record) {
     if (pr?.number !== number || pr.merged !== true || !delivered(pr, record, head)) fail('worktree_pr_not_delivered');
     return { number, merge: pr.merge_commit_sha, node_id: pr.node_id };
   }
+  async function create(record, head, readyNumber) {
+    const branch = record.contract.git?.push_branch ?? record.branch;
+    if ((await remoteHead(branch)).head !== head) fail('pr_push_required');
+    const candidates = await discover(record, 'open', pr => branchesMatch(pr, record) && pr.state === 'open');
+    if (candidates.length > 1) fail('worktree_pr_ambiguous');
+    let pr = candidates[0];
+    if (readyNumber && pr?.number !== readyNumber) fail('pr_changed');
+    if (!pr) {
+      const title = await connection.git(repository, ['show', '-s', '--format=%s', head]);
+      const input = JSON.stringify({ title: title && [...title].length <= 256 ? title : 'Issue #' + record.issue, body: 'Refs #' + record.issue,
+        head: branch, base: record.target_branch, draft: true });
+      await address();
+      const text = await call('gh', ['api', '--hostname', target.hostname, '--method', 'POST', '--input', '-', endpoint], repository, input);
+      try { pr = JSON.parse(text); } catch { fail('worktree_pr_response_invalid'); }
+    }
+    if (!branchesMatch(pr, record) || pr.state !== 'open') fail('pr_changed');
+    if (pr.head.sha !== head) fail('pr_head_changed');
+    if (readyNumber && pr.draft) {
+      await address();
+      await call('gh', ['pr', 'ready', target.repository + '/pull/' + readyNumber]);
+      pr = await api(endpoint + '/' + readyNumber);
+      if (!branchesMatch(pr, record) || pr.number !== readyNumber || pr.state !== 'open' || pr.draft !== false) fail('pr_changed');
+      if (pr.head.sha !== head) fail('pr_head_changed');
+    }
+    return { pr: pr.number, pr_url: target.repository + '/pull/' + pr.number, pr_created: !candidates.length };
+  }
   async function merge(record, head, { method = 'merge', message } = {}) {
     const candidates = await discover(record, 'open', pr => branchesMatch(pr, record) && pr.state === 'open');
     if (!candidates.length) return { ...await proof(record, head), already_merged: true };
@@ -51,7 +78,9 @@ export async function prConnection(repository, execute, signal, record) {
     const number = candidates[0].number, pr = await api(endpoint + '/' + number);
     if (!branchesMatch(pr, record) || pr.number !== number || pr.state !== 'open') fail('pr_changed');
     if (pr.head.sha !== head) fail('pr_head_changed');
-    if (pr.draft) fail('pr_draft');
+    if (pr.draft) throw Object.assign(new Error('pr_draft'), {
+      details: { pr: number, pr_url: target.repository + '/pull/' + number, issue: record.issue },
+    });
     // GitHub atomically rejects a moved PR head via sha. Server branch rules
     // remain authoritative; no admin bypass, auto-merge or queue polling.
     const result = await api(endpoint + '/' + number + '/merge', 'PUT', {
@@ -71,7 +100,7 @@ export async function prConnection(repository, execute, signal, record) {
     if (lines.length !== 1 || fields[1] !== ref || !oid(fields[0])) fail('worktree_remote_response_invalid');
     return { ref, head: fields[0] };
   }
-  return { ...connection, proof, merge, remoteHead, async removeRemote(branch, expected) {
+  return { ...connection, proof, create, merge, remoteHead, async removeRemote(branch, expected) {
     const remote = await remoteHead(branch);
     if (remote.head === null) return;
     if (remote.head !== expected) fail('worktree_remote_branch_changed');

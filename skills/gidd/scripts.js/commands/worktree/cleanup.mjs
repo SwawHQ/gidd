@@ -13,7 +13,7 @@ export function validCleanupRecord(value) {
       typeof value.identity === 'string' && remoteAddress(value.identity)?.identity === value.identity);
 }
 
-export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract }) {
+export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract, publishedHead }) {
   const mode = record.delivery.mode;
   if (!record.branch || !record.target_branch || !record.start_commit || record.branch === record.target_branch) fail('worktree_delivery_metadata_missing');
   if (record.cleanup && record.cleanup.mode !== mode) fail('worktree_cleanup_mode_mismatch');
@@ -51,17 +51,17 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
   };
   await ancestor(record.start_commit, head);
   const target = await git(repository, ['rev-parse', '--verify', targetRef + '^{commit}']);
-  let connection, proof;
+  let connection, proof, remoteHead;
   if (mode === 'direct-merge') {
     const commit = await localDeliveryCommit(record, head, target, args => git(repository, args));
     if (record.local_merge && !record.local_merge.commit) record.local_merge = { head, commit };
   } else {
     connection = await prConnection(repository, execute, signal, { ...record, github_account: account, contract });
     if (record.cleanup && record.cleanup.identity !== connection.target.repository) fail('worktree_cleanup_remote_changed');
-    proof = await connection.proof({ ...record, contract }, head, record.cleanup?.pr);
+    proof = await connection.proof({ ...record, contract, published_head: publishedHead }, head, record.cleanup?.pr);
     await ancestor(proof.merge, target); // includes squash/rebase result in local target
-    const remote = await connection.remoteHead(contract?.git?.push_branch ?? record.branch);
-    if (remote.head !== null && remote.head !== head) fail('worktree_remote_branch_changed');
+    remoteHead = (await connection.remoteHead(contract?.git?.push_branch ?? record.branch)).head;
+    if (remoteHead !== null && remoteHead !== head) fail('worktree_remote_branch_changed');
   }
   // Persist only resource cleanup evidence. On interruption retain the source
   // commit, chosen PR and mode; the same command can resume after ref deletion.
@@ -77,7 +77,10 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
     if (changed) fail(changed);
     if (!before.detached) await git(record.path, ['checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', head, '--']);
     progress.detached = true;
-    if (connection) { await connection.removeRemote(contract?.git?.push_branch ?? record.branch, head); progress.remote_branch_deleted = true; }
+    if (connection) {
+      if (remoteHead !== null) await connection.removeRemote(contract?.git?.push_branch ?? record.branch, remoteHead);
+      progress.remote_branch_deleted = true;
+    }
     const current = await rows(), detached = current.find(item => key(item.path) === key(record.path));
     if (!detached?.detached || detached.head !== head || current.some(row => row.branch === record.branch)) fail('worktree_state_changed');
     const after = await inspect(detached);

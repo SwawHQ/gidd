@@ -8,13 +8,23 @@ import { inspectContractRepository } from './task-contract.mjs';
 import { remoteIdentity, sameRemoteBinding } from './remote-binding.mjs';
 import { newTask, readTasks, readTask, saveTask, taskPath, issuePath, saveIssue } from './task-records.mjs';
 
+export function checkRequestedContract(task, contract) {
+  const requested = JSON.parse(JSON.stringify(contract));
+  if (requested.issue.number === task.issue) requested.issue = task.contract.issue;
+  if (!isDeepStrictEqual(requested, task.contract)) throw new Error('issue_registered');
+}
+
+export function sameRegistration(task, planned) {
+  return task.issue === planned.issue && task.target_branch === planned.target_branch &&
+    task.github_account === planned.github_account && isDeepStrictEqual(task.contract, planned.contract) &&
+    sameRemoteBinding(task.delivery.remote, planned.delivery.remote);
+}
+
 export function completeTaskRegistration(storage, planned, text) {
   let task = planned;
   if (existsSync(taskPath(storage, planned.issue))) {
     task = readTask(storage, planned.issue);
-    if (task.target_branch !== planned.target_branch || task.github_account !== planned.github_account ||
-        !isDeepStrictEqual(task.contract, planned.contract) || !sameRemoteBinding(task.delivery.remote, planned.delivery.remote))
-      throw new Error('issue_registered');
+    if (!sameRegistration(task, planned)) throw new Error('issue_registered');
   }
   const copy = issuePath(storage, task.issue);
   plainPath(copy);
@@ -30,6 +40,94 @@ export function completeTaskRegistration(storage, planned, text) {
   task = { ...task, registration: { ...task.registration, complete: true } };
   saveTask(storage, task);
   return task;
+}
+
+function workBranch(task) {
+  if (task.contract.workspace === 'worktree')
+    return task.contract.git?.work_branch ?? (task.issue ? 'gidd-issue-' + task.issue : undefined);
+}
+
+function receivingBranch(task) {
+  if (task.contract.push_from === 'target') return task.contract.git?.push_branch ?? task.target_branch;
+  return task.contract.git?.push_branch ?? workBranch(task);
+}
+
+function conflictingNames(a, b) {
+  return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
+}
+
+// Called under the repository lease. A saved preparation reserves the branch through retries.
+export function checkPushBranchOwner(task, tasks) {
+  const branch = receivingBranch(task);
+  for (const other of tasks) {
+    if (other.issue === task.issue || !(other.workspace || other.preparation) ||
+        other.delivery.remote.push.repository !== task.delivery.remote.push.repository) continue;
+    const reserved = receivingBranch(other);
+    const pr = task.delivery.mode === 'pr-merge', otherPr = other.delivery.mode === 'pr-merge';
+    let conflict;
+    if (pr && otherPr && task.target_branch === reserved) conflict = reserved;
+    else if (pr && otherPr && branch === other.target_branch) conflict = branch;
+    else if (branch && conflictingNames(branch, reserved) && (branch !== reserved || pr || otherPr)) conflict = branch;
+    if (conflict) throw Object.assign(new Error('delivery_push_branch_in_use'), {
+      details: { push_branch: conflict, owner_issue: other.issue },
+    });
+  }
+}
+
+// Leave space in the Windows command line for the executable, URL and Git options.
+function* branchPatternBatches(ref) {
+  let batch = [], length = 0;
+  let pattern = 'refs/heads';
+  for (const part of [...ref.slice('refs/heads/'.length).split('/'), '*']) {
+    pattern += '/' + part;
+    if (batch.length && length + pattern.length + 1 > 16000) {
+      yield batch;
+      batch = [];
+      length = 0;
+    }
+    batch.push(pattern);
+    length += pattern.length + 1;
+  }
+  yield batch;
+}
+
+export async function checkWorkspaceBranches(repository, task, tasks, git, connection) {
+  const branch = workBranch(task);
+  if (branch) {
+    const name = branch.toLowerCase();
+    const owner = tasks.find(other => {
+      if (other.issue === task.issue || !(other.preparation || other.workspace)) return false;
+      const reserved = workBranch(other);
+      return reserved && conflictingNames(reserved.toLowerCase(), name);
+    });
+    if (owner) throw Object.assign(new Error('worktree_branch_exists'), {
+      details: { work_branch: branch, owner_issue: owner.issue },
+    });
+    // An unborn branch is listed by its worktree before refs/heads contains it.
+    const worktrees = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
+    if (worktrees.some(row => row.branch && conflictingNames(row.branch.toLowerCase(), name)))
+      throw new Error('worktree_branch_exists');
+    const candidate = 'refs/heads/' + name;
+    let occupied = false;
+    await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/'], ref => {
+      if (conflictingNames(ref.toLowerCase(), candidate)) occupied = true;
+    });
+    if (occupied) throw new Error('worktree_branch_exists');
+  }
+  const destination = receivingBranch(task);
+  if (destination) {
+    const ref = 'refs/heads/' + destination;
+    await connection.verifyRemote();
+    for (const patterns of branchPatternBatches(ref)) {
+      const result = await connection.git(repository, ['ls-remote', '--heads', connection.remote.push.url, ...patterns]);
+      for (const line of result ? result.split('\n') : []) {
+        const match = /^(?:[a-f0-9]{40}|[a-f0-9]{64})\t(refs\/heads\/[^\x00-\x20\x7f]+)$/.exec(line);
+        if (!match) throw new Error('delivery_remote_response_invalid');
+        if (match[1] === ref && task.delivery.mode !== 'pr-merge') continue;
+        if (conflictingNames(match[1], ref)) throw new Error('delivery_remote_branch_exists');
+      }
+    }
+  }
 }
 
 // Creation and first workspace preparation validate the same saved task plan.
@@ -48,5 +146,6 @@ export async function prepareTaskRegistration(repository, options, { storage, gi
   if (base !== contract.target.branch) throw new Error('delivery_target_branch_mismatch');
   task.contract = JSON.parse(JSON.stringify(contract));
   task.github_account = contract.github?.account;
+  checkPushBranchOwner(task, tasks);
   return { task, tasks };
 }

@@ -68,6 +68,13 @@ export function remoteTarget(binding, account) {
     repository: binding.push.repository, address: binding.push.url, remote: binding.push.name, account };
 }
 
+export function checkCredentialHost(binding, provider) {
+  if (provider !== 'gh') return;
+  const fetch = remoteAddress(binding.fetch.url);
+  if (fetch.protocol === 'https' && fetch.hostname !== new URL(binding.push.repository).hostname)
+    throw new Error('credential_host_mismatch');
+}
+
 export function sameRemoteBinding(left, right) {
   return ['fetch', 'push'].every(direction =>
     ['repository', ...(direction === 'fetch' ? ['branch'] : [])]
@@ -82,6 +89,7 @@ export async function verifyRemoteBinding(git, path, record) {
   if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
   });
+  checkCredentialHost(actual, constraints?.credential_provider);
   // Working-branch defaults do not select delivery destinations. All managed
   // network operations use this verified target-branch resolution explicitly.
   return actual;

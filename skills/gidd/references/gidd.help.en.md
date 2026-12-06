@@ -12,7 +12,8 @@ GIDD (Windows x64 / PowerShell 5.1)
   gidd <issue-number>                                       #Show local task and workspace state
   gidd <issue-number>.commands                              #List GIDD commands for this task
   gidd <issue-number>.push                                  #Push the working or target branch by delivery mode
-  gidd <issue-number>.merge                                 #Merge using the contract method
+  gidd <issue-number>.pr-create [--ready <pr-number>]       #Create a draft PR or mark the specified PR ready for review
+  gidd <issue-number>.merge [--message <title>]             #Merge using the contract method
   gidd <issue-number>.target-sync                           #Sync the local target branch after the PR merges
   gidd <issue-number>.close-issue                           #Verify delivery for the mode, then close the Issue
   gidd <issue-number>.cleanup                               #Remove task records and any working branch; release the workspace

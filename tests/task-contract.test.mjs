@@ -4,6 +4,16 @@ import { readTaskContract, validateTaskContract, inspectContractRepository } fro
 
 const templates = join(repo, 'skills/gidd/references/contract');
 
+test('Issue titles require visible text and allow full-width spaces around it', () => {
+  const { contract } = readTaskContract(join(templates, 'direct-commit.toml'));
+  for (const title of ['\u3000', '\u00a0 \u3000']) {
+    contract.issue.title = title;
+    assert.throws(() => validateTaskContract(contract), { message: 'task_contract_invalid', details: { field: 'issue.title' } });
+  }
+  contract.issue.title = '\u3000修复标题\u3000';
+  assert.equal(validateTaskContract(contract), 'direct-commit');
+});
+
 test('a saved contract can be checked after the source file changes', () => {
   const path = join(fixture().root, 'contract.toml');
   const source = readFileSync(join(templates, 'direct-commit.toml'), 'utf8');
@@ -46,6 +56,7 @@ test('repository checks resolve the push destination separately from the fetch s
   const git = async (path, args) => {
     assert.equal(path, contract.target.repository);
     switch (args[0]) {
+      case 'check-ref-format': return '';
       case 'worktree': return 'worktree ' + path + '\0branch refs/heads/main\0\0';
       case 'remote': return args.length === 1 ? 'origin' : url + (args.includes('--push') ? 'destination' : 'source');
       case 'config': return '';
@@ -56,4 +67,8 @@ test('repository checks resolve the push destination separately from the fetch s
   assert.equal((await inspectContractRepository(contract, git)).push.url, contract.git.push_url);
   contract.git.push_url = url + 'source';
   await assert.rejects(inspectContractRepository(contract, git), e => e.details.field === 'git.push_url');
+  const { contract: worktree } = readTaskContract(join(templates, 'direct-merge.toml'));
+  worktree.target.repository = contract.target.repository;
+  worktree.git.work_branch = 'a'.repeat(255) + '/' + '😀'.repeat(125);
+  await inspectContractRepository(worktree, git);
 });

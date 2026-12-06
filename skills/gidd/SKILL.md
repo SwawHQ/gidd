@@ -6,7 +6,7 @@ license: MIT
 
 ## 准备
 
-技能安装目录应存在`gidd.cmd`命令入口，使用前先执行一次`gidd doctor --offline`确认环境ok。
+技能安装目录应存在 `gidd.cmd` 命令入口。首次使用时，先运行同目录的 `tools.ensure.cmd` 准备工具，再执行 `gidd doctor --offline` 检查本地环境。
 
 ## 术语
 
@@ -27,6 +27,8 @@ license: MIT
 `gidd issue --file <合同路径>`  #新建或关联 Issue，登记任务并返回编号和工作区路径
 
 `gidd <任务编号>.commands`  #查询可用的命令
+
+按已登记任务合同中的 `steps` 和各步骤的授权约定执行。
 
 
 

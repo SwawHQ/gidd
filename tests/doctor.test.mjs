@@ -91,6 +91,27 @@ test('doctor catalog rejects malformed declarations before executing any checks'
   } finally { f.dispose(); }
 });
 
+test('help and offline doctor start with a missing or damaged contract schema', () => {
+  const f = fixture();
+  try {
+    const skill = join(f.root, 'installed'), driver = join(f.root, 'driver.mjs');
+    copySkill(skill);
+    const schema = join(skill, 'references/contract/schema.json');
+    write(join(skill, 'references/doctor.toml'), catalogText.replaceAll('enabled = true', 'enabled = false'));
+    write(driver, 'import { main } from ' + JSON.stringify(pathToFileURL(join(skill, 'scripts.js/gidd.mjs')).href) +
+      '; process.exitCode = await main(process.argv.slice(2), { boundRepository: ' + JSON.stringify(f.root) + ' });');
+    rmSync(schema);
+    for (const damaged of [false, true]) {
+      if (damaged) write(schema, '{');
+      const help = run(process.execPath, [driver, 'help', 'zh']);
+      assert.equal(help.status, 0, help.stderr);
+      assert.match(help.stdout, /gidd issue --file/);
+      const report = run(process.execPath, [driver, 'doctor', '--offline']);
+      assert.equal(json(report).status, 'checks_incomplete');
+    }
+  } finally { f.dispose(); }
+});
+
 test('installed doctor loads its own catalog and returns nonzero for disabled or undeclared checks', () => {
   const f = fixture();
   try {

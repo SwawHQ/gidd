@@ -24,6 +24,32 @@ test('cleanup can retire a confirmed creation that failed before allocation', as
   } finally { await s.dispose(); }
 });
 
+test('numbered contract resumes interrupted creation after the original file is lost', async t => {
+  const s = installation(t);
+  try {
+    const draft = { title: 'Create', body: 'Acceptance' };
+    const original = s.contractFile('original', draft, 'direct-merge');
+    s.control.fetchFailure = true;
+    await assert.rejects(s.invoke('issue', ['--file', original]), /delivery_remote_failed/);
+    unlinkSync(original);
+    s.control.fetchFailure = false;
+    const storage = { path: s.target + '.gidd' };
+    const pending = readCreatePending(storage);
+    assert.equal(pending.phase, 'created');
+    const issue = pending.task.issue;
+    const changed = s.contractFile('changed', { number: issue }, 'pr-merge');
+    await assert.rejects(s.invoke('issue', ['--file', changed]), /issue_registered/);
+    const numbered = s.contractFile('resume', { number: issue }, 'direct-merge');
+    const report = await s.invoke('issue', ['--file', numbered]);
+    assert.equal(report.issue.number, issue);
+    assert.equal(report.issue_created, false);
+    assert.equal(report.workspace.state, 'assigned');
+    assert.deepEqual(readTasks(storage)[0].contract.issue, draft);
+    assert.equal(readCreatePending(storage).phase, 'ready');
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+  } finally { await s.dispose(); }
+});
+
 test('uncertain creation makes one request and can recover by registering the existing Issue', async (t) => {
   const s = installation(t);
   try {
@@ -71,7 +97,21 @@ test('a local save failure after creation reports the Issue number and preserves
     });
     assert.ok(existsSync(body));
     rmdirSync(blocked); s.control.intercept = null;
-    assert.equal((await s.invoke('issue', ['--file', body])).issue.number, 11);
+    unlinkSync(body);
+    const storage = { path: s.target + '.gidd' };
+    const planned = readCreatePending(storage).task;
+    const numbered = s.contractFile('resume', { number: 11 }, 'direct-commit');
+    const source = readFileSync(numbered, 'utf8');
+    write(numbered, source.replace('"ask"', '"auto"'));
+    await assert.rejects(s.invoke('issue', ['--file', numbered]), /issue_registered/);
+    assert.equal(existsSync(blocked), false);
+    assert.equal(readCreatePending(storage).phase, 'created');
+    write(numbered, source);
+    const report = await s.invoke('issue', ['--file', numbered]);
+    assert.equal(report.issue.number, 11);
+    assert.equal(report.issue_created, false);
+    assert.deepEqual(readTasks(storage)[0].contract, planned.contract);
+    assert.equal(readCreatePending(storage).phase, 'ready');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
   } finally { await s.dispose(); }
 });
@@ -185,6 +225,25 @@ test('an invalid contract fails before authentication or creating data', async t
     }
     assert.equal(readTasks({ path: s.target + '.gidd' }).length, 0);
     assert.equal(s.control.calls.length, 0);
+  } finally { await s.dispose(); }
+});
+
+test('issue registration checks the calling worktree before creating an Issue or updating the target', async t => {
+  const s = installation(t);
+  try {
+    const { workspace } = await s.command('workspace', ['2']);
+    const unmanaged = join(s.root, 'unregistered');
+    s.native(['worktree', 'add', '--detach', unmanaged, 'main']);
+    s.advanceRemote();
+    const draft = s.contractFile('draft', { title: 'New', body: 'Acceptance' }, 'direct-commit');
+    const existing = s.contractFile('existing', { number: 1 }, 'direct-commit');
+    for (const file of [draft, existing]) {
+      await assert.rejects(s.invoke('issue', ['--file', file], unmanaged), /execution_worktree_unregistered/);
+      await assert.rejects(s.invoke('issue', ['--file', file], workspace.path), /task_entry_required/);
+    }
+    assert.equal(s.native(['rev-parse', 'main']), s.initial);
+    assert.deepEqual(readTasks({ path: s.target + '.gidd' }).map(t => t.issue), [2]);
+    assert.ok(!s.control.calls.some(args => args.includes('POST')));
   } finally { await s.dispose(); }
 });
 

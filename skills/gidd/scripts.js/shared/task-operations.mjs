@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -14,7 +13,7 @@ import { localDeliveryCommit, localMergeCommit } from './local-delivery.mjs';
 import { verifyRemoteBinding, sameRemoteBinding } from './remote-binding.mjs';
 import { readTask, readTasks, saveTask, removeTask, taskPath, prepareTaskStorage, saveIssue, issuePath } from './task-records.mjs';
 import { repositoryCommandContext, sameRepositoryPath as same } from './repository-command.mjs';
-import { prepareTaskRegistration, completeTaskRegistration } from './task-registration.mjs';
+import { prepareTaskRegistration, completeTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, sameRegistration } from './task-registration.mjs';
 import { readCreatePending, saveCreatePending } from './create-pending.mjs';
 import { worktreePaths } from './git-worktrees.mjs';
 
@@ -41,7 +40,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   }
   if (options.action === 'commands') {
     const task = readTask(storage, options.issue);
-    const names = { direct_merge: 'merge', pr_merge: 'merge', push: 'push', target_sync: 'target-sync',
+    const names = { direct_merge: 'merge', pr_create: 'pr-create', pr_merge: 'merge', push: 'push', target_sync: 'target-sync',
       close_issue: 'close-issue', cleanup: 'cleanup' };
     const prefix = 'gidd ' + task.issue;
     const commands = [prefix, prefix + '.commands'];
@@ -80,6 +79,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const missingCopy = !existsSync(issuePath(storage, task.issue));
       const issue = await readIssue(connection, task.issue, { document: missingCopy });
       if (issue.state !== 'open') fail('issue_closed');
+      if (task.delivery.mode === 'direct-commit' && registration.tasks.some(item => item.workspace === 'target'))
+        fail('delivery_context_exists');
+      await checkWorkspaceBranches(repository, task, registration.tasks, git, connection);
       task = completeTaskRegistration(storage, task, '# ' + issue.title + '\n\n' + issue.body);
     } catch (error) {
       error.workspace = { issue: task.issue, target_repository: repository, target_branch: task.target_branch,
@@ -89,7 +91,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   }
   await ensureData();
   task = readTask(storage, options.issue);
-  if (options.contract && !isDeepStrictEqual(task.contract, JSON.parse(JSON.stringify(options.contract)))) fail('issue_registered');
+  if (options.contract) checkRequestedContract(task, options.contract);
   if (options.action === 'workspace' && task.registration?.complete === false) {
     let text;
     if (!existsSync(issuePath(storage, task.issue))) {
@@ -112,8 +114,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (pending?.phase !== 'created' || pending.task.issue !== task.issue) return;
     const planned = pending.task;
     if ((retiring || task.workspace && task.registration?.complete) && !task.preparation &&
-        task.target_branch === planned.target_branch && task.github_account === planned.github_account &&
-        sameRemoteBinding(task.delivery.remote, planned.delivery.remote)) {
+        sameRegistration(task, planned)) {
       pending.phase = 'ready'; saveCreatePending(storage, pending);
     }
   };
@@ -195,18 +196,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
     // interruption. Only the persisted cleanup commit permits that checkout.
     if (!record.ready_head && !(record.cleanup && result.git?.detached && result.git.head === record.cleanup.head))
       requireWorkingBranch(record, result.git);
-    return { ...record, contract: task.contract, github_account: task.github_account,
+    return { ...record, contract: task.contract, github_account: task.github_account, published_head: task.published_head,
       state: result.worktree.state, git: result.git, reason: result.worktree.reason, details: result.worktree.details };
   }
-  const remoteHead = async (connection, branch, direction = 'push') => {
-    await connection.verifyRemote();
-    const ref = 'refs/heads/' + branch;
-    const text = await connection.git(repository, ['ls-remote', '--refs', connection.remote[direction].url, ref]);
-    if (!text) return null;
-    const lines = text.split('\n'), fields = lines[0].split('\t');
-    if (lines.length !== 1 || fields[1] !== ref || !oid(fields[0])) fail('delivery_remote_response_invalid');
-    return fields[0];
-  };
   // Fetch a single branch into a private temporary ref, never rewrite a local
   // branch or rely on FETCH_HEAD. Delete only the ref value we actually fetched.
   async function withRemoteTarget(connection, branch, action, direction = 'push') {
@@ -299,6 +291,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
       // Task registration owns the plan. Preparation only adds resources.
       const { delivery, target_branch: base } = task, mode = delivery.mode;
       const branch = mode === 'direct-commit' ? null : task.contract.git?.work_branch ?? `gidd-issue-${options.issue}`;
+      const tasks = readTasks(storage);
+      checkPushBranchOwner(task, tasks);
       await refHead(base);
       // Reject occupied resources before any preparation-time target update.
       if (delivery.mode === 'direct-commit') {
@@ -306,8 +300,6 @@ export async function executeTaskOperation(repository, options, { execute, signa
         if (readTasks(storage).some(item => item.workspace === 'target')) fail('delivery_context_exists');
       } else {
         await git(repository, ['check-ref-format', 'refs/heads/' + branch]);
-        const branches = (await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/'])).split('\n');
-        if (branches.some(ref => ref.toLowerCase() === ('refs/heads/' + branch).toLowerCase())) fail('worktree_branch_exists');
       }
       const issueConnection = await repositoryConnection(repository, { execute, signal, github: true,
         record: task });
@@ -315,7 +307,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const issue = await readIssue(issueConnection, options.issue, { document: missingCopy });
       if (issue.state !== 'open') fail('issue_closed');
       if (missingCopy) saveIssue(storage, task.issue, '# ' + issue.title + '\n\n' + issue.body);
-      if (delivery.mode === 'pr-merge' && await remoteHead(issueConnection, task.contract.git?.push_branch ?? branch)) fail('delivery_remote_branch_exists');
+      await checkWorkspaceBranches(repository, task, tasks, git, issueConnection);
       const entryHead = async () => {
         const row = (await rows()).find(row => same(row.path, repository));
         if (row?.branch !== base) fail('delivery_target_branch_mismatch');
@@ -323,8 +315,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
       };
       let start;
       if (!task.preparation) {
-        const incoming = await remoteHead(issueConnection, delivery.remote.fetch.branch, 'fetch');
-        if (mode === 'pr-merge' && !await remoteHead(issueConnection, base)) fail('delivery_remote_target_missing');
+        const incoming = await issueConnection.branchHead(delivery.remote.fetch.branch, 'fetch');
+        if (mode === 'pr-merge' && !await issueConnection.branchHead(base)) fail('delivery_remote_target_missing');
         if (!incoming && mode === 'pr-merge') fail('delivery_remote_target_missing');
         const previous = await entryHead();
         task.preparation = { start_commit: incoming ?? previous, previous_commit: previous,
@@ -377,24 +369,33 @@ export async function executeTaskOperation(repository, options, { execute, signa
       updateRegistry(registryLocation(storage), record.id, record);
       current.local_merge = merge;
     };
+    if (options.action === 'pr-create') {
+      if (current.delivery.mode !== 'pr-merge') fail('delivery_not_applicable');
+      checkPushBranchOwner(task, readTasks(storage));
+      const head = await refHead(current.branch);
+      if (!await ancestor(current.start_commit, head)) fail('delivery_history_changed');
+      if (task.published_head !== head) fail('pr_push_required');
+      const connection = await prConnection(repository, execute, signal, current);
+      return report({ ...summary, ...await connection.create(current, head, options.ready) });
+    }
     if (options.action === 'merge') {
-      const contractMethod = task.contract.git?.merge_method ?? 'merge';
-      if (options.method && options.method !== contractMethod) fail('delivery_method_mismatch');
-      options = { ...options, method: contractMethod };
-      if (current.delivery.mode === 'direct-commit' || current.delivery.mode === 'direct-merge' && options.method === 'rebase') fail('delivery_not_applicable');
+      const method = task.contract.git?.merge_method ?? 'merge';
+      const { message } = options;
+      if (method === 'rebase' && message) fail('invalid_arguments');
+      if (current.delivery.mode === 'direct-commit' || current.delivery.mode === 'direct-merge' && method === 'rebase') fail('delivery_not_applicable');
       if (current.reason) fail(current.reason);
       const source = await refHead(current.branch);
       if (!await ancestor(current.start_commit, source)) fail('delivery_history_changed');
       const mergedReport = fields => report({ ...summary, state: 'assigned', ...fields });
       if (current.delivery.mode === 'pr-merge') {
+        if (task.published_head !== source) fail('pr_push_required');
         const connection = await prConnection(repository, execute, signal, { ...current, github_account: task.github_account });
-        const result = await connection.merge(current, source, options);
+        const result = await connection.merge(current, source, { method, message });
         return mergedReport({ merged: true, pr: result.number, merge_commit: result.merge, already_merged: result.already_merged });
       }
       const previous = await refHead(current.target_branch);
       if (!await ancestor(current.start_commit, previous)) fail('delivery_history_changed');
       let planned = current.local_merge;
-      const { method, message } = options;
       const checkouts = (await rows()).filter(row => row.branch === current.target_branch);
       if (checkouts.length > 1) fail('delivery_target_ambiguous');
       if (await ancestor(source, previous) && (!planned || planned.commit)) {
@@ -476,6 +477,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
       return mergedReport({ merged: true, target_head: merged, already_merged: false });
     }
     if (options.action === 'push') {
+      if (options.confirm && current.delivery.mode !== 'pr-merge') fail('delivery_push_confirmation_invalid');
+      checkPushBranchOwner(task, readTasks(storage));
       const branch = current.delivery.mode === 'pr-merge' ? current.branch : current.target_branch;
       const destination = task.contract.git?.push_branch ?? branch;
       const head = await refHead(branch);
@@ -486,9 +489,50 @@ export async function executeTaskOperation(repository, options, { execute, signa
         if (current.local_merge && !current.local_merge.commit) saveMerge({ head: source, commit });
       }
       const connection = await repositoryConnection(repository, { execute, signal, record: current });
-      await connection.verifyRemote();
-      await connection.git(repository, ['push', '--no-mirror',
-        '--no-follow-tags', '--no-force', '--recurse-submodules=no', connection.remote.push.url, head + ':refs/heads/' + destination]);
+      const ref = 'refs/heads/' + destination;
+      const args = ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no'];
+      if (current.delivery.mode === 'pr-merge') {
+        const previous = task.published_head;
+        const remote = await connection.branchHead(destination);
+        const pending = task.pending_push;
+        if (options.confirm) {
+          if (!pending || pending.branch !== destination || pending.head !== options.confirm || remote !== pending.head)
+            fail('delivery_push_confirmation_invalid');
+          task.published_head = pending.head;
+          delete task.pending_push;
+          saveTask(storage, task);
+          return report({ ...summary, pushed_branch: destination, pushed_commit: options.confirm });
+        }
+        if (pending && remote === pending.head)
+          throw Object.assign(new Error('delivery_push_unconfirmed'), { details: { branch: destination, commit: pending.head,
+            previous_commit: previous ?? null } });
+        if (remote !== (previous ?? null)) fail('delivery_push_branch_changed');
+        if (previous && !await ancestor(previous, head)) fail('delivery_history_changed');
+        if (previous !== head) {
+          task.pending_push = { branch: destination, head };
+          saveTask(storage, task);
+          const result = await connection.git(repository, [...args, '--porcelain', '--force-with-lease=' + ref + ':' + (previous ?? ''),
+            connection.remote.push.url, head + ':' + ref]);
+          // Git reports an identical competing push as up to date even with a lease.
+          const flag = previous ? ' ' : '*';
+          const status = result.split(/\r?\n/).find(line => line.slice(1).startsWith('\t' + head + ':' + ref + '\t'));
+          if (status?.[0] === '=') {
+            delete task.pending_push;
+            saveTask(storage, task);
+            fail('delivery_push_branch_changed');
+          }
+          if (status?.[0] !== flag) fail('delivery_remote_response_invalid');
+          task.published_head = head;
+          delete task.pending_push;
+          saveTask(storage, task);
+        } else if (pending) {
+          delete task.pending_push;
+          saveTask(storage, task);
+        }
+      } else {
+        await connection.verifyRemote();
+        await connection.git(repository, [...args, '--no-force', connection.remote.push.url, head + ':' + ref]);
+      }
       return report({ ...summary, pushed_branch: destination, pushed_commit: head });
     }
     if (options.action === 'target-sync') {
@@ -547,6 +591,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       }
     }
     if (options.action === 'cleanup') {
+      if (current.delivery.mode === 'pr-merge') checkPushBranchOwner(task, readTasks(storage));
       if (current.delivery.mode !== 'pr-merge') {
         const connection = await repositoryConnection(repository, { execute, signal, record: current });
         await withRemoteTarget(connection, task.contract.git?.push_branch ?? current.target_branch, async incoming => {
@@ -564,7 +609,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
         return report({ ...released, context_removed: true, state: workspaceState({ released: true, reason }),
           ...(reason ? { reason } : {}) });
       }
-      const result = await worktree({ action: 'cleanup', path: current.path, contract: task.contract, github_account: task.github_account });
+      const result = await worktree({ action: 'cleanup', path: current.path, contract: task.contract, github_account: task.github_account,
+        published_head: task.published_head });
       if (result.status === 'ready') { completeCreation(true); removeTask(storage, task.issue); }
       const { reason: previousReason, ...released } = summary;
       return { ...released, ...result, schema };

@@ -7,6 +7,69 @@ import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-repo
 import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
 import { installation } from './support/issue-task.mjs';
 
+test('an interrupted PR push can confirm its pending commit without publishing newer work', async t => {
+  const s = installation(t);
+  try {
+    const { workspace } = await s.command('workspace', ['7']);
+    const head = s.change(workspace.path);
+    const ref = 'refs/heads/gidd-issue-7';
+    s.control.intercept = (exe, args) => {
+      if (!args.includes('push')) return;
+      s.native(['push', s.bare, head + ':' + ref], workspace.path);
+      return { ok: false, reason: 'command_failed' }; // Server updated the ref before the response was lost.
+    };
+    await assert.rejects(s.command('push', ['7']), /delivery_remote_failed/);
+    s.control.intercept = null;
+    const next = s.change(workspace.path, 'next commit');
+    await assert.rejects(s.command('push', ['7']), error => error.message === 'delivery_push_unconfirmed' && error.details.commit === head);
+    await assert.rejects(s.command('push', ['7', '--confirm', next]), /delivery_push_confirmation_invalid/);
+    assert.equal((await s.command('push', ['7', '--confirm', head])).pushed_commit, head);
+    assert.equal(s.native(['rev-parse', ref], s.bare), head);
+    assert.equal((await s.command('push', ['7'])).pushed_commit, next);
+    await assert.rejects(s.command('push', ['7', '--confirm', next]), /delivery_push_confirmation_invalid/);
+  } finally { await s.dispose(); }
+});
+
+test('PR pushes claim the remote branch and only advance their last confirmed tip', async t => {
+  const s = installation(t);
+  try {
+    const prepared = await s.command('workspace', ['7']);
+    const ref = 'refs/heads/gidd-issue-7', clone = join(s.root, 'other');
+    s.native(['clone', '-b', 'main', s.bare, clone]);
+    // Another clone creates the same ref at the same commit after the remote check.
+    s.control.intercept = (exe, args) => {
+      if (args.includes('push')) s.native(['push', 'origin', 'HEAD:' + ref], clone);
+    };
+    await assert.rejects(s.command('push', ['7']), /delivery_push_branch_changed/);
+    s.control.intercept = null;
+    await assert.rejects(s.command('pr-create', ['7']), /pr_push_required/);
+    await assert.rejects(s.command('merge', ['7']), /pr_push_required/);
+    const repo = { full_name: 'test/repo' };
+    s.control.pr = { number: 42, state: 'closed', merged: true, merged_at: '2026-10-05T00:00:00Z',
+      merge_commit_sha: s.initial, head: { ref: 'gidd-issue-7', sha: s.initial, repo }, base: { ref: 'main', repo } };
+    await assert.rejects(s.command('cleanup', ['7']), /pr_push_required/);
+    assert.equal(s.native(['rev-parse', ref], s.bare), s.initial);
+    s.native(['push', 'origin', ':' + ref], clone);
+    for (const action of ['target-sync', 'close-issue', 'cleanup']) {
+      await assert.rejects(s.command(action, ['7']), /pr_push_required/);
+    }
+    assert.equal(s.control.issues.get(7).state, 'open');
+    assert.equal(s.native(['rev-parse', ref]), s.initial);
+    s.native(['push', 'origin', 'HEAD:' + ref], clone);
+    const head = s.change(prepared.workspace.path);
+    await assert.rejects(s.command('push', ['7']), /delivery_push_branch_changed/);
+    assert.equal(s.native(['rev-parse', ref], s.bare), s.initial);
+    s.native(['push', 'origin', ':' + ref], clone);
+    await s.command('push', ['7']);
+    assert.equal((await s.command('push', ['7'])).pushed_commit, head);
+    const next = s.change(prepared.workspace.path, 'follow-up');
+    assert.equal((await s.command('push', ['7'])).pushed_commit, next);
+    s.native(['push', '--force', 'origin', 'HEAD:' + ref], clone);
+    await assert.rejects(s.command('push', ['7']), /delivery_push_branch_changed/);
+    assert.equal(s.native(['rev-parse', ref], s.bare), s.initial);
+  } finally { await s.dispose(); }
+});
+
 test('separate fetch and delivery repositories stay distinct through PR merge, sync, Issue closure and cleanup', async (t) => {
   const s = installation(t);
   try {
@@ -412,7 +475,7 @@ test('PR merge requires a unique current head, confirms delivery and can be safe
     s.control.mergeResponse = { merged: false };
     await assert.rejects(s.command('merge', ['7']), /pr_merge_pending/);
     delete s.control.mergeResponse;
-    const merged = await s.command('merge', ['7', '--squash', '--message', 'feat: ship the Issue']);
+    const merged = await s.command('merge', ['7', '--message', 'feat: ship the Issue']);
     assert.equal(merged.merged, true); assert.equal(merged.pr, 42); assert.equal(merged.already_merged, false);
     const call = s.control.calls.findLast(args => args.includes('PUT'));
     assert.ok(call.includes('sha=' + head)); assert.ok(call.includes('merge_method=squash'));
@@ -563,7 +626,7 @@ test('PR merge retains rebase and completes synchronization and cleanup', async 
     s.control.pr = { number: 42, state: 'open', draft: false, merged: false,
       head: { ref: 'gidd-issue-7', sha: source, repo: { full_name: 'test/repo' } },
       base: { ref: 'main', repo: { full_name: 'test/repo' } } };
-    const merged = await s.command('merge', ['7', '--rebase']);
+    const merged = await s.command('merge', ['7']);
     assert.equal(merged.merged, true); assert.equal(merged.pr, 42);
     const call = s.control.calls.findLast(args => args.includes('PUT'));
     assert.ok(call.includes('merge_method=rebase')); assert.ok(call.includes('sha=' + source));
@@ -571,7 +634,7 @@ test('PR merge retains rebase and completes synchronization and cleanup', async 
     assert.equal(s.native(['rev-parse', 'gidd-issue-7']), source);
     assert.equal(s.native(['rev-parse', 'main']), s.initial);
     assert.equal((await s.show(workspace.workspace.path)).record.local_merge, undefined);
-    assert.equal((await s.command('merge', ['7', '--rebase'])).already_merged, true);
+    assert.equal((await s.command('merge', ['7'])).already_merged, true);
     await s.command('target-sync', ['7']);
     assert.equal(s.native(['rev-parse', 'main']), source);
     assert.equal((await s.command('cleanup', ['7'])).local_branch_deleted, true);

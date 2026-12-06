@@ -112,7 +112,7 @@ async function prInstallation() {
       return runCommand(exe, redirected, options);
     };
     return { ...s, a, head, merge, bare, control, execute,
-      cleanup: () => worktreeCommand(s.target, { action: 'cleanup', path: a.path }, { execute }) };
+      cleanup: () => worktreeCommand(s.target, { action: 'cleanup', path: a.path, published_head: head }, { execute }) };
   } catch (error) { s.dispose(); throw error; }
 }
 
@@ -229,7 +229,7 @@ test('PR cleanup preserves additional local work, unsynchronized targets and cha
   const s = await prInstallation();
   try {
     s.native(['commit', '--allow-empty', '-m', 'additional work'], s.a.path);
-    await assert.rejects(s.cleanup(), /worktree_pr_not_found/);
+    await assert.rejects(s.cleanup(), /pr_push_required/);
     s.native(['reset', '--hard', s.head], s.a.path); // fixture-only rollback
     s.native(['reset', '--hard', s.a.start_commit]);
     await assert.rejects(s.cleanup(), /worktree_(not_delivered|git_failed)/);

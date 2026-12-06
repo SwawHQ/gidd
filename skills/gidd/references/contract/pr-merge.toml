@@ -13,7 +13,7 @@ steps = [
   { action = "add",                 authorization = "ask" }, # 暂存
   { action = "commit",              authorization = "ask" }, # 提交
   { action = "push",                authorization = "ask", error_authorization = "ask" }, # 推送
-  { action = "pr_create",           authorization = "ask" }, # 创建或更新 PR
+  { action = "pr_create",           authorization = "ask" }, # 创建草稿 PR 或复用开放的 PR
   { action = "pr_merge",            authorization = "ask", error_authorization = "ask" }, # PR 合并
   { action = "target_sync",         authorization = "ask", error_authorization = "ask" }, # 同步本地目标分支
   { action = "close_issue",         authorization = "ask" }, # 关闭 Issue

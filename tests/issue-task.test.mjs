@@ -188,8 +188,8 @@ test('Issue task routes accept numbered commands and reject other command domain
   assert.deepEqual(parseIssueTaskArguments('7', []), { action: 'status', issue: 7 });
   assert.throws(() => parseGhArguments('7', []), /invalid_arguments/);
   assert.throws(() => parseGhArguments('issue', []), /invalid_arguments/);
-  assert.equal(parseIssueTaskArguments('7.merge', ['--squash']).method, 'squash');
-  assert.equal(parseIssueTaskArguments('7.merge', ['--rebase']).method, 'rebase');
+  for (const flag of ['--merge', '--squash', '--rebase'])
+    assert.throws(() => parseIssueTaskArguments('7.merge', [flag]), /invalid_arguments/);
   assert.throws(() => parseIssueTaskArguments('7.merge', ['--restart']), /invalid_arguments/);
   assert.throws(() => parseIssueTaskArguments('7.merge', ['--restart', '--restart']), /invalid_arguments/);
   assert.deepEqual(parseIssueTaskArguments('7.close-issue', []), { action: 'close-issue', issue: 7 });

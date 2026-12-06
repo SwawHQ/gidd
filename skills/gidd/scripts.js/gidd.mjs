@@ -84,6 +84,9 @@ export async function main(args, { boundRepository } = {}) {
     if (bindingHint) console.error(bindingHint);
     if (hint) console.error(hint);
     const worktreeHints = {
+      pr_draft: reason === 'pr_draft' && 'When ready for review, run gidd ' + error.details.issue + '.pr-create --ready ' + error.details.pr +
+        ', then retry gidd ' + error.details.issue + '.merge.',
+      credential_host_mismatch: 'The gh credential provider uses the push repository host. Check the HTTPS fetch URL or use native Git credentials for separate hosts.',
       task_required: 'Register and prepare the Issue with gidd issue --file <contract.toml>.',
       task_registration_pending: 'Registration is incomplete. Repeat gidd issue --file <contract.toml> to continue.',
       account_token_unavailable: 'Run gidd gh.auth to authorize the delivery account for this repository.',
@@ -91,6 +94,7 @@ export async function main(args, { boundRepository } = {}) {
       gh_login_failed: 'GitHub login did not complete. Retry gidd gh.auth when ready.',
       git_config_locked: 'Another Git operation holds the repository configuration lock. Let it finish, then retry.',
       push_ssh_write_denied: 'Check which SSH identity Git uses for this repository. Verify that the account has write access, then retry the push.',
+      pr_push_required: 'Run gidd <issue-number>.push to publish the current working commit, then retry.',
       unexpected_account: 'The current credentials belong to a different account from the task record. Use the recorded account credentials before retrying.',
       issue_ambiguous: 'Multiple workspace records match this Issue. Inspect local records before continuing.',
       task_workspace_changed: 'The task and workspace records disagree. Inspect local records before continuing.',
@@ -123,7 +127,11 @@ export async function main(args, { boundRepository } = {}) {
       issue_not_completed: 'The Issue was closed as not planned. Confirm how it should be resolved before retrying.',
       issue_close_unconfirmed: 'Issue closure is not confirmed. Inspect its state and retry <Issue编号>.close-issue; resources are retained.',
       worktree_branch_exists: 'The generated working branch already exists. Inspect it and worktree.list; continue its recorded task or resolve the existing branch before preparing this Issue again.',
-      delivery_remote_branch_exists: 'The generated working branch already exists on the working remote. Inspect that branch before preparing this Issue again.',
+      delivery_remote_branch_exists: 'The receiving branch name conflicts with an existing branch on the push remote. Check git.push_branch in the contract.',
+      delivery_push_branch_changed: 'Inspect the remote PR source branch. Its state differs from the last push confirmed by this task.',
+      delivery_push_unconfirmed: 'Verify who updated the remote branch in the hosting service activity log. Only after confirming this task made the update, run gidd <issue-number>.push --confirm <commit> with the reported commit.',
+      delivery_push_confirmation_invalid: 'Confirmation requires a pending PR push with the same full commit ID on the recorded remote branch.',
+      delivery_push_branch_in_use: 'Another active task uses this remote branch. Check owner_issue and push_branch in the error details.',
       workspace_released: 'This dedicated worktree has already been released. Start a new task for a new Issue; its directory may be reused.',
       worktree_not_released: 'This directory has not been released. After delivery, run gidd <Issue编号>.cleanup before gidd worktree.remove <path>.',
       worktree_state_changed: 'The Git checkout no longer matches its verified state. Inspect the registered directory before retrying.',

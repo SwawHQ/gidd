@@ -4,9 +4,9 @@ import { sameRepositoryPath } from '../../shared/repository-command.mjs';
 import { createIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { repositoryCommandContext } from '../../shared/repository-command.mjs';
-import { completeTaskRegistration, prepareTaskRegistration } from '../../shared/task-registration.mjs';
-import { sameRemoteBinding, verifyRemoteBinding } from '../../shared/remote-binding.mjs';
-import { readTask, prepareTaskStorage } from '../../shared/task-records.mjs';
+import { completeTaskRegistration, prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, sameRegistration } from '../../shared/task-registration.mjs';
+import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
+import { readTask, readTasks, prepareTaskStorage } from '../../shared/task-records.mjs';
 import { createPendingPath, newCreatePending, readCreatePending, sameCreationRequest, saveCreatePending } from '../../shared/create-pending.mjs';
 import { executeTaskOperation } from '../../shared/task-operations.mjs';
 import { withSignals } from '../../shared/signals.mjs';
@@ -22,18 +22,26 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
   const { contract, mode, path: source, sha256 } = readTaskContract(resolve(cwd, options.file));
   if (repository && !sameRepositoryPath(repository, contract.target.repository)) throw new Error('repository_root_mismatch');
   repository = resolve(contract.target.repository);
-  cwd = repository;
   options = { contract, mode, issue: contract.issue.number };
   const context = await repositoryCommandContext(repository, { execute, signal, cwd, required: false });
   const { storage, lease } = context;
   let task;
   try {
+    if (mode === 'direct-commit' && !sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository))
+      throw new Error('task_entry_required');
+    let pending = readCreatePending(storage), tasks;
     if (options.issue) {
+      if (pending?.phase === 'created' && pending.task.issue === options.issue) {
+        const planned = pending.task;
+        checkRequestedContract(planned, contract);
+        await verifyRemoteBinding(context.git, repository, planned);
+        const original = planned.contract.issue;
+        completeTaskRegistration(storage, planned, '# ' + original.title + '\n\n' + original.body);
+      }
       const report = await executeTaskOperation(repository, { ...options, action: 'workspace' }, { execute, signal, cwd, context });
       return { ...report, issue_created: false };
     }
     const draft = contract.issue;
-    let pending = readCreatePending(storage), tasks;
     if (pending && !sameCreationRequest(pending, source, sha256)) {
       if (pending.phase === 'created') {
         let saved;
@@ -41,8 +49,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
         catch (error) { if (error.message !== 'task_required') throw error; }
         const planned = pending.task;
         if (saved?.registration?.complete && saved.workspace && !saved.preparation &&
-            saved.target_branch === planned.target_branch && saved.github_account === planned.github_account &&
-            sameRemoteBinding(saved.delivery.remote, planned.delivery.remote)) {
+            sameRegistration(saved, planned)) {
           pending.phase = 'ready'; saveCreatePending(storage, pending);
         }
       }
@@ -61,8 +68,13 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     await context.ensureData();
     prepareTaskStorage(storage);
     if (!pending || pending.phase === 'planned') {
+      if (pending) {
+        tasks = readTasks(storage);
+        checkPushBranchOwner(task, tasks);
+      }
       const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
       task.github_account = connection.target.account;
+      await checkWorkspaceBranches(repository, task, tasks, context.git, connection);
       if (!pending) {
         pending = newCreatePending(source, sha256, task);
         saveCreatePending(storage, pending);

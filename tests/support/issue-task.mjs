@@ -64,13 +64,18 @@ export function installation(t) {
     const intercepted = await control.intercept?.(exe, args, options);
     signal.throwIfAborted();
     if (intercepted) return intercepted;
-    if (exe === process.execPath) {
+    if (exe === (control.gh ?? process.execPath)) {
       assert.equal(options.env.GH_CONFIG_DIR, join(target + '.gidd', 'gh'));
       if (args[0] === 'config') return { ok: true, text: 'tester' };
       if (args[0] === 'auth') return { ok: true, text: 'fixture-token' };
       assert.equal(options.env.GH_TOKEN, 'fixture-token');
       if (args.includes('user')) return { ok: true, text: 'tester' };
       const endpoint = args.at(-1);
+      if (args[0] === 'pr' && args[1] === 'ready') {
+        assert.equal(endpoint, 'https://github.com/test/repo/pull/' + control.pr.number);
+        control.pr.draft = false;
+        return { ok: true, text: '' };
+      }
       if (endpoint.endsWith('/issues') && args.includes('POST')) {
         assert.ok(args.includes('--input') && args.includes('-'));
         const content = JSON.parse(options.input);
@@ -107,6 +112,14 @@ export function installation(t) {
         control.pr = { ...control.pr, state: 'closed', merged: true, merged_at: '2026-10-05T00:00:00Z', merge_commit_sha: control.pr.head.sha };
         native(['update-ref', 'refs/heads/main', control.pr.head.sha], bare);
         return { ok: true, text: JSON.stringify({ merged: true, sha: control.pr.head.sha }) };
+      }
+      if (endpoint === 'repos/test/repo/pulls' && args.includes('POST')) {
+        const { head, base, draft, title, body } = JSON.parse(options.input);
+        const repo = { full_name: 'test/repo' };
+        control.pr = { number: 42, node_id: 'PR_42', state: 'open', draft, title, body,
+          head: { ref: head, sha: native(['rev-parse', 'refs/heads/' + head], bare), repo },
+          base: { ref: base, repo } };
+        return { ok: true, text: JSON.stringify(control.pr) };
       }
       if (endpoint.includes('/pulls?')) {
         const state = new URLSearchParams(endpoint.split('?')[1]).get('state');

@@ -15,8 +15,8 @@ export async function repositoryCommandContext(repository, { execute, signal, cw
   const bindings = boundTools(toolsRoot(), ['git']), invoke = boundExecutor(bindings, execute);
   const env = { ...noninteractiveEnvironment(bindings.git.path, process.env), GIT_NO_LAZY_FETCH: '1' };
   await executionScope(repository, { bindings, env, signal, cwd });
-  const git = async (path, args) => {
-    const result = await invoke(bindings.git.path, ['-C', path, ...args], { env, signal, timeoutMs: 60000 });
+  const git = async (path, args, onStdoutLine) => {
+    const result = await invoke(bindings.git.path, ['-C', path, ...args], { env, signal, timeoutMs: 60000, onStdoutLine });
     if (!result.ok) throw new Error(result.reason === 'command_failed' ? 'delivery_git_failed' : result.reason);
     return result.text;
   };

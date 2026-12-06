@@ -38,9 +38,9 @@ squash 修改目标工作区前，先保存 `head`、合并前目标提交 `befo
 
 Before squash changes the target checkout, it stores `head`, the previous target commit (`before`), the expected result tree (`tree`) and the commit title (`message`). A retry checks Git against this plan. Once confirmed, the two commit hashes replace the plan.
 
-专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、目标分支和起始提交点。复用工作树时也保存原释放记录。重复执行编号命令时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
+专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd issue --file <合同路径>` 时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
 
-Before Git changes, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. A repeated numbered command finds the same workspace by Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
+Before Git changes, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. Repeating `gidd issue --file <contract.toml>` finds the same workspace by Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
 
 创建 Issue 前，`create-pending.json` 保存请求 ID、合同绝对路径、内容校验值和合同快照。阶段依次为 `planned`、`creating`、`created`、`ready`。收到 Issue 编号后，先保存编号，再登记任务；完成后保留最近一次请求。合同路径和内容相同的请求重试时，沿用已确认的编号，不再次创建 Issue。未完成的创建请求会阻止其他创建请求覆盖它。
 
@@ -51,6 +51,10 @@ Before creating an Issue, `create-pending.json` saves the request ID, absolute c
 With a known number, use `gidd issue --file <contract.toml>` to continue. Successful preparation marks the matching confirmed creation record `ready`, so a new creation request can start. An unknown creation result requires checking the delivery repository first. The record cannot prove that no remote Issue was created; the command does not automatically repeat the creation request. Remove this creation record manually only after confirming the remote result.
 
 
+
+PR 推送前，任务保存接收分支和待推送提交，上次确认的提交保留在 `published_head`。中断后重试 `gidd <任务编号>.push`。若报告 `delivery_push_unconfirmed`，请用托管平台的活动记录或推送日志核实分支更新来源。只有确认本任务完成了该次推送，才执行 `gidd <任务编号>.push --confirm <完整提交号>`。该命令只确认所列提交。若工作区已有新提交，请再执行一次普通推送。
+
+Before a PR push, the task records the receiving branch and intended commit. It keeps the last confirmed commit in `published_head`. After an interruption, retry `gidd <issue-number>.push`. If it reports `delivery_push_unconfirmed`, verify the source of the branch update in the hosting service activity or push logs. Once you confirm that this task made the update, run `gidd <issue-number>.push --confirm <full-commit-id>`. This confirms only that commit. Run the normal push again to publish later commits.
 
 任务账号记录只包含登录名。`gh/` 保存仓库的 gh 配置，由 `gh.auth` 创建，任务清理时保留。凭据由 gh 管理，不写入任务记录。
 
@@ -68,9 +72,9 @@ Creating or registering an Issue saves its title and body to `<Issue编号>/issu
 
 Before a preparation intent or workspace allocation exists, `<Issue编号>.cleanup` removes the unprepared task registration and its numbered directory. If the matching creation record confirms that Issue, cleanup marks it `ready` so a new creation request can start. The GitHub Issue remains.
 
-已保存准备意图后中断时，`<Issue编号>.cleanup` 可以撤销未完成的工作区准备，保留任务和 Issue 副本。新建工作树仅在没有用户文件或修改时移除；复用工作树恢复原释放状态。资源不安全时停止。修复后，仍可执行编号命令继续准备。
+已保存准备意图后中断时，`<Issue编号>.cleanup` 可以撤销未完成的工作区准备，保留任务和 Issue 副本。新建工作树仅在没有用户文件或修改时移除；复用工作树恢复原释放状态。资源不安全时停止。修复后，再次执行 `gidd issue --file <合同路径>` 继续准备。
 
-After an interruption with a saved preparation intent, `<Issue编号>.cleanup` can undo unfinished workspace preparation and retain the task and Issue copy. It removes a new worktree only when no user files or changes are present, or restores a reused worktree to its previous released state. Unsafe resources stop cleanup. After repairs, the numbered command can prepare the workspace again.
+After an interruption with a saved preparation intent, `<Issue编号>.cleanup` can undo unfinished workspace preparation and retain the task and Issue copy. It removes a new worktree only when no user files or changes are present, or restores a reused worktree to its previous released state. Unsafe resources stop cleanup. After repairs, repeat `gidd issue --file <contract.toml>` to resume preparation.
 
 交付完成后，`<Issue编号>.cleanup` 成功时删除整个 Issue 编号目录，包括文本副本和其中的临时文件。专用工作树及其释放记录保留，供后续检查、移除或复用。cleanup 不删除远端 Issue；编号目录之外的草稿由调用者清理。
 

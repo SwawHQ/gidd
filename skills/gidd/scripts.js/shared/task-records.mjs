@@ -26,7 +26,11 @@ export function validTask(record) {
         record.contract.issue.number !== undefined && record.contract.issue.number !== record.issue) return false;
   } catch { return false; }
   return record?.schema === 'gidd.task/v1' &&
-    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation'].includes(key)) &&
+    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push'].includes(key)) &&
+    (record.pending_push === undefined || record.delivery.mode === 'pr-merge' && record.workspace && record.pending_push &&
+      Object.keys(record.pending_push).length === 2 && oid(record.pending_push.head) && record.pending_push.head !== record.published_head &&
+      record.pending_push.branch === (record.contract.git?.push_branch ?? record.contract.git?.work_branch ?? 'gidd-issue-' + record.issue)) &&
+    (record.published_head === undefined || record.delivery.mode === 'pr-merge' && record.workspace && oid(record.published_head)) &&
     (record.registration === undefined || record.registration && Object.keys(record.registration).length === 2 &&
       uuid(record.registration.id) && typeof record.registration.complete === 'boolean') &&
     (record.preparation === undefined || record.preparation &&
