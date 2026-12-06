@@ -1,6 +1,15 @@
 import { afterEach, test } from 'node:test';
 import { adapter, assert, compile, existsSync, fixture, hash, join, json, nodeExecutable, ok, readFileSync, run, startFixture, support, until, write } from './support/helpers.mjs';
 import { installation } from './support/issue-task.mjs';
+import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
+
+test('process trims ASCII padding and preserves long internal runs and Unicode spaces', async () => {
+  const expected = '\u3000a' + ' '.repeat(100000) + 'z\u00a0';
+  const result = await runCommand(nodeExecutable(), ['-e', 'process.stdin.pipe(process.stdout)'],
+    { input: ' \t\r\n' + expected + '\v\f ' });
+  assert.equal(result.ok, true);
+  assert.equal(result.text, expected);
+});
 
 test('process: stdout, inherited pipes and one shared timeout deadline', { timeout: 120000 }, async () => {
   const f = fixture(), pidFiles = [];

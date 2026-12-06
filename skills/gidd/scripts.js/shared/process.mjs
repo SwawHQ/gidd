@@ -1,9 +1,17 @@
 import { spawn } from 'node:child_process';
 import { extname, isAbsolute } from 'node:path';
 
+function trimAsciiPadding(text) {
+  const padding = /[\t-\r ]/;
+  let start = 0, end = text.length;
+  while (start < end && padding.test(text[start])) start++;
+  while (end > start && padding.test(text[end - 1])) end--;
+  return text.slice(start, end);
+}
+
 // One deadline covers process exit AND pipe EOF (including inherited pipes).
 // Arbitrary command diagnostics can contain tokens or credential-bearing URLs.
-export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = process.env, signal, onStderrLine, input } = {}) {
+export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = process.env, signal, onStderrLine, onStdoutLine, input } = {}) {
   if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'cancelled', text: '' });
   // Every JS caller supplies a binary path; never discover PATH commands or
   // delegate argument parsing to CMD/PowerShell script wrappers.
@@ -32,7 +40,8 @@ export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = pro
       clearTimeout(timer);
       clearTimeout(cleanupTimer);
       signal?.removeEventListener('abort', cancel);
-      resolveResult({ ok, reason, text: ok ? text.trim() : '' });
+      // A Git ref can start or end with Unicode whitespace. Strip only ASCII padding.
+      resolveResult({ ok, reason, text: ok ? trimAsciiPadding(text) : '' });
     };
     const stop = reason => {
       // Drain until close after killing an overproducing process. Destroying its
@@ -56,9 +65,25 @@ export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = pro
       signal?.addEventListener('abort', cancel, { once: true });
       timer = setTimeout(() => abort('process_timeout'), timeoutMs);
       child.stdout.setEncoding('utf8');
+      let partialLine = '';
       child.stdout.on('data', chunk => {
+        if (onStdoutLine) {
+          if (failure) return;
+          const lines = chunk.split('\n');
+          lines[0] = partialLine + lines[0];
+          partialLine = lines.pop();
+          if (Buffer.byteLength(partialLine) > 1024 * 1024) return stop('output_limit');
+          try { for (const line of lines) onStdoutLine(line.replace(/\r$/, '')); }
+          catch { stop('output_rejected'); }
+          return;
+        }
         bytes += Buffer.byteLength(chunk);
         if (bytes > 1024 * 1024) stop('output_limit'); else text += chunk;
+      });
+      child.stdout.on('end', () => {
+        if (onStdoutLine && partialLine && !failure) {
+          try { onStdoutLine(partialLine); } catch { stop('output_rejected'); }
+        }
       });
       child.stderr.setEncoding('utf8');
       const deliver = line => {
