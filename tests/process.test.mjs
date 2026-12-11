@@ -155,3 +155,16 @@ test('cached native fixtures remain independent after a caller changes its execu
     assert.notEqual(hash(original), expected);
   } finally { second.dispose(); first.dispose(); }
 });
+
+test('NUL records over 1 MiB preserve path text across chunks', async () => {
+  const record = '? ' + 'a'.repeat(113) + '\nname\r';
+  const count = 10000;
+  let seen = 0;
+  const result = await runCommand(nodeExecutable(), ['-e', 'process.stdin.pipe(process.stdout)'], {
+    input: (record + '\0').repeat(count),
+    onStdoutRecord(row) { assert.equal(row, record); seen++; },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.text, '');
+  assert.equal(seen, count);
+});

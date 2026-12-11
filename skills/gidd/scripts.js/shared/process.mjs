@@ -11,7 +11,7 @@ function trimAsciiPadding(text) {
 
 // One deadline covers process exit AND pipe EOF (including inherited pipes).
 // Arbitrary command diagnostics can contain tokens or credential-bearing URLs.
-export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = process.env, signal, onStderrLine, onStdoutLine, input } = {}) {
+export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = process.env, signal, onStderrLine, onStdoutLine, onStdoutRecord, input } = {}) {
   if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'cancelled', text: '' });
   // Every JS caller supplies a binary path; never discover PATH commands or
   // delegate argument parsing to CMD/PowerShell script wrappers.
@@ -67,13 +67,13 @@ export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = pro
       child.stdout.setEncoding('utf8');
       let partialLine = '';
       child.stdout.on('data', chunk => {
-        if (onStdoutLine) {
+        if (onStdoutLine || onStdoutRecord) {
           if (failure) return;
-          const lines = chunk.split('\n');
+          const lines = chunk.split(onStdoutRecord ? '\0' : '\n');
           lines[0] = partialLine + lines[0];
           partialLine = lines.pop();
           if (Buffer.byteLength(partialLine) > 1024 * 1024) return stop('output_limit');
-          try { for (const line of lines) onStdoutLine(line.replace(/\r$/, '')); }
+          try { for (const line of lines) onStdoutRecord ? onStdoutRecord(line) : onStdoutLine(line.replace(/\r$/, '')); }
           catch { stop('output_rejected'); }
           return;
         }
@@ -81,6 +81,7 @@ export function runCommand(executable, args, { cwd, timeoutMs = 15000, env = pro
         if (bytes > 1024 * 1024) stop('output_limit'); else text += chunk;
       });
       child.stdout.on('end', () => {
+        if (onStdoutRecord && partialLine && !failure) return stop('output_rejected');
         if (onStdoutLine && partialLine && !failure) {
           try { onStdoutLine(partialLine); } catch { stop('output_rejected'); }
         }
