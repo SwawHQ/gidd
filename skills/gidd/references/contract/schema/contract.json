@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GIDD 任务合同",
+  "description": "任务合同直接约定目标仓库、Issue、工作区、推送对象，以及有序步骤和各步骤的授权。",
+  "type": "object",
+  "required": [
+    "schema",
+    "workspace",
+    "push_from",
+    "steps",
+    "target"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "gidd.task-contract/v1"
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "target",
+        "worktree"
+      ],
+      "description": "开发工作区：target 使用目标仓库主工作区；worktree 使用从任务目标分支建立的专用工作区。"
+    },
+    "push_from": {
+      "type": "string",
+      "enum": [
+        "target",
+        "work"
+      ],
+      "description": "本地被推送分支：target 使用 target.branch；work 使用专用工作分支。远端接收分支由 git.push_branch 指定，省略时与本地被推送分支同名。"
+    },
+    "description": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "合同用途说明。"
+    },
+    "steps_prompt": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "查看任务步骤时显示的执行说明。"
+    },
+    "steps": {
+      "type": "array",
+      "description": "按数组顺序定义正常步骤。每个动作独立填写授权；支持错误处理的动作还须填写错误处理授权。",
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "target": {
+      "$ref": "target.json"
+    },
+    "git": {
+      "$ref": "git.json"
+    },
+    "github": {
+      "$ref": "github.json"
+    }
+  },
+  "$defs": {
+    "authorization": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "ask"
+      ],
+      "description": "auto：在前置条件满足及已确认的授权范围内执行；ask：执行前暂停，询问用户，得到本次确认后再继续。"
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "action",
+        "authorization"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "issue_write",
+            "issue_confirm",
+            "development",
+            "internal_acceptance",
+            "add",
+            "commit",
+            "push",
+            "close_issue",
+            "cleanup",
+            "direct_merge",
+            "pr_create",
+            "pr_merge",
+            "target_sync",
+            "issue_push",
+            "workspace_prepare"
+          ],
+          "description": "gidd 已知的固定动作。pr_create 创建或更新 PR；pr_merge 合并 PR。"
+        },
+        "authorization": {
+          "$ref": "#/$defs/authorization"
+        },
+        "description": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "可选，供执行者阅读的步骤说明。"
+        },
+        "before": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "可选，执行者在该步骤开始前须完成的检查。GIDD 保存并显示该说明。"
+        },
+        "error_authorization": {
+          "$ref": "#/$defs/authorization",
+          "description": "处理该动作阻碍时的独立授权，不继承该动作的正常执行授权。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "direct_merge",
+                  "push",
+                  "pr_merge",
+                  "target_sync"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "error_authorization"
+            ]
+          },
+          "else": {
+            "properties": {
+              "error_authorization": false
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "direct-commit.json"
+    },
+    {
+      "$ref": "direct-merge.json"
+    },
+    {
+      "$ref": "pr-merge.json"
+    }
+  ]
+}

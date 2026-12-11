@@ -1,3 +1,6 @@
+import { dirname, resolve } from 'node:path';
+import { taskState } from '../../skills/gidd/scripts.js/shared/task-directory.mjs';
+import { readTaskContract } from '../../skills/gidd/scripts.js/shared/task-contract.mjs';
 import { stringify } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
 import { fixtureContract } from './task-contract.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../../skills/gidd/scripts.js/commands/issue-task/index.mjs';
@@ -53,7 +56,8 @@ export function installation(t) {
   const contractFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'direct-commit') => {
     const contract = fixtureContract(target, mode, issue);
     if (control.mergeMethod) contract.git.merge_method = control.mergeMethod;
-    const path = join(f.root, name + '.toml');
+    const path = join(f.root, name, 'contract.toml');
+    if (issue.title !== undefined) write(join(f.root, name, 'issue.md'), '# ' + issue.title + '\n\n' + issue.body);
     write(path, stringify(contract));
     return path;
   };
@@ -88,7 +92,12 @@ export function installation(t) {
       }
       if (endpoint.includes('/issues/')) {
         const issue = control.issues.get(Number(endpoint.split('/').at(-1)));
-        if (args.includes('PATCH')) {
+        if (args.includes('PATCH') && args.includes('--input')) {
+          const content = JSON.parse(options.input);
+          assert.ok(Object.keys(content).length && Object.keys(content).every(key => ['body', 'title'].includes(key)));
+          (control.issuePatches ??= []).push(content);
+          Object.assign(issue, content);
+        } else if (args.includes('PATCH')) {
           assert.ok(args.includes('state=closed')); assert.ok(args.includes('state_reason=completed'));
           issue.state = 'closed'; issue.state_reason = 'completed';
         }
@@ -141,25 +150,54 @@ export function installation(t) {
     return control.fetchFailure && args.includes('fetch') && result.ok ? { ok: false, reason: 'command_failed' } : result;
   };
   const sNumber = () => control.nextIssue ?? Math.max(...control.issues.keys()) + 1;
+  const drafts = new Map(), aliases = new Map();
+  const taskId = number => aliases.get(Number(number)) ?? String(number).padStart(3, '0');
+  const loadContract = async (file, cwd = target) => {
+    file = resolve(cwd, file);
+    let draft = drafts.get(file);
+    if (!draft || !existsSync(draft.directory)) {
+      draft = await issueTaskCommand(target, parseIssueTaskArguments('task.new', []), { execute, cwd: target, signal });
+      drafts.set(file, draft);
+    }
+    write(draft.contract_path, readFileSync(file));
+    return draft;
+  };
+  const prepareContract = async (file, cwd = target) => {
+    file = resolve(cwd, file);
+    const draft = await loadContract(file);
+    let contract;
+    try { ({ contract } = readTaskContract(draft.contract_path)); }
+    catch { return invoke('workspace.prepare', [draft.task], cwd); }
+    const number = contract.github?.issue?.number;
+    if (number) aliases.set(number, draft.task);
+    else if (!taskState(draft.directory).issue) {
+      write(draft.issue_path, readFileSync(join(dirname(file), 'issue.md')));
+      const published = await invoke('issue.push', [draft.task], cwd);
+      aliases.set(published.issue.number, draft.task);
+    }
+    return invoke('workspace.prepare', [draft.task], cwd);
+  };
   const invoke = (action, args = [], cwd = target) => {
     signal.throwIfAborted();
     args = [...args];
     if (action === 'workspace') {
-      const number = Number(args[0]), path = join(f.root, 'existing-' + number + '.toml');
+      const number = Number(args[0]), path = join(f.root, 'existing-' + number, 'contract.toml');
       if (!existsSync(path)) contractFile('existing-' + number, { number }, args[1]);
-      return invoke('issue', ['--file', path], cwd);
+      return prepareContract(path, cwd);
     }
-    const number = action === 'issue' ? null : args.shift();
-    const route = action === 'issue' ? action : number + (action === 'status' ? '' : '.' + action);
-    const command = route === 'issue' ? issueCommand : issueTaskCommand;
-    const parsed = route === 'issue' ? parseIssueArguments(route, args) : parseIssueTaskArguments(route, args);
+    const number = args.shift();
+    const id = typeof number === 'string' && /^0/.test(number) ? number : taskId(number);
+    const route = id + (action === 'status' ? '' : '.' + action);
+    const issueRoute = ['workspace.prepare', 'issue.push'].includes(action);
+    const command = issueRoute ? issueCommand : issueTaskCommand;
+    const parsed = issueRoute ? parseIssueArguments(route, args) : parseIssueTaskArguments(route, args);
     return track(command(target, parsed, { execute, cwd, signal }).then(workspaceReport));
   };
   const create = async (number, mode = selected) => {
     const previous = control.nextIssue, issue = control.issues.get(Number(number));
     const file = contractFile('create-' + number, { title: issue?.title ?? 'Fixture', body: issue?.body ?? 'Acceptance' }, mode);
     control.nextIssue = Number(number);
-    try { return await invoke('issue', ['--file', file]); }
+    try { return await prepareContract(file); }
     finally { control.nextIssue = previous; }
   };
   const register = async (number, mode = selected) => {
@@ -180,7 +218,6 @@ export function installation(t) {
   };
   async function delivery() {
     const workspace = await invoke('workspace', ['7']);
-    control.issues.delete(7); // Later operations must not depend on Issue availability.
     const head = change(workspace.workspace.path);
     await invoke('push', ['7'], workspace.workspace.path);
     native(['merge', '--squash', 'gidd-issue-7']); native(['commit', '-m', 'squash delivery']);
@@ -189,7 +226,7 @@ export function installation(t) {
       head: { ref: 'gidd-issue-7', sha: head, repo: { full_name: 'test/repo' } }, base: { ref: 'main', repo: { full_name: 'test/repo' } } };
     return { workspace, head, merge };
   }
-  return { ...f, git, target, bare, initial, native, config, configuration, control, contractFile, select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
+  return { ...f, git, target, bare, initial, native, config, configuration, control, contractFile, loadContract, prepareContract, taskId, draftFor: file => drafts.get(file), select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
 }
 
 export async function noPreparedResources(s, head) {

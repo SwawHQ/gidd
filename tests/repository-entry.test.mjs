@@ -32,7 +32,7 @@ test('static entry works outside a repository for help and shared user preferenc
     for (const cwd of [s.root, s.target]) assert.match(ok(s.invoke(['help'], cwd)).stdout, /^GIDD（/);
     assert.match(ok(s.invoke(['help', 'en'], s.root)).stdout, /^GIDD \(/);
     assert.equal(ok(s.invoke(['set.show'], s.target)).stdout, readFileSync(config, 'utf8'));
-    assert.equal(json(ok(s.invoke(['lang.clear'], s.root))).changed, true);
+    assert.equal(json(ok(s.invoke(['lang.set'], s.root))).changed, true);
     assert.doesNotMatch(readFileSync(config, 'utf8'), /language\s*=/);
     assert.equal(existsSync(join(s.target, '.agents')), false);
     assert.equal(existsSync(s.target + '.gidd'), false);

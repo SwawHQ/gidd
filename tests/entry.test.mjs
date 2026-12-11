@@ -573,9 +573,9 @@ test('language commands edit shared preferences and preserve configuration displ
     const shown = ok(s.invoke(['set.show'],env));
     assert.equal(shown.stderr, '');
     assert.equal(shown.stdout,readFileSync(config,'utf8'));
-    const cleared = json(ok(s.invoke(['lang.clear'],env)));
+    const cleared = json(ok(s.invoke(['lang.set'],env)));
     assert.equal(cleared.action, 'clear'); assert.equal(cleared.changed, true);
-    assert.equal(json(ok(s.invoke(['lang.clear'],env))).changed, false);
+    assert.equal(json(ok(s.invoke(['lang.set'],env))).changed, false);
     assert.doesNotMatch(readFileSync(config,'utf8'), /language\s*=/);
     const before = snapshot(f.root);
     assert.equal(json(s.invoke(['lang.set','fr'],env)).details.code, 'config_invalid_ui_language');
@@ -624,7 +624,7 @@ test('help exposes language commands; removed setters and malformed arguments do
     const systemLanguage = /^zh(?:$|[-_])/.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'zh' : 'en';
     const rejected = [['show'], ['config', 'show'], ['del', 'git.user.name'], ['delete', 'git.user.name'],
       ['set', 'ui.language', 'zh'], ['clear', 'ui.language'], ['auth'], ['.gh.auth'],
-      ['set.show', 'extra'], ['lang.set'], ['lang.set', 'zh', 'extra'], ['lang.clear', 'zh'], ['lang.unknown']];
+      ['set.show', 'extra'], ['lang.clear'], ['lang.set', 'zh', 'extra'], ['lang.clear', 'zh'], ['lang.unknown']];
     // Locale independence is covered in config.test.mjs; avoid a second cross product.
     for (const [index, content] of ['invalid TOML', 'schema_version = 1\n[ui]\nlanguage = "fr"\n', null].entries()) {
       if (content === null) rmSync(config); else write(config, content);
@@ -635,10 +635,11 @@ test('help exposes language commands; removed setters and malformed arguments do
       const help = ok(s.invoke(['help'], env)).stdout;
       assert.equal(help, ok(s.invoke(['help',systemLanguage], env)).stdout);
       assert.equal(/^GIDD（/.test(help), systemLanguage === 'zh');
-      for (const syntax of ['gidd lang.set', 'gidd lang.clear']) assert.ok(help.includes(syntax));
+      assert.ok(help.includes('gidd lang.set [zh|en]'));
+      assert.ok(!help.includes('gidd lang.clear'));
       assert.doesNotMatch(help, /gidd set\s|gidd clear/);
       assert.doesNotMatch(help, /gidd config/);
-      const cases = index === 0 ? rejected : [['set', 'ui.language', 'zh'], ['set.show', 'extra'], ['lang.set']];
+      const cases = index === 0 ? rejected : [['set', 'ui.language', 'zh'], ['set.show', 'extra'], ['lang.clear']];
       for (const args of cases) {
         const result = s.invoke(args);
         assert.equal(result.status, 2, args.join(' '));

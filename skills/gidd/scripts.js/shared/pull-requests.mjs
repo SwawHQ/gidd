@@ -4,7 +4,6 @@ const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64}
 const fail = reason => { throw new Error(reason); };
 
 // Merge, sync, Issue closure and cleanup share repository/branch/commit matching.
-// No PR number is persisted as task identity; cleanup alone retains its evidence.
 export async function prConnection(repository, execute, signal, record) {
   const connection = await repositoryConnection(repository, { execute, signal, github: true, prefix: 'worktree', record });
   const { target, call, verifyRemote: address } = connection;
@@ -33,7 +32,13 @@ export async function prConnection(repository, execute, signal, record) {
       if (list.length < 100) return candidates;
     }
   }
-  async function proof(record, head, number) {
+  function checkRegisteredPr(record, number) {
+    if (record.pr !== undefined && record.pr !== number) throw Object.assign(new Error('pr_binding_mismatch'), {
+      details: { registered_pr: record.pr, found_pr: number ?? null },
+    });
+  }
+  async function proof(record, head, number = record.pr) {
+    checkRegisteredPr(record, number);
     if (record.published_head !== head) fail('pr_push_required');
     if (!number) {
       const candidates = await discover(record, 'closed', pr => delivered(pr, record, head));
@@ -51,6 +56,7 @@ export async function prConnection(repository, execute, signal, record) {
     const candidates = await discover(record, 'open', pr => branchesMatch(pr, record) && pr.state === 'open');
     if (candidates.length > 1) fail('worktree_pr_ambiguous');
     let pr = candidates[0];
+    checkRegisteredPr(record, pr?.number);
     if (readyNumber && pr?.number !== readyNumber) fail('pr_changed');
     if (!pr) {
       const title = await connection.git(repository, ['show', '-s', '--format=%s', head]);
@@ -75,7 +81,9 @@ export async function prConnection(repository, execute, signal, record) {
     const candidates = await discover(record, 'open', pr => branchesMatch(pr, record) && pr.state === 'open');
     if (!candidates.length) return { ...await proof(record, head), already_merged: true };
     if (candidates.length !== 1) fail('worktree_pr_ambiguous');
-    const number = candidates[0].number, pr = await api(endpoint + '/' + number);
+    const number = candidates[0].number;
+    checkRegisteredPr(record, number);
+    const pr = await api(endpoint + '/' + number);
     if (!branchesMatch(pr, record) || pr.number !== number || pr.state !== 'open') fail('pr_changed');
     if (pr.head.sha !== head) fail('pr_head_changed');
     if (pr.draft) throw Object.assign(new Error('pr_draft'), {

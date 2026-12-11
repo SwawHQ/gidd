@@ -1,48 +1,113 @@
-import { resolve } from 'node:path';
+import { validTaskId, taskState } from '../../shared/task-directory.mjs';
+import { issueDocument } from '../../shared/local-tasks.mjs';
+import { pendingReplacements } from '../../shared/task-replacements.mjs';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { readTaskContract } from '../../shared/task-contract.mjs';
 import { sameRepositoryPath } from '../../shared/repository-command.mjs';
 import { createIssue } from '../../shared/issues.mjs';
+import { recordPublishedIssue } from '../../shared/issue-sync.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { repositoryCommandContext } from '../../shared/repository-command.mjs';
-import { completeTaskRegistration, prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, sameRegistration } from '../../shared/task-registration.mjs';
+import { completeTaskRegistration, prepareTaskRegistration, checkPushBranchOwner, checkRequestedContract, sameRegistration } from '../../shared/task-registration.mjs';
 import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
-import { readTask, readTasks, prepareTaskStorage } from '../../shared/task-records.mjs';
+import { readTask, readTasks, taskDirectory, prepareTaskStorage } from '../../shared/task-records.mjs';
 import { createPendingPath, newCreatePending, readCreatePending, sameCreationRequest, saveCreatePending } from '../../shared/create-pending.mjs';
 import { executeTaskOperation } from '../../shared/task-operations.mjs';
 import { withSignals } from '../../shared/signals.mjs';
 
 export function parseIssueArguments(route, args) {
-  if (route !== 'issue') throw new Error('invalid_arguments');
-  if (args.length !== 2 || args[0] !== '--file' || !args[1]?.trim() || args[1].startsWith('-')) throw new Error('invalid_arguments');
-  return { action: 'create', file: args[1] };
+  const task = /^([0-9]+)\.(workspace\.prepare|issue\.push)$/i.exec(route);
+  if (!task || !validTaskId(task[1])) throw new Error('invalid_arguments');
+  if (task[2] === 'issue.push') {
+    if (args.length && !(args.length === 2 && args[0] === '--confirm' && /^[a-f0-9]{64}$/.test(args[1]))) throw new Error('invalid_arguments');
+    return { action: 'publish', localId: task[1], confirm: args[1] };
+  }
+  if (args.length) throw new Error('invalid_arguments');
+  return { action: 'create', localId: task[1] };
 }
 
 export async function issueCommand(repository, options, { execute, signal, cwd = process.cwd() } = {}) {
-  if (options.action !== 'create') throw new Error('invalid_arguments');
-  const { contract, mode, path: source, sha256 } = readTaskContract(resolve(cwd, options.file));
+  const publish = options.action === 'publish', confirm = options.confirm;
+  if (!publish && options.action !== 'create') throw new Error('invalid_arguments');
+  const localId = options.localId;
+  if (!validTaskId(localId)) throw new Error('invalid_arguments');
+  const file = resolve(repository + '.gidd', 'tasks', localId, 'contract.toml');
+  if (!existsSync(file)) {
+    const pending = pendingReplacements({ path: repository + '.gidd' }).find(row => row.task === localId);
+    if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
+  }
+  const { contract, mode, path: source, text: contractText, sha256 } = readTaskContract(file);
   if (repository && !sameRepositoryPath(repository, contract.target.repository)) throw new Error('repository_root_mismatch');
   repository = resolve(contract.target.repository);
-  options = { contract, mode, issue: contract.issue.number };
+  options = { contract, contractText, mode, issue: contract.github?.issue?.number };
   const context = await repositoryCommandContext(repository, { execute, signal, cwd, required: false });
   const { storage, lease } = context;
   let task;
   try {
+    let document;
+    storage.registrationId = localId;
+    if (!contract.steps.some(step => step.action === (publish ? 'issue_push' : 'workspace_prepare'))) throw new Error('delivery_not_applicable');
+    const state = taskState(dirname(source));
+    const bound = state.issue;
+    if (state.issue_sync && state.issue_sync.number !== (options.issue ?? bound)) throw new Error('issue_binding_mismatch');
+    if (bound && options.issue && options.issue !== bound) throw new Error('issue_registered');
+    options.issue ??= bound;
+    if (publish && options.issue) {
+      // Apply the workspace registration ownership check before any remote write or recovery.
+      storage.registrationIssue = options.issue;
+      taskDirectory(storage, options.issue);
+      const pending = readCreatePending(storage);
+      if (pending?.phase === 'created' && pending.task.issue === options.issue && sameCreationRequest(pending, source, sha256)) {
+        await verifyRemoteBinding(context.git, repository, pending.task);
+        const original = pending.document;
+        completeTaskRegistration(storage, pending.task, '# ' + original.title + '\n\n' + original.body, pending.contract_text);
+        recordPublishedIssue(dirname(source), pending.task, original);
+        pending.phase = 'ready'; saveCreatePending(storage, pending);
+      }
+      return await executeTaskOperation(repository, { action: 'issue.check', taskId: localId, transfer: 'push', confirm }, { execute, signal, cwd, context });
+    }
+    let pending = readCreatePending(storage), tasks;
+    if (!options.issue && !publish && pending?.phase === 'created' && sameCreationRequest(pending, source, sha256))
+      options.issue = pending.task.issue;
+    if (!options.issue) {
+      if (!publish || confirm) throw new Error('issue_binding_required');
+      const { template, ...draft } = issueDocument(dirname(source));
+      if (template) throw new Error('draft_issue_invalid');
+      document = draft;
+    }
     if (mode === 'direct-commit' && !sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository))
       throw new Error('task_entry_required');
-    let pending = readCreatePending(storage), tasks;
     if (options.issue) {
+      storage.registrationIssue = options.issue;
+      // The user can identify a successful POST after its response was lost
+      // by setting the Issue number in this same task's contract.
+      const recovering = pending?.phase === 'creating' && sameRepositoryPath(pending.source, source);
+      if (recovering) {
+        checkRequestedContract({ ...pending.task, issue: options.issue }, contract);
+        await verifyRemoteBinding(context.git, repository, pending.task);
+      }
       if (pending?.phase === 'created' && pending.task.issue === options.issue) {
+        if (!sameRepositoryPath(pending.source, source)) throw new Error('issue_registered');
         const planned = pending.task;
         checkRequestedContract(planned, contract);
         await verifyRemoteBinding(context.git, repository, planned);
-        const original = planned.contract.issue;
-        completeTaskRegistration(storage, planned, '# ' + original.title + '\n\n' + original.body);
+        const original = pending.document;
+        const resumed = { ...planned, contract: JSON.parse(JSON.stringify(contract)) };
+        completeTaskRegistration(storage, resumed, '# ' + original.title + '\n\n' + original.body, contractText);
+        recordPublishedIssue(dirname(source), planned, original);
+        pending.phase = 'ready'; saveCreatePending(storage, pending);
       }
       const report = await executeTaskOperation(repository, { ...options, action: 'workspace' }, { execute, signal, cwd, context });
-      return { ...report, issue_created: false };
+      return { task: localId, ...report, issue_created: false };
     }
-    const draft = contract.issue;
-    if (pending && !sameCreationRequest(pending, source, sha256)) {
+    const draft = document;
+    // No POST can have started in planned. Revalidate a revised contract or document
+    // through the normal creation path before replacing the journal on disk.
+    if (pending?.phase === 'planned' && sameRepositoryPath(pending.source, source) &&
+        (pending.sha256 !== sha256 || pending.document.hash !== draft.hash))
+      pending = null;
+    if (pending && (!sameCreationRequest(pending, source, sha256) || pending.document.hash !== draft.hash)) {
       if (pending.phase === 'created') {
         let saved;
         try { saved = readTask(storage, pending.task.issue); }
@@ -74,9 +139,8 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
       }
       const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
       task.github_account = connection.target.account;
-      await checkWorkspaceBranches(repository, task, tasks, context.git, connection);
       if (!pending) {
-        pending = newCreatePending(source, sha256, task);
+        pending = newCreatePending(source, sha256, task, contractText, draft);
         saveCreatePending(storage, pending);
       }
       const issue = await createIssue(connection, draft.title, draft.body, { beforeWrite: () => {
@@ -87,17 +151,18 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
       // A changed remote must not replace a task with the same Issue number.
       if (tasks?.some(item => item.issue === task.issue)) throw new Error('issue_registered');
     }
-    task = completeTaskRegistration(storage, task, '# ' + draft.title + '\n\n' + draft.body);
-    const report = await executeTaskOperation(repository, { action: 'workspace', issue: task.issue },
-      { execute, signal, cwd, context });
-    if (report.status === 'ready') { pending.phase = 'ready'; saveCreatePending(storage, pending); }
-    return { ...report, issue_created: true };
+    storage.registrationIssue = task.issue;
+    task = completeTaskRegistration(storage, task, '# ' + draft.title + '\n\n' + draft.body, pending.contract_text);
+    recordPublishedIssue(dirname(source), task, draft);
+    pending.phase = 'ready'; saveCreatePending(storage, pending);
+    return { schema: 'gidd.task-command/v1', status: 'ready', task: localId, issue: task.issue,
+      issue_created: true, next: 'gidd ' + localId + '.workspace.prepare' };
   } catch (error) {
     if (task) error.workspace = { ...error.workspace,
       issue: task.issue, target_repository: repository, target_branch: task.target_branch,
       delivery: task.delivery, github_account: task.github_account,
       ...(task.issue ? { issue_created: true,
-        ...(error.message === 'issue_registered' ? {} : { retry: 'issue --file ' + JSON.stringify(source) }) } : {}) };
+        ...(error.message === 'issue_registered' ? {} : { retry: 'gidd ' + localId + '.workspace.prepare' }) } : {}) };
     throw error;
   } finally { lease.release(); }
 }

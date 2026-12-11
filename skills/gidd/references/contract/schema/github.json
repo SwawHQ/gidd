@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "account": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?![\\s\\S])",
+      "description": "可选，gh API 账号登录名；省略时使用仓库已配置账号。Git 凭据默认独立沿用 Git 配置。",
+      "examples": [
+        "your-account"
+      ]
+    },
+    "issue": {
+      "type": "object",
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "关联推送目标 GitHub 仓库中的已有 Issue。新建 Issue 时省略 github.issue，标题和正文从 issue.md 读取。",
+          "examples": [
+            123
+          ]
+        }
+      }
+    }
+  }
+}

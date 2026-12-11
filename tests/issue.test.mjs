@@ -12,16 +12,10 @@ import { issuePath, readTask, taskPath } from '../skills/gidd/scripts.js/shared/
 import { assert, fixture, join, repo, run, ok, bindFixture, findGit, existsSync,
   initializeDataFixture, readFileSync, write } from './support/helpers.mjs';
 
-test('Issue creation accepts a contract path and rejects other command domains', () => {
-  assert.deepEqual(parseIssueArguments('issue', ['--file', 'draft notes.md']),
-    { action: 'create', file: 'draft notes.md' });
-  for (const args of [[], ['7'], ['7', '--policy', '00/00'], ['--file', ''],
-    ['--file', 'draft', '--file', 'other'], ['--file', 'draft', '--policy', '--bad'], ['--file', 'draft', '--spec', '00/00'],
-    ['--file', 'draft', '--flow', '00/00'],
-    ['--file', 'draft', '--policy', '00/00', '--policy', '01/00'], ['--file', 'draft', '--unknown', 'value']])
-    assert.throws(() => parseIssueArguments('issue', args), /invalid_arguments/);
-  for (const route of ['gh.auth', '7', '7.workspace', '7.policy', 'task'])
-    assert.throws(() => parseIssueArguments(route, ['--file', 'draft']), /invalid_arguments/);
+test('Issue creation takes the local task number', () => {
+  assert.deepEqual(parseIssueArguments('007.workspace.prepare', []), { action: 'create', localId: '007' });
+  assert.throws(() => parseIssueArguments('007.workspace.prepare', ['extra']), /invalid_arguments/);
+  assert.throws(() => parseIssueArguments('issue', ['--file', 'draft']), /invalid_arguments/);
 });
 
 test('Issue CLI checks the draft before login or initializing repository data', () => {
@@ -32,7 +26,7 @@ test('Issue CLI checks the draft before login or initializing repository data', 
     ok(run(git, ['init', '-b', 'main', target]));
     const entry = pathToFileURL(join(repo, 'skills/gidd/scripts.js/gidd.mjs')).href;
     const result = run(process.execPath, ['--input-type=module', '-e',
-      `const {main}=await import(${JSON.stringify(entry)}); process.exitCode=await main(['issue','--file','missing.md'],{boundRepository:process.argv[1]});`, target], { cwd: target });
+      `const {main}=await import(${JSON.stringify(entry)}); process.exitCode=await main(['001.workspace.prepare'],{boundRepository:process.argv[1]});`, target], { cwd: target });
     assert.equal(result.status, 2);
     assert.equal(JSON.parse(result.stdout).details.code, 'task_contract_unreadable');
     assert.equal(existsSync(target + '.gidd'), false);
@@ -56,7 +50,9 @@ test('creation intent retains the frozen plan and matches only the same source a
     write(source, '\uFEFF# Create\r\nAcceptance');
     assert.equal(readCreatePending(storage), null);
     const original = readFileSync(source), hash = createHash('sha256').update(readFileSync(source)).digest('hex');
-    const pending = newCreatePending(source, hash, creationPlan());
+    const pending = newCreatePending(source, hash, creationPlan(), readFileSync(source, 'utf8'), {
+      title: 'Create', body: 'Acceptance', hash: createHash('sha256').update(readFileSync(source)).digest('hex'),
+    });
     saveCreatePending(storage, pending);
     const restored = readCreatePending(storage);
     assert.deepEqual(restored, pending);
@@ -76,7 +72,9 @@ test('creation phases distinguish an uncertain POST from a confirmed Issue and r
     initializeDataFixture(f.root);
     const storage = { path: f.root + '.gidd' }, source = join(f.root, 'draft.md');
     write(source, '# Create\nAcceptance');
-    const pending = newCreatePending(source, createHash('sha256').update(readFileSync(source)).digest('hex'), creationPlan());
+    const pending = newCreatePending(source, createHash('sha256').update(readFileSync(source)).digest('hex'), creationPlan(), readFileSync(source, 'utf8'), {
+      title: 'Create', body: 'Acceptance', hash: createHash('sha256').update(readFileSync(source)).digest('hex'),
+    });
     pending.phase = 'creating'; saveCreatePending(storage, pending);
     assert.equal(readCreatePending(storage).task.issue, undefined);
     pending.phase = 'created';

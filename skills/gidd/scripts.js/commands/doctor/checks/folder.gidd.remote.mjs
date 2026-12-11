@@ -21,8 +21,9 @@ export async function run(context) {
     const issues = [];
     const storage = await storageLocation(context.configRoot, git);
     const tasks = readTasks(storage);
+    const taskIssues = new Set(tasks.map(task => task.issue));
     const records = readRecords(registryLocation(storage), storage.path).filter(record => !record.ready_head);
-    for (const record of [...tasks, ...records.filter(record => !tasks.some(task => task.issue === record.issue))]) {
+    for (const record of [...tasks, ...records.filter(record => !taskIssues.has(record.issue))]) {
       try { await verifyRemoteBinding(git, context.configRoot, record); }
       catch (error) { issues.push({ issue: record.issue,
         code: safeReason(error, 'remote_unavailable'), ...error.details }); }

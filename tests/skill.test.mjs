@@ -1,3 +1,4 @@
+import { readContractSchema, validateTaskContract } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { validateFrontmatter, validateLocalLinks, validateSkill } from '../dev/validate-skill.mjs';
@@ -15,7 +16,7 @@ test('GIDD skill metadata and local Markdown links are valid', () => {
 test('task contracts keep the existing delivery and authorization rules', () => {
   const directory = join(repo, 'skills/gidd/references/contract');
   const read = name => parse(readFileSync(join(directory, name + '.toml'), 'utf8'));
-  const schema = JSON.parse(readFileSync(join(directory, 'schema.json'), 'utf8'));
+  const schema = readContractSchema();
   assert.equal(schema.additionalProperties, false);
   for (const key of ['mode', 'authorization']) {
     assert.equal(schema.properties[key], undefined);
@@ -40,7 +41,7 @@ test('task contracts keep the existing delivery and authorization rules', () => 
     const contract = read(mode);
     const middle = { 'direct-commit': ['push'], 'direct-merge': ['direct_merge', 'push'],
       'pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
-    const expected = ['development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
+    const expected = ['issue_write', 'issue_confirm', 'issue_push', 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
     const rule = schema.oneOf[index];
     assert.equal(contract.schema, schema.properties.schema.const);
     assert.equal(contract.mode, undefined);
@@ -56,15 +57,14 @@ test('task contracts keep the existing delivery and authorization rules', () => 
     for (const [key, field] of Object.entries(schema.properties.target.properties)) {
       assert.match(contract.target[key], new RegExp(field.pattern));
     }
-    for (const [key, field] of Object.entries(schema.properties.issue.oneOf[0].properties)) {
-      assert.match(contract.issue[key], new RegExp(field.pattern));
-    }
+    assert.equal(contract.github.issue, undefined);
     for (const step of contract.steps) {
       actions.add(step.action);
+      assert.match(step.description, /\S/);
       assert.equal(step.authorization, 'ask', mode + ':' + step.action);
       const error = step.action + '_error', hasError = errorRule.if.properties.action.enum.includes(step.action);
       assert.deepEqual(Object.keys(step).sort(), (hasError
-        ? ['action', 'authorization', 'error_authorization'] : ['action', 'authorization']).sort());
+        ? ['action', 'authorization', 'description', 'error_authorization'] : ['action', 'authorization', 'description']).sort());
       if (hasError) {
         assert.equal(step.error_authorization, 'ask', mode + ':' + error);
       }
@@ -75,7 +75,7 @@ test('task contracts keep the existing delivery and authorization rules', () => 
 
 test('optional contract Git examples preserve defaults and mode limits', () => {
   const directory = join(repo, 'skills/gidd/references/contract');
-  const schema = JSON.parse(readFileSync(join(directory, 'schema.json'), 'utf8'));
+  const schema = readContractSchema();
   assert.equal(schema.required.includes('git'), false);
   assert.equal(schema.required.includes('github'), false);
   for (const [index, mode] of deliveryModeNames.entries()) {
@@ -83,7 +83,12 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
     const defaults = parse(text);
     assert.deepEqual(defaults.git, {});
     assert.deepEqual(defaults.github, {});
-    const filled = parse(text.replace(/^# ((?:credential_provider|fetch_url|fetch_branch|push_url|push_branch|work_branch|merge_method|account)\s*=)/gm, '$1'));
+    const filled = parse(text);
+    for (const [key, field] of Object.entries(schema.properties.git.properties)) {
+      if (schema.oneOf[index].properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];
+    }
+    filled.github.account = schema.properties.github.properties.account.examples[0];
+    assert.equal(validateTaskContract(filled), mode);
     const rule = schema.oneOf[index];
     for (const [key, value] of Object.entries(filled.git)) {
       const field = schema.properties.git.properties[key];
@@ -97,7 +102,7 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
     for (const key of ['fetch_url', 'push_url']) {
       assert.equal(remoteAddress(filled.git[key])?.identity, 'https://github.com/team/repo');
     }
-    assert.equal(filled.git.push_branch, mode === 'pr-merge' ? 'review/task' : 'release');
+    assert.equal(filled.git.push_branch, 'review/task');
     if (mode === 'pr-merge') assert.notEqual(filled.git.push_branch, filled.target.branch);
     assert.match(filled.github.account, new RegExp(schema.properties.github.properties.account.pattern));
     assert.equal(schema.properties.git.properties.credential_provider.default, 'native');
@@ -115,13 +120,11 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
 });
 
 test('task contract patterns reject empty text and invalid target paths', () => {
-  const schema = JSON.parse(readFileSync(join(repo, 'skills/gidd/references/contract/schema.json'), 'utf8'));
+  const schema = readContractSchema();
   const fields = [
     [schema.properties.target.properties.repository, ['D:/repo', '\\\\server\\share\\repo'], ['', 'repo', 'D:repo', 'D:/repo\nother', 'D:/repo\n', 'D:/repo\r']],
     [schema.properties.target.properties.branch, ['main', 'feature/task'], ['', 'refs/heads/main', '-main', 'two branches', 'main\n']],
     [schema.properties.git.properties.push_branch, ['release', 'review/task'], ['', 'refs/heads/release', '-release', 'two branches', 'release\n']],
-    [schema.properties.issue.oneOf[0].properties.title, ['[gidd] 任务'], ['', ' ', 'title\nother', 'title\n']],
-    [schema.properties.issue.oneOf[0].properties.body, ['## 需求\n\n任务说明'], ['', ' \t\r\n']],
   ];
   for (const [field, accepted, rejected] of fields) {
     const pattern = new RegExp(field.pattern);

@@ -9,7 +9,7 @@ import { withSignals } from '../../shared/signals.mjs';
 import { validRemoteBinding } from '../../shared/remote-binding.mjs';
 import { cleanupWorktree, validCleanupRecord } from './cleanup.mjs';
 import { validLocalMerge } from '../../shared/local-delivery.mjs';
-import { readTasks } from '../../shared/task-records.mjs';
+import { readTasks, taskDirectory } from '../../shared/task-records.mjs';
 import { parseList } from '../../shared/git-worktrees.mjs';
 import { branchDetails } from '../../shared/workspace-branch.mjs';
 import { inspectWorkspace, workspaceState } from '../../shared/workspace-state.mjs';
@@ -33,9 +33,10 @@ export function validDeliveryContext(value) {
 }
 
 export function parseWorktreeArguments(route, args) {
-  const action = route.slice('worktree.'.length);
-  if (action === 'list' && args.length === 0) return { action };
-  if (['show', 'remove'].includes(action) && args.length === 1 && typeof args[0] === 'string' && args[0] && !/[\x00-\x1f\x7f]/.test(args[0]) && !args[0].startsWith('-'))
+  if (route === 'worktree' && !args.length) return { action: 'list' };
+  const action = route === 'worktree' ? 'show' : 'remove';
+  if (route !== 'worktree' && route !== 'worktree.remove') fail('invalid_arguments');
+  if (args.length === 1 && typeof args[0] === 'string' && args[0] && !/[\x00-\x1f\x7f]/.test(args[0]) && !args[0].startsWith('-'))
     return { action, path: args[0] };
   fail('invalid_arguments');
 }
@@ -109,9 +110,9 @@ export async function worktreeCommand(repository, options, { execute, signal, st
   const bindings = boundTools(toolsRoot(), ['git']);
   const invoke = boundExecutor(bindings, execute);
   const env = { ...noninteractiveEnvironment(bindings.git.path, process.env), GIT_NO_LAZY_FETCH: '1' };
-  const git = async (path, args, onStdoutLine) => {
+  const git = async (path, args, onStdoutLine, onStdoutRecord) => {
     const result = await invoke(bindings.git.path, ['-C', path, '-c', 'core.hooksPath=NUL', ...args],
-      { env, signal, timeoutMs: 120000, onStdoutLine });
+      { env, signal, timeoutMs: 120000, onStdoutLine, onStdoutRecord });
     if (!result.ok) fail(result.reason === 'command_failed' ? 'worktree_git_failed' : result.reason);
     return result.text;
   };
@@ -182,13 +183,14 @@ export async function worktreeCommand(repository, options, { execute, signal, st
       const row = initial.find(item => key(item.path) === key(record.path));
       return report({ worktree: await describe(row, record), record, git: row ?? null });
     }
-    const worktrees = [];
+    const worktrees = [], byPath = new Map(records.map(record => [key(record.path), record]));
+    const listed = new Set(initial.map(row => key(row.path)));
     for (const row of initial) {
       if (key(row.path) === key(repository)) continue; // Already named by target_repository.
-      const record = records.find(item => key(item.path) === key(row.path));
+      const record = byPath.get(key(row.path));
       worktrees.push(await describe(row, record));
     }
-    for (const record of records) if (key(record.path) !== key(repository) && !initial.some(row => key(row.path) === key(record.path)))
+    for (const record of records) if (key(record.path) !== key(repository) && !listed.has(key(record.path)))
       worktrees.push(await describe(null, record));
     return report({ worktrees });
   }
@@ -243,9 +245,10 @@ export async function worktreeCommand(repository, options, { execute, signal, st
         initializeStorage(storage);
         // Resource release can finish before the referring task is removed.
         const referenced = new Set(readTasks(storage).map(task => task.workspace));
+        const checkouts = new Map(current.map(row => [key(row.path), row]));
         for (const candidate of records) {
           if (referenced.has(candidate.id)) continue;
-          const row = current.find(item => key(item.path) === key(candidate.path));
+          const row = checkouts.get(key(candidate.path));
           if (!await readyReason(candidate, row)) { record = candidate; break; }
         }
         let previous;
@@ -347,7 +350,7 @@ export async function worktreeCommand(repository, options, { execute, signal, st
       if (record.preparation) fail('worktree_preparation_pending');
       return await cleanupWorktree({ repository, record, git, rows, inspect, key, report,
         save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract,
-        publishedHead: options.published_head });
+        taskId: options.taskId ?? basename(taskDirectory(storage, record.issue)), pr: options.pr, publishedHead: options.published_head });
     }
     if (options.action === 'remove') {
       const record = selectRecord(records, options.path);

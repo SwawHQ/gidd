@@ -1,3 +1,4 @@
+import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { fixtureContract } from './support/task-contract.mjs';
 import { test } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
@@ -84,6 +85,8 @@ test('doctor distinguishes pending Issue creation, uncertain remote outcome and 
       schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
       delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
+    }, readFileSync(source, 'utf8'), {
+      title: 'Create', body: 'Acceptance', hash: createHash('sha256').update(readFileSync(source)).digest('hex'),
     });
     for (const phase of ['planned', 'creating', 'created', 'ready']) {
       pending.phase = phase;
@@ -103,12 +106,16 @@ test('doctor reports incomplete task registration and target preparation without
   const s = installation();
   try {
     await s.init();
-    const contract = fixtureContract(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, '42/state.json');
+    const contract = fixtureContract(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, 'tasks/042/state.json');
     const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', contract, github_account: 'tester',
       registration: { id: randomUUID(), complete: false }, preparation: { start_commit: start, previous_commit: start },
       delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     };
+    const toml = stringify(contract);
+    write(join(s.data, 'tasks/042/contract.toml'), toml);
+    delete task.contract;
+    task.contract_sha256 = createHash('sha256').update(toml).digest('hex');
     write(path, JSON.stringify(task));
     const before = snapshot(s.root), report = await s.check();
     assert.ok(hasIssue(report, 'task_registration_pending', path));

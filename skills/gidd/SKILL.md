@@ -1,56 +1,49 @@
 ---
 name: gidd
-description: 基于 Git Worktree、GitHub Issue 为要求可审计（过程留痕）、外包式（先立验收契约再开发）、多任务安全并行、流水线式协作的开发，提供任务登记、工作区管理/交付等工具，自带 git、gh（GitHub CLI）、bun/node 准备；适用于 Git/GitHub 操作-如 clone、Issue、PR、Release 或提及 gidd 时。
+description: 为要求先立验收合同、可安全并行、可多 Agent 交叉协作……的开发，提供基于 Git/GitHub 的实现；自带 git、gh、bun/node 准备；也适用 clone、Issue、PR、Release 等普通操作或 gidd 被提及时。
 license: MIT
 ---
 
-## 准备
+技能安装目录应存在`tools.ensure.cmd`、`gidd.cmd`命令入口。
 
-技能安装目录应存在 `gidd.cmd` 命令入口。首次使用时，先运行同目录的 `tools.ensure.cmd` 准备工具，再执行 `gidd doctor --offline` 检查本地环境。
+## 可用的命令工具
+```
+tools.ensure help  #工具准备
+#例如：
+tools.ensure.cmd gh   [--check | --force]  #准备、检查或重新安装 gh
 
-## 术语
+gidd help  #提供的功能总入口
+#例如：
+gidd gh.auth  #交互登录并选择本仓库的 GitHub 账号
+gidd node [参数...]  #运行已准备的 Node.js
+```
 
-任务目标分支（`target.branch`）：登记任务时，目标仓库主工作区检出的分支。
+## 可用的开发模式
 
-## 新建任务
+检查环境：在目标仓库中调用`gidd doctor --offline`，如有问题，按提示修缮。
 
-按需要的交付模式，选择任务合同模板：
+查询已有任务：`gidd task`
 
-- 在主工作区的任务目标分支上直接开发、提交：`references/contract/direct-commit.toml`
-- 从任务目标分支建立专用工作分支和 worktree（支持并发开发），开发后在本地合并回任务目标分支：`references/contract/direct-merge.toml`
-- 从任务目标分支建立专用工作分支和 worktree，开发后推送工作分支，通过 PR 合并到与任务目标分支同名的远端分支：`references/contract/pr-merge.toml`
+新建空白任务：`gidd task.new`，取得任务编号与任务目录。
 
+查看任务涉及的步骤/授权约定并有序推进：`gidd <任务编号>.steps`
 
-填写、新建带注释的任务合同 TOML（不要直接改合同模板，在别处建立）。
+任务完整信息：`gidd <任务编号>`
 
-
-`gidd issue --file <合同路径>`  #新建或关联 Issue，登记任务并返回编号和工作区路径
-
-`gidd <任务编号>.commands`  #查询可用的命令
-
-按已登记任务合同中的 `steps` 和各步骤的授权约定执行。
-
-
-
-## 任务继续
-
-`gidd task`  #列出当前目标仓库已登记、尚未清理的任务及其编号
-`gidd <任务编号>`  #打印任务详情
 
 ## 特性
 
-gh 账号，则需在仓库中执行一次`gidd gh.auth`请求单独指定授权
+gh 账号，需在仓库中执行一次`gidd gh.auth`单独指定授权
 
 gh 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`
 
-git、gh（GitHub CLI）、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
+任务登记难以自动追踪完整状态，用户或 Agent 可使用`gidd <任务编号>.note ["<text>"]`查看/记录笔记，或自己按记忆、工作区现状、对话上下文……查明
 
-## 详细帮助
+git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
 
-`path/to/gidd/gidd help`
+## 其他参考
 
-`path/to/gidd/tools.ensure help`
-
+- [GIDD 术语](references/glossary.md)：任务、合同、工作区和交付用词。
 - [命令与参数](references/gidd.help.zh-CN.md)：任务、交付和工具命令。
 - [工具准备参数](references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。
 - [本地数据目录](references/data.md)：任务记录、工作树、恢复与清理。

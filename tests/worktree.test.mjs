@@ -61,7 +61,7 @@ function installation(mode = 'direct-merge') {
       if (!selected) throw new Error('worktree_unknown_selector');
       return worktreeCommand(target, { action, path: selected.path }, dependencies);
     }
-    return worktreeCommand(target, parseWorktreeArguments('worktree.' + action, args), dependencies);
+    return worktreeCommand(target, parseWorktreeArguments(['list', 'show'].includes(action) ? 'worktree' : 'worktree.' + action, args), dependencies);
   };
   return { ...f, target, git, native, command, state, readRecord, writeRecord, hasRecord };
 }
@@ -282,7 +282,7 @@ test('cleanup retries after remote and local ref deletion without guessing a new
     assert.equal(failed.status, 'error');
     assert.equal(failed.remote_branch_deleted, true);
     assert.equal(failed.local_branch_deleted, true);
-    assert.equal(failed.retry, '1.cleanup');
+    assert.equal(failed.retry, '001.cleanup');
     assert.equal(s.native(['branch', '--list', 'codex/pr']), '');
     const pending = workspaceReport(await s.command('show', [s.a.path]));
     assert.equal(pending.workspace.state, 'needs_check');
@@ -315,9 +315,9 @@ test('PR cleanup rejects mismatched or multiple push destinations before changin
 });
 
 test('worktree arguments expose only list and directory-based show/remove', () => {
-  assert.deepEqual(parseWorktreeArguments('worktree.list', []), { action: 'list' });
+  assert.deepEqual(parseWorktreeArguments('worktree', []), { action: 'list' });
   const id = 'gidd-wt-00000000-0000-0000-0000-000000000000';
-  assert.deepEqual(parseWorktreeArguments('worktree.show', [id]), { action: 'show', path: id });
+  assert.deepEqual(parseWorktreeArguments('worktree', [id]), { action: 'show', path: id });
   assert.deepEqual(parseWorktreeArguments('worktree.remove', ['D:/repo.gidd/work tree']), { action: 'remove', path: 'D:/repo.gidd/work tree' });
   for (const route of ['acquire', 'cleanup', 'release'])
     for (const args of [[], ['codex/fix'], ['codex/fix', '--base', 'main'], ['codex/fix', '--pr'], ['codex/fix', '--direct-merge']])
@@ -378,7 +378,7 @@ test('reuse retains a released workspace while a task still references it', asyn
     const next = await s.command('acquire', ['codex/next']);
     assert.notEqual(next.id, first.id); assert.notEqual(next.path, first.path);
     assert.equal(s.readRecord(first.id), released);
-    assert.equal(JSON.parse(readFileSync(join(s.state, '1/state.json'), 'utf8')).workspace, first.id);
+    assert.equal(JSON.parse(readFileSync(join(s.state, 'tasks/001/state.json'), 'utf8')).workspace, first.id);
     delete task.workspace; saveTask(storage, task);
     const reused = await s.command('acquire', ['codex/reused']);
     assert.equal(reused.id, first.id); assert.equal(reused.path, first.path);
@@ -1026,7 +1026,7 @@ test('tampered records and pool junctions cannot redirect mutations outside mana
   } finally { s.dispose(); }
 });
 
-test('repository entry selects tasks by Issue and inspects worktrees by directory', async () => {
+test('repository entry selects tasks by local ID and inspects worktrees by directory', async () => {
   const s = installation();
   try {
     ok(adapter(s.root, { action: 'bootstrap', repositoryRoot: s.target, responses: {}, downloads: {}, yes: true }, { env: { PATH: dirname(process.execPath) } }));
@@ -1037,11 +1037,10 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     s.native(['remote', 'add', 'origin', 'https://github.com/test/repo']);
     write(join(s.target, '.agents/skills/gidd/config.toml'), 'schema_version = 1\n');
     const issueFile = join(s.root, 'issue.json');
-    const define = (number, mode) => {
-      write(issueFile, JSON.stringify({ number, title: '[gidd] Test', state: 'open',
-        html_url: 'https://github.com/test/repo/issues/' + number, body: 'Requirements and acceptance' }));
+    const define = (number, title, body) => {
+      write(issueFile, JSON.stringify({ number, title, state: 'open',
+        html_url: 'https://github.com/test/repo/issues/' + number, body }));
     };
-    define(7, 'direct-merge');
     const inputFile = join(s.root, 'issue-input.json');
     const env = { PATH: '', GIDD_ISSUE_FIXTURE: issueFile, GIDD_ISSUE_INPUT: inputFile, GIDD_TEST_GIT: s.git, GIDD_TEST_REMOTE: bare };
     const cli = (args, cwd = s.target) => {
@@ -1062,21 +1061,41 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
       return result;
     };
     assert.equal(json(cli(['doctor', '--unexpected'])).details.code, 'invalid_arguments');
-    assert.equal(json(cli(['lang.set'])).details.code, 'invalid_arguments');
-    assert.deepEqual(json(ok(cli(['worktree.list']))).worktrees, []);
+    assert.equal(json(cli(['lang.clear'])).details.code, 'invalid_arguments');
+    assert.deepEqual(json(ok(cli(['worktree']))).worktrees, []);
     assert.equal(json(cli(['worktree.remove', s.target])).details.code, 'worktree_target_repository_protected');
     const caller = join(s.root, 'caller'); s.native(['worktree', 'add', '-b', 'caller', caller, 'main']);
-    assert.equal(json(cli(['7'], caller)).details.code, 'execution_worktree_unregistered');
-    const bodyFile = join(s.root, 'issue draft.md'), body = '需求与验收\r\n"quoted" $literal `code`\n';
-    const contents = stringify(fixtureContract(s.target, 'direct-merge', {title: '[gidd] 创建测试', body}));
+    assert.equal(json(cli(['001'], caller)).details.code, 'execution_worktree_unregistered');
+    ok(cli(['lang.set', 'en']));
+    const first = json(ok(cli(['task.new'])));
+    assert.match(first.hint, /To exclude this contract.*gidd 001\.ref exclude/);
+    const bodyFile = first.contract_path, body = '需求与验收\r\n"quoted" $literal `code`\n';
+    const title = '[gidd] 创建测试', publishedBody = body.replaceAll('\r\n', '\n');
+    define(7, title, publishedBody);
+    const contents = stringify(fixtureContract(s.target, 'direct-merge'));
     write(bodyFile, contents);
-    assert.equal(json(cli(['issue'])).details.code, 'invalid_arguments');
-    const created = json(ok(cli(['issue', '--file', bodyFile])));
-    assert.deepEqual(created.issue, { number: 7, url: 'https://github.com/test/repo/issues/7' });
-    assert.equal(created.task, undefined); assert.equal(created.workspace.state, 'assigned');
-    assert.deepEqual(JSON.parse(readFileSync(inputFile, 'utf8')), { title: '[gidd] 创建测试', body });
+    write(first.issue_path, '# ' + title + '\n\n' + body);
+    assert.equal(json(cli(['issue'])).details.code, 'unknown_command');
+    const created = json(ok(cli(['001.issue.push'])));
+    assert.equal(created.issue.number, 7);
+    assert.equal(created.task, first.task); assert.equal(created.next, 'gidd 001.workspace.prepare');
+    assert.equal(json(ok(cli(['001']))).workspace.state, 'not_prepared');
+    assert.deepEqual(JSON.parse(readFileSync(inputFile, 'utf8')), { title, body: publishedBody });
+    define(7, title, 'Remote edit');
+    write(first.issue_path, '# ' + title + '\n\nLocal edit');
+    assert.equal(json(ok(cli(['001.issue.check']))).issue_sync.status, 'conflict');
+    for (const command of ['001.issue.pull', '001.issue.push']) {
+      const result = cli([command]), report = json(result);
+      assert.equal(result.status, 1);
+      assert.equal(report.status, 'confirmation_required');
+      assert.equal(report.issue_sync.status, 'confirmation_required');
+      assert.ok(report.issue_sync.next.startsWith('gidd ' + command + ' --confirm '));
+    }
+    define(7, title, publishedBody);
+    write(first.issue_path, '# ' + title + '\n\n' + body);
     assert.equal(readFileSync(bodyFile, 'utf8'), contents);
-    const acquired = json(ok(cli(['issue', '--file', bodyFile])));
+    const acquired = json(ok(cli(['001.workspace.prepare'])));
+    assert.equal(acquired.workspace.state, 'assigned');
     const acquiredId = readRecords(join(s.state, 'storage.json'), s.state).find(record => record.path === acquired.workspace.path).id;
     assert.equal(acquired.target.path, s.target);
     assert.equal(Object.hasOwn(acquired.target, 'repository'), false);
@@ -1086,36 +1105,36 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     assert.equal(acquired.workspace.start_commit, s.native(['rev-parse', 'main']));
     const beforeResume = s.readRecord(acquiredId);
     mkdirSync(join(s.target, '7'));
-    const resumed = json(ok(cli(['7'])));
+    const resumed = json(ok(cli(['001'])));
     assert.equal(resumed.workspace.path, acquired.workspace.path);
     assert.equal(resumed.workspace.branch, 'gidd-issue-7');
     for (const field of ['development_branch', 'checked_out_branch']) assert.equal(Object.hasOwn(resumed.workspace, field), false);
     assert.equal(resumed.workspace.head, acquired.workspace.start_commit);
-    assert.equal(json(ok(cli(['7'], acquired.workspace.path))).workspace.path, acquired.workspace.path);
+    assert.equal(json(ok(cli(['001'], acquired.workspace.path))).workspace.path, acquired.workspace.path);
     assert.equal(s.readRecord(acquiredId), beforeResume);
-    const duplicate = json(cli(['issue', '--file', bodyFile]));
+    const duplicate = json(cli(['001.workspace.prepare']));
     assert.equal(duplicate.status, 'success'); assert.equal(duplicate.workspace.path, acquired.workspace.path);
-    const shown = json(ok(cli(['worktree.show', acquired.workspace.path])));
+    const shown = json(ok(cli(['worktree', acquired.workspace.path])));
     assert.deepEqual(shown.workspace, resumed.workspace); assert.deepEqual(shown.issue, acquired.issue);
     assert.deepEqual(shown.target, acquired.target);
     for (const field of ['record', 'id', 'git', 'delivery', 'worktree', 'workspace_path', 'worktree_path']) assert.equal(Object.hasOwn(shown, field), false);
-    assert.equal(json(ok(cli(['worktree.show', relative(s.target, acquired.workspace.path)]))).workspace.path, acquired.workspace.path);
-    assert.equal(json(ok(cli(['worktree.show', '.'], acquired.workspace.path))).workspace.path, acquired.workspace.path);
+    assert.equal(json(ok(cli(['worktree', relative(s.target, acquired.workspace.path)]))).workspace.path, acquired.workspace.path);
+    assert.equal(json(ok(cli(['worktree', '.'], acquired.workspace.path))).workspace.path, acquired.workspace.path);
     for (const value of ['gidd-issue-7', acquiredId, 'main', '7'])
-      for (const command of ['worktree.show', 'worktree.remove']) assert.equal(json(cli([command, value])).details.code, 'worktree_unknown_selector');
-    for (const command of ['7', '7.push', '7.merge', '7.target-sync', '7.close-issue', '7.cleanup'])
+      for (const command of ['worktree', 'worktree.remove']) assert.equal(json(cli([command, value])).details.code, 'worktree_unknown_selector');
+    for (const command of ['001', '001.push', '001.merge', '001.target-sync', '001.close-issue', '001.cleanup'])
       for (const value of ['gidd-issue-7', acquired.workspace.path]) assert.equal(json(cli([command, value])).details.code, 'invalid_arguments');
-    const listing = json(ok(cli(['worktree.list'])));
+    const listing = json(ok(cli(['worktree'])));
     assert.equal(listing.worktrees.length, 2);
     const listed = listing.worktrees.find(row => row.issue?.number === 7);
     assert.equal(Object.hasOwn(listed, 'worktree'), false);
     assert.equal(listed.workspace.state, 'assigned'); assert.equal(listed.workspace.branch, 'gidd-issue-7');
     assert.equal(listing.worktrees.find(row => row.workspace.state === 'unmanaged').issue, undefined);
     s.native(['checkout', '-b', 'codex/changed'], acquired.workspace.path);
-    const changed = json(ok(cli(['worktree.show', acquired.workspace.path])));
+    const changed = json(ok(cli(['worktree', acquired.workspace.path])));
     assert.equal(changed.workspace.state, 'needs_check'); assert.equal(changed.workspace.branch, 'gidd-issue-7');
     assert.deepEqual(changed.workspace.details, { code: 'worktree_branch_mismatch', expected_branch: 'gidd-issue-7', actual_branch: 'codex/changed' });
-    const branchError = json(cli(['7']));
+    const branchError = json(cli(['001']));
     assert.equal(branchError.details.code, 'workspace_branch_changed');
     assert.equal(branchError.workspace.branch, 'gidd-issue-7');
     assert.deepEqual(branchError.details, { code: 'workspace_branch_changed', path: acquired.workspace.path, expected_branch: 'gidd-issue-7', actual_branch: 'codex/changed' });
@@ -1124,17 +1143,18 @@ test('repository entry selects tasks by Issue and inspects worktrees by director
     assert.equal((await s.command('cleanup', ['gidd-issue-7'], {
       execute: (exe, args, options) => runCommand(s.git, args, options),
     })).local_branch_deleted, true);
-    const released = json(ok(cli(['worktree.show', acquired.workspace.path])));
+    const released = json(ok(cli(['worktree', acquired.workspace.path])));
     assert.equal(released.workspace.state, 'available'); assert.equal(released.workspace.release_commit, acquired.workspace.start_commit);
-    assert.equal(json(cli(['7'])).details.code, 'workspace_released');
+    assert.equal(json(cli(['001'])).details.code, 'workspace_released');
     assert.equal(json(cli(['worktree.remove', relative(s.target, acquired.workspace.path)])).details.code, 'task_cleanup_pending');
-    ok(cli(['7.cleanup']));
+    assert.deepEqual(json(ok(cli(['001.cleanup']))), { schema: 'gidd.task-command/v1', task: '001', status: 'success' });
     assert.equal(json(ok(cli(['worktree.remove', relative(s.target, acquired.workspace.path)]))).removed, true);
-    define(8, 'direct-commit');
-    write(bodyFile, stringify(fixtureContract(s.target, 'direct-commit', {number: 8})));
-    ok(cli(['issue', '--file', bodyFile]));
-    const contextPath = join(s.state, '8/state.json'), beforeDuplicate = readFileSync(contextPath, 'utf8');
-    assert.equal(json(ok(cli(['issue', '--file', bodyFile]))).workspace.path, s.target);
+    define(8, '[gidd] Test', 'Requirements and acceptance');
+    const second = json(ok(cli(['task.new'])));
+    write(second.contract_path, stringify(fixtureContract(s.target, 'direct-commit', {number: 8})));
+    ok(cli(['002.workspace.prepare']));
+    const contextPath = join(s.state, 'tasks/002/state.json'), beforeDuplicate = readFileSync(contextPath, 'utf8');
+    assert.equal(json(ok(cli(['002.workspace.prepare']))).workspace.path, s.target);
     assert.equal(JSON.parse(readFileSync(contextPath, 'utf8')).github_account, JSON.parse(beforeDuplicate).github_account);
     assert.equal(json(cli(['7.workspace'])).details.code, 'invalid_arguments');
     for (const route of ['workflow.gh.auth', 'workflow.issue', 'workflow.workspace', 'workflow.push', 'workflow.merge', 'workflow.target-sync', 'workflow.close-issue', 'workflow.cleanup'])

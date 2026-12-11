@@ -101,7 +101,7 @@ export function readConfiguration(repository) {
 export function configurationHint(reason) {
   if (reason.startsWith('remote_')) return 'Inspect Git remotes and target branch settings. Use for.swaw.gidd to select a dedicated remote with one fetch URL and at most one push URL.';
   if (reason === 'delivery_remote_changed') return 'Inspect the recorded source repository, fetch branch and delivery repository with doctor, then resolve the Git configuration change. The task binding is retained.';
-  if (reason === 'config_invalid_ui_language') return 'Use gidd lang.set zh or gidd lang.set en; use gidd lang.clear to follow the system language.';
+  if (reason === 'config_invalid_ui_language') return 'Use gidd lang.set zh or gidd lang.set en; run gidd lang.set without arguments to follow the system language.';
   if (reason === 'config_missing') return 'Set optional language preferences with gidd lang.set zh or gidd lang.set en.';
   if (reason.startsWith('config_')) return 'Use the error code to check the requested settings and config.toml, then rerun the command.';
   return '';

@@ -1,31 +1,36 @@
 GIDD（Windows x64 / PowerShell 5.1）
-  gidd help en                                          #Show English help
-  gidd help zh                                          #显示中文帮助
-  gidd lang.set <zh|en>                                 #设置全局默认输出语言
-  gidd lang.clear                                       #清除语言设置，恢复按系统语言选择
-  gidd doctor                                           #检查工具、仓库、账号和远端访问
-  gidd doctor --offline                                 #仅检查本地；可配合 --lang zh|en
-  gidd gh.auth                                          #交互登录并选择本仓库的 GitHub 账号
-  gidd gh.auth.git                                      #让本仓库 Git 的 HTTPS 操作使用 gh 授权
-  gidd issue --file <contract.toml>                     #按合同新建或关联 Issue，登记任务并准备工作区
-  gidd task                                             #列出当前仓库尚未清理的任务
-  gidd <Issue编号>                                      #查看任务和工作区的本地状态
-  gidd <任务编号>.commands                              #列出该任务适用的 GIDD 命令
-  gidd <Issue编号>.push                                 #按交付模式推送工作分支或目标分支
-  gidd <Issue编号>.pr-create [--ready <PR编号>]         #创建草稿 PR，或将指定 PR 标记为可审查
-  gidd <Issue编号>.merge [--message <标题>]             #按合同约定的方式合并
-  gidd <Issue编号>.target-sync                          #PR 合并后，同步本地目标分支
-  gidd <Issue编号>.close-issue                          #按交付模式核验无误后关闭 Issue
-  gidd <Issue编号>.cleanup                              #清理任务记录、工作分支（若有），释放工作区
-  gidd worktree.list                                    #列出目标仓库的其他工作树及状态
-  gidd worktree.show <目录>                             #查看工作区关联任务和 Git 状态
-  gidd worktree.remove <目录>                           #移除已释放的工作区及其登记信息
+  gidd help en                                  #Show English help
+  gidd help zh                                  #显示中文帮助
+  gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
+  gidd doctor [--offline] [--lang zh|en]        #检查本地环境和远端访问，--offline 仅查本地
+  gidd gh.auth                                  #交互登录并选择本仓库的 GitHub 账号
+  gidd gh.auth.git                              #让本仓库 Git 的 HTTPS 操作使用 gh 授权
+  gidd task.new [--replace <旧任务编号>]        #新建任务，或取得旧任务的待接替目录
+  gidd task.new.helper                          #查看近期合同和可用模板目录
+  gidd task [--issue <编号> | --pr <编号>]      #列出当前任务，可按已登记的 Issue 或 PR 编号筛选
+  gidd <任务编号>.note ["<text>"]               #查看笔记或追加一条笔记
+  gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
+  gidd <任务编号>                               #查看任务和工作区的本地状态
+  gidd <任务编号>.steps                         #检查 issue.md 格式，列出合同步骤、授权和命令
+  gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
+  gidd <任务编号>.workspace.prepare              #按合同为已关联 Issue 准备工作区
+  gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地
+  gidd <任务编号>.issue.push                    #首次发布 Issue，或更新已关联 Issue
+  gidd <任务编号>.push                          #按交付模式推送工作分支或任务目标分支
+  gidd <任务编号>.pr-create [--ready <PR编号>]  #创建草稿 PR，或将指定 PR 标记为可审查
+  gidd <任务编号>.merge [--message <标题>]      #按合同约定的方式合并
+  gidd <任务编号>.target-sync                   #PR 合并后，同步任务目标分支
+  gidd <任务编号>.close-issue                   #按交付模式核验无误后关闭 Issue
+  gidd <任务编号>.cleanup                       #清理本地任务；已登记任务按交付情况清理工作区
+  gidd <任务编号>.discard                       #放弃待接替任务
+  gidd worktree [<目录>]                        #列出其他工作树，或查看指定工作区的任务和 Git 状态
+  gidd worktree.remove <目录>                   #移除已释放的工作区及其登记信息
 
-  gidd git [参数...]                                    #运行已准备的 Git
-  gidd gh [参数...]                                     #运行已准备的 GitHub CLI
-  gidd bun [参数...]                                    #运行已准备的 Bun
-  gidd node [参数...]                                   #运行已准备的 Node.js
-  gidd git remote add for.swaw.gidd <url>               #为 GIDD 添加专用远端
+  gidd git [参数...]                            #运行已准备的 Git
+  gidd gh [参数...]                             #运行已准备的 GitHub CLI
+  gidd bun [参数...]                            #运行已准备的 Bun
+  gidd node [参数...]                           #运行已准备的 Node.js
+  gidd git remote add for.swaw.gidd <url>       #为 GIDD 添加专用远端
 
 当前仓库设置（在仓库目录执行）：
   HTTPS 授权与提交署名分别设置。以下清理命令以 github.com 为例。

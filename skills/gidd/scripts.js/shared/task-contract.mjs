@@ -8,6 +8,20 @@ import { sameRepositoryPath } from './repository-command.mjs';
 import { resolveRemoteBinding, checkCredentialHost } from './remote-binding.mjs';
 
 let schema;
+
+export function readContractSchema() {
+  const entry = new URL('../../references/contract/schema/contract.json', import.meta.url);
+  const root = JSON.parse(readFileSync(entry, 'utf8'));
+  // Only the shipped top-level tables and delivery plans use relative file references.
+  const load = rule => {
+    if (!rule.$ref) return rule;
+    if (!/^[a-z-]+\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
+    return JSON.parse(readFileSync(new URL(rule.$ref, entry), 'utf8'));
+  };
+  for (const key of Object.keys(root.properties)) root.properties[key] = load(root.properties[key]);
+  root.oneOf = root.oneOf.map(load);
+  return root;
+}
 function invalid(field) {
   throw Object.assign(new Error('task_contract_invalid'), { details: { field } });
 }
@@ -33,28 +47,38 @@ function check(value, rule, path) {
 export function readTaskContract(file) {
   const path = resolve(file);
   plainPath(path);
-  let bytes, contract;
+  let bytes;
   try {
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error();
     bytes = readFileSync(path);
     if (bytes.length > 1024 * 1024) throw new Error();
+  } catch (error) {
+    throw Object.assign(new Error('task_contract_unreadable'), { details: { path, problem: error.code === 'ENOENT' ? 'missing' : 'unreadable' } });
+  }
+  return parseContractSnapshot(bytes, path);
+}
+
+export function parseContractSnapshot(bytes, path) {
+  let contract;
+  try {
     contract = parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch { throw Object.assign(new Error('task_contract_unreadable'), { details: { path } }); }
+  } catch { throw Object.assign(new Error('task_contract_unreadable'), { details: { path, problem: 'toml' } }); }
+  if (Object.keys(contract).length === 0)
+    throw Object.assign(new Error('task_contract_invalid'), { details: { path, problem: 'empty' } });
   const mode = validateTaskContract(contract);
-  return { contract, mode, path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { contract, mode, path, text: bytes.toString('utf8'), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
 // Registration and recovery must validate the same contract, including saved snapshots.
 export function validateTaskContract(contract) {
-  schema ??= JSON.parse(readFileSync(new URL('../../references/contract/schema.json', import.meta.url), 'utf8'));
+  schema ??= readContractSchema();
   check(contract, schema, 'contract');
-  const { issue, git = {}, steps, workspace, push_from } = contract;
-  check(issue, schema.properties.issue.oneOf[Object.hasOwn(issue ?? {}, 'number') ? 1 : 0], 'issue');
+  const { git = {}, steps, workspace, push_from } = contract;
   const plan = schema.oneOf.find(({ properties: p }) => workspace === p.workspace.const && push_from === p.push_from.const);
   if (!plan) invalid('push_from');
-  const rules = plan.properties.steps.prefixItems;
-  if (rules.length !== steps.length) invalid('steps');
+  const { prefixItems: rules, minItems, maxItems } = plan.properties.steps;
+  if (steps.length < minItems || steps.length > maxItems) invalid('steps');
   const stepRule = schema.$defs.step;
   for (const [i, step] of steps.entries()) {
     const field = 'steps[' + i + ']';
@@ -66,7 +90,7 @@ export function validateTaskContract(contract) {
   for (const [key, rule] of Object.entries(plan.properties.git?.properties ?? {})) {
     if (Object.hasOwn(git, key)) check(git[key], rule, 'git.' + key);
   }
-  const workBranch = git.work_branch ?? (issue.number ? 'gidd-issue-' + issue.number : undefined);
+  const workBranch = git.work_branch ?? (contract.github?.issue?.number ? 'gidd-issue-' + contract.github.issue.number : undefined);
   if (workspace === 'worktree' && workBranch === contract.target.branch) invalid('git.work_branch');
   if (push_from === 'work' && (git.push_branch ?? workBranch) === contract.target.branch) invalid('git.push_branch');
   return plan.title;

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -9,42 +10,63 @@ import { readCreatePending } from '../skills/gidd/scripts.js/shared/create-pendi
 import { assert, existsSync, join, mkdirSync, readFileSync, write } from './support/helpers.mjs';
 import { installation, noPreparedResources } from './support/issue-task.mjs';
 
+test('oversized serialized Issue journals preserve the previous record and allow retry', async t => {
+  const s = installation(t);
+  try {
+    const make = name => s.loadContract(s.contractFile(name, { title: name, body: 'Acceptance' }));
+    const first = await make('First');
+    write(first.issue_path, '# First\n\nAcceptance');
+    await s.invoke('issue.push', [first.task]);
+    const journal = join(s.target + '.gidd', 'create-pending.json'), previous = readFileSync(journal);
+    const second = await make('Second');
+    // The raw body fits, but UTF-8 and JSON escaping put the journal over the limit.
+    write(second.issue_path, '# Second\n\n' + '文"'.repeat(1800000));
+    const publish = () => s.invoke('issue.push', [second.task]);
+    const posts = () => s.control.calls.filter(args => args.includes('POST')).length;
+    await assert.rejects(publish(), /issue_creation_record_too_large/);
+    assert.deepEqual(readFileSync(journal), previous);
+    assert.equal(posts(), 1);
+    write(second.issue_path, '# Second\n\nAcceptance');
+    assert.equal((await publish()).issue_created, true);
+    assert.equal(posts(), 2);
+    assert.equal(readCreatePending({ path: s.target + '.gidd' }).phase, 'ready');
+  } finally { await s.dispose(); }
+});
+
 test('cleanup can retire a confirmed creation that failed before allocation', async (t) => {
   const s = installation(t);
   try {
     const first = s.contractFile('first', { title: 'First', body: 'Acceptance' }, 'direct-merge'), second = s.contractFile('second', { title: 'Second', body: 'Acceptance' }, 'direct-merge');
     s.native(['branch', 'gidd-issue-11']);
-    await assert.rejects(s.invoke('issue', ['--file', first]), /worktree_branch_exists/);
+    await assert.rejects(s.prepareContract(first), /worktree_branch_exists/);
     const retired = await s.command('cleanup', ['11']);
     assert.equal(retired.registration_removed, true);
     assert.ok(s.native(['branch', '--list', 'gidd-issue-11']));
-    const next = await s.invoke('issue', ['--file', second]);
+    const next = await s.prepareContract(second);
     assert.equal(next.issue.number, 12);
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 2);
   } finally { await s.dispose(); }
 });
 
-test('numbered contract resumes interrupted creation after the original file is lost', async t => {
+test('published task retries preparation after its input template is lost', async t => {
   const s = installation(t);
   try {
     const draft = { title: 'Create', body: 'Acceptance' };
     const original = s.contractFile('original', draft, 'direct-merge');
     s.control.fetchFailure = true;
-    await assert.rejects(s.invoke('issue', ['--file', original]), /delivery_remote_failed/);
+    await assert.rejects(s.prepareContract(original), /delivery_remote_failed/);
     unlinkSync(original);
     s.control.fetchFailure = false;
     const storage = { path: s.target + '.gidd' };
     const pending = readCreatePending(storage);
-    assert.equal(pending.phase, 'created');
+    assert.equal(pending.phase, 'ready');
     const issue = pending.task.issue;
-    const changed = s.contractFile('changed', { number: issue }, 'pr-merge');
-    await assert.rejects(s.invoke('issue', ['--file', changed]), /issue_registered/);
-    const numbered = s.contractFile('resume', { number: issue }, 'direct-merge');
-    const report = await s.invoke('issue', ['--file', numbered]);
+    const report = await s.invoke('workspace.prepare', [s.draftFor(original).task]);
     assert.equal(report.issue.number, issue);
     assert.equal(report.issue_created, false);
     assert.equal(report.workspace.state, 'assigned');
-    assert.deepEqual(readTasks(storage)[0].contract.issue, draft);
+    assert.equal(readTasks(storage)[0].contract.github.issue, undefined);
+    assert.equal(pending.document.body, draft.body);
     assert.equal(readCreatePending(storage).phase, 'ready');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
   } finally { await s.dispose(); }
@@ -60,21 +82,80 @@ test('uncertain creation makes one request and can recover by registering the ex
       s.control.issues.set(11, { number: 11, title: 'Create', body: 'Acceptance', state: 'open', html_url: 'https://github.com/test/repo/issues/11' });
       return { ok: false, reason: 'process_timeout' };
     };
-    await assert.rejects(s.invoke('issue', ['--file', body]), error => {
+    await assert.rejects(s.prepareContract(body), error => {
       assert.equal(error.message, 'issue_creation_unconfirmed');
       assert.equal(error.workspace.delivery.remote.push.repository, 'https://github.com/test/repo');
       return true;
     });
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
-    await assert.rejects(s.invoke('issue', ['--file', body]), /issue_creation_unconfirmed/);
+    await assert.rejects(s.prepareContract(body), /issue_creation_unconfirmed/);
     const other = s.contractFile('other', { title: 'Other', body: 'Acceptance' });
-    await assert.rejects(s.invoke('issue', ['--file', other]), /issue_creation_pending/);
+    await assert.rejects(s.prepareContract(other), /issue_creation_pending/);
     assert.equal(readTasks({ path: s.target + '.gidd' }).length, 0);
     assert.ok(existsSync(body));
     await noPreparedResources(s, s.initial);
     s.control.intercept = null;
-    assert.equal((await s.invoke('workspace', ['11'])).issue.number, 11);
-    assert.equal(readFileSync(join(s.target + '.gidd', '11/issue.md'), 'utf8'), '# Create\n\nAcceptance');
+    const numbered = s.contractFile('draft', { number: 11 });
+    assert.equal((await s.prepareContract(numbered)).issue.number, 11);
+    assert.equal(readFileSync(join(s.target + '.gidd', 'tasks', s.taskId(11), 'issue.md'), 'utf8'), '# Create\n\nAcceptance');
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+  } finally { await s.dispose(); }
+});
+
+test('recovered Issue registration survives failed fetch and cleanup without blocking the next POST', async t => {
+  const s = installation(t), storage = { path: s.target + '.gidd' };
+  try {
+    s.select('direct-merge');
+    const first = s.contractFile('first', { title: 'First', body: 'Acceptance' });
+    s.control.intercept = (exe, args) => {
+      if (!args.includes('POST')) return;
+      s.control.issues.set(11, { ...s.control.issues.get(1), number: 11, title: 'First', body: 'Acceptance',
+        html_url: 'https://github.com/test/repo/issues/11' });
+      return { ok: false, reason: 'process_timeout' };
+    };
+    await assert.rejects(s.prepareContract(first), /issue_creation_unconfirmed/);
+    assert.equal(readCreatePending(storage).phase, 'creating');
+    s.control.intercept = null;
+    s.control.fetchFailure = true;
+    await assert.rejects(s.prepareContract(s.contractFile('first', { number: 11 })), /delivery_remote_failed/);
+    assert.equal(readTasks(storage)[0].registration.complete, true);
+    const recovered = readCreatePending(storage);
+    assert.equal(recovered.phase, 'ready');
+    assert.equal(recovered.task.issue, 11);
+    s.control.fetchFailure = false;
+    const id = s.draftFor(first).task;
+    await s.invoke('cleanup', [id]);
+    if (existsSync(s.draftFor(first).directory)) await s.invoke('cleanup', [id]);
+    assert.equal(existsSync(s.draftFor(first).directory), false);
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+    const second = await s.prepareContract(s.contractFile('second', { title: 'Second', body: 'Acceptance' }));
+    assert.equal(second.issue.number, 12);
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 2);
+  } finally { await s.dispose(); }
+});
+
+test('workspace.prepare recovers the confirmed Issue only for the original unbound task and contract', async t => {
+  const s = installation(t);
+  try {
+    const file = s.contractFile('original', { title: 'Create', body: 'Acceptance' }, 'direct-commit');
+    const original = await s.loadContract(file);
+    const other = await s.loadContract(s.contractFile('other', { title: 'Other', body: 'Other' }, 'direct-commit'));
+    write(other.contract_path, readFileSync(file));
+    write(original.issue_path, '# Create\n\nAcceptance');
+    const state = join(original.directory, 'state.json'), storage = { path: s.target + '.gidd' };
+    s.control.intercept = (_, args) => { if (args.includes('POST')) mkdirSync(state); };
+    await assert.rejects(s.invoke('issue.push', [original.task]), error => error.workspace?.issue === 11);
+    rmdirSync(state);
+    s.control.intercept = null;
+    assert.equal(readCreatePending(storage).phase, 'created');
+    await assert.rejects(s.invoke('workspace.prepare', [other.task]), /issue_binding_required/);
+    write(original.contract_path, readFileSync(file, 'utf8') + '\n# edited');
+    await assert.rejects(s.invoke('workspace.prepare', [original.task]), /issue_binding_required/);
+    write(original.contract_path, readFileSync(file));
+    const report = await s.invoke('workspace.prepare', [original.task]);
+    assert.equal(report.issue.number, 11);
+    assert.equal(JSON.parse(readFileSync(state, 'utf8')).issue, 11);
+    assert.equal(readCreatePending(storage).phase, 'ready');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
   } finally { await s.dispose(); }
 });
@@ -84,33 +165,32 @@ test('a local save failure after creation reports the Issue number and preserves
   try {
     s.select('direct-commit');
     const body = s.contractFile('draft', { title: 'Create', body: 'Acceptance' });
-    const blocked = join(s.target + '.gidd', '11/state.json');
+    const blocked = join(s.target + '.gidd', 'tasks/001/state.json');
     s.control.intercept = (exe, args) => {
       if (args.includes('POST')) mkdirSync(blocked, { recursive: true });
     };
-    await assert.rejects(s.invoke('issue', ['--file', body]), error => {
+    await assert.rejects(s.prepareContract(body), error => {
       const report = workspaceReport({ status: 'error', ...error.workspace });
       assert.equal(report.issue.number, 11); assert.equal(report.issue_created, true);
       assert.equal(report.issue.url, 'https://github.com/test/repo/issues/11');
-      assert.equal(report.retry, 'issue --file ' + JSON.stringify(body));
+      assert.equal(report.retry, 'gidd 001.workspace.prepare');
       return true;
     });
     assert.ok(existsSync(body));
     rmdirSync(blocked); s.control.intercept = null;
-    unlinkSync(body);
     const storage = { path: s.target + '.gidd' };
     const planned = readCreatePending(storage).task;
-    const numbered = s.contractFile('resume', { number: 11 }, 'direct-commit');
+    const numbered = s.contractFile('draft', { number: 11 }, 'direct-commit');
     const source = readFileSync(numbered, 'utf8');
     write(numbered, source.replace('"ask"', '"auto"'));
-    await assert.rejects(s.invoke('issue', ['--file', numbered]), /issue_registered/);
+    await assert.rejects(s.prepareContract(numbered), /issue_registered/);
     assert.equal(existsSync(blocked), false);
     assert.equal(readCreatePending(storage).phase, 'created');
     write(numbered, source);
-    const report = await s.invoke('issue', ['--file', numbered]);
+    const report = await s.prepareContract(numbered);
     assert.equal(report.issue.number, 11);
     assert.equal(report.issue_created, false);
-    assert.deepEqual(readTasks(storage)[0].contract, planned.contract);
+    assert.deepEqual(readTasks(storage)[0].contract, { ...planned.contract, github: { ...planned.contract.github, issue: { number: 11 } } });
     assert.equal(readCreatePending(storage).phase, 'ready');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
   } finally { await s.dispose(); }
@@ -121,7 +201,7 @@ test('Issue copies survive registration and failed cleanup; successful cleanup r
   try {
     s.select('direct-commit');
     await s.create('1');
-    const data = s.target + '.gidd', directory = join(data, '1');
+    const data = s.target + '.gidd', directory = join(data, 'tasks', '001');
     const copy = join(directory, 'issue.md'), state = readFileSync(join(directory, 'state.json'), 'utf8');
     write(copy, '# Local notes\n\nKeep until cleanup');
     await s.invoke('status', ['1']);
@@ -130,12 +210,16 @@ test('Issue copies survive registration and failed cleanup; successful cleanup r
     const outside = join(s.root, 'outside-notes'); mkdirSync(outside);
     write(join(outside, 'keep.txt'), 'keep');
     const link = join(directory, 'linked-notes'); symlinkSync(outside, link, 'junction');
-    await assert.rejects(s.invoke('cleanup', ['1']), /reparse_path/);
+    const prompt = await s.invoke('cleanup', ['1']);
+    assert.equal(prompt.status, 'confirmation_required');
+    assert.equal(prompt.issue_path, copy);
+    const confirmedCleanup = () => s.invoke('cleanup', ['1', '--confirm', prompt.next.split(' ').at(-1)]);
+    await assert.rejects(confirmedCleanup(), /reparse_path/);
     assert.equal(readFileSync(join(directory, 'state.json'), 'utf8'), state);
     assert.equal(readFileSync(copy, 'utf8'), '# Local notes\n\nKeep until cleanup');
     unlinkSync(link);
     write(join(directory, 'temporary/notes.txt'), 'temporary');
-    await s.invoke('cleanup', ['1']);
+    assert.equal((await confirmedCleanup()).status, 'success');
     assert.equal(existsSync(directory), false);
     assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'keep');
     assert.equal(readFileSync(join(s.root, 'next-task.md'), 'utf8'), '# Next task\n\nDraft');
@@ -148,17 +232,47 @@ test('creation cannot overwrite an existing local number after a remote change',
   try {
     s.select('direct-commit');
     await s.create('1');
-    const path = join(s.target + '.gidd', '1/state.json'), original = readFileSync(path, 'utf8');
+    const path = join(s.target + '.gidd', 'tasks/001/state.json'), original = readFileSync(path, 'utf8');
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
     s.control.nextIssue = 1;
     const body = s.contractFile('draft', { title: 'Create', body: 'Acceptance' });
-    await assert.rejects(s.invoke('issue', ['--file', body]), error => {
+    await assert.rejects(s.prepareContract(body), error => {
       assert.equal(error.message, 'issue_registered');
       assert.equal(error.workspace.issue_created, true);
       assert.equal(error.workspace.delivery.remote.push.repository, 'https://github.com/test/other');
       return true;
     });
     assert.equal(readFileSync(path, 'utf8'), original);
+  } finally { await s.dispose(); }
+});
+
+test('binding an existing Issue releases only the same task planned creation', async t => {
+  const s = installation(t), storage = { path: s.target + '.gidd' };
+  try {
+    const draft = s.contractFile('draft', { title: 'First', body: 'Acceptance' });
+    s.control.intercept = exe => {
+      if (exe !== process.execPath && existsSync(join(storage.path, 'create-pending.json')))
+        return { ok: false, reason: 'command_failed' };
+    };
+    await assert.rejects(s.prepareContract(draft), /delivery_remote_failed/);
+    s.control.intercept = null;
+    const next = s.contractFile('next', { title: 'Next', body: 'Acceptance' });
+    await assert.rejects(s.prepareContract(next), /issue_creation_pending/);
+    const bound = s.contractFile('draft', { number: 1 }, 'direct-merge');
+    const issue = s.control.issues.get(1);
+    write(s.draftFor(draft).issue_path, '# ' + issue.title + '\n\n' + issue.body);
+    s.control.fetchFailure = true;
+    await assert.rejects(s.prepareContract(bound), /delivery_remote_failed/);
+    assert.equal(readTasks(storage)[0].issue, 1);
+    assert.equal(readCreatePending(storage), null);
+    s.control.fetchFailure = false;
+    const first = s.draftFor(draft);
+    await s.invoke('cleanup', [first.task]);
+    if (existsSync(first.directory)) await s.invoke('cleanup', [first.task]);
+    assert.equal(existsSync(first.directory), false);
+    const second = s.draftFor(next);
+    await s.invoke('issue.push', [second.task]);
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
   } finally { await s.dispose(); }
 });
 
@@ -173,14 +287,23 @@ test('creation retries a failed remote verification without treating it as an un
       failed = true;
       return { ok: false, reason: 'command_failed' };
     };
-    await assert.rejects(s.invoke('issue', ['--file', source]), /delivery_remote_failed/);
+    await assert.rejects(s.prepareContract(source), /delivery_remote_failed/);
     assert.equal(failed, true);
     assert.equal(readCreatePending(storage).phase, 'planned');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 0);
     s.control.intercept = null;
-    const created = await s.invoke('issue', ['--file', source]);
+    const other = s.contractFile('other', { title: 'Other', body: 'Other request' });
+    await assert.rejects(s.prepareContract(other), /issue_creation_pending/);
+    const revisedContract = readFileSync(source, 'utf8') + '\n# Reviewed before publishing\n';
+    write(source, revisedContract);
+    write(join(dirname(source), 'issue.md'), '# Revised title\n\nRevised acceptance criteria');
+    const created = await s.prepareContract(source);
     assert.equal(created.workspace.state, 'assigned');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+    const published = s.control.issues.get(created.issue.number);
+    assert.equal(readCreatePending(storage).contract_text, revisedContract);
+    assert.equal(published.title, 'Revised title');
+    assert.equal(published.body, 'Revised acceptance criteria');
     assert.equal(readCreatePending(storage).phase, 'ready');
   } finally { await s.dispose(); }
 });
@@ -192,23 +315,27 @@ test('creation freezes submitted content and its hash before a concurrent draft 
   try {
     s.select('direct-commit');
     const source = s.contractFile('draft', { title: 'Old title', body: 'Old body' });
-    const old = readFileSync(source, 'utf8'), next = old.replace('Old body', 'New body');
-    write(source, old);
+    const draft = await s.loadContract(source), document = draft.issue_path;
+    const old = readFileSync(join(dirname(source), 'issue.md'), 'utf8'), next = old.replace('Old body', 'New body');
+    write(document, old);
     let changed = false;
     fs.readFileSync = (path, ...args) => {
       const value = originalRead(path, ...args);
-      if (String(path) === source && !changed) { changed = true; write(source, next); }
+      if (String(path) === document && !changed) { changed = true; write(document, next); }
       return value;
     };
     syncBuiltinESMExports();
-    const first = await s.invoke('issue', ['--file', source]);
+    const first = await s.invoke('issue.push', [draft.task]);
     fs.readFileSync = originalRead; syncBuiltinESMExports();
     assert.equal(changed, true);
     assert.equal(s.control.issues.get(first.issue.number).body, 'Old body');
-    assert.equal(readCreatePending({ path: s.target + '.gidd' }).sha256, createHash('sha256').update(old).digest('hex'));
-    assert.equal(readFileSync(source, 'utf8'), next);
-    await s.command('cleanup', [String(first.issue.number)]);
-    const second = await s.invoke('issue', ['--file', source]);
+    assert.equal(readCreatePending({ path: s.target + '.gidd' }).document.hash, createHash('sha256').update(old).digest('hex'));
+    assert.equal(readFileSync(document, 'utf8'), next);
+    const preview = await s.command('cleanup', [draft.task]);
+    assert.equal(preview.status, 'confirmation_required');
+    await s.command('cleanup', [draft.task, '--confirm', preview.next.split(' ').at(-1)]);
+    write(join(dirname(source), 'issue.md'), next);
+    const second = await s.prepareContract(source);
     assert.notEqual(second.issue.number, first.issue.number);
     assert.equal(s.control.issues.get(second.issue.number).body, 'New body');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 2);
@@ -221,10 +348,10 @@ test('an invalid contract fails before authentication or creating data', async t
     const path = join(s.root, 'request.toml');
     for (const input of [Buffer.from([0xff]), 'workspace = [', 'schema = "unknown"', 'x'.repeat(1024 * 1024 + 1)]) {
       write(path, input);
-      await assert.rejects(s.invoke('issue', ['--file', path]), /task_contract_(invalid|unreadable)/);
+      await assert.rejects(s.prepareContract(path), /task_contract_(invalid|unreadable)/);
     }
     assert.equal(readTasks({ path: s.target + '.gidd' }).length, 0);
-    assert.equal(s.control.calls.length, 0);
+    assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])));
   } finally { await s.dispose(); }
 });
 
@@ -238,8 +365,8 @@ test('issue registration checks the calling worktree before creating an Issue or
     const draft = s.contractFile('draft', { title: 'New', body: 'Acceptance' }, 'direct-commit');
     const existing = s.contractFile('existing', { number: 1 }, 'direct-commit');
     for (const file of [draft, existing]) {
-      await assert.rejects(s.invoke('issue', ['--file', file], unmanaged), /execution_worktree_unregistered/);
-      await assert.rejects(s.invoke('issue', ['--file', file], workspace.path), /task_entry_required/);
+      await assert.rejects(s.prepareContract(file, unmanaged), /execution_worktree_unregistered/);
+      await assert.rejects(s.prepareContract(file, workspace.path), /task_entry_required/);
     }
     assert.equal(s.native(['rev-parse', 'main']), s.initial);
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }).map(t => t.issue), [2]);
@@ -260,7 +387,8 @@ test('relative contract paths in separate worktrees preserve distinct Issue cont
       const issue = { title: 'Request ' + i, body: body + i };
       const original = readFileSync(s.contractFile('input', issue, 'direct-merge'));
       write(join(cwd, file), original);
-      const created = await s.invoke('issue', ['--file', file], cwd);
+      write(join(cwd, dirname(file), 'issue.md'), '# ' + issue.title + '\n\n' + issue.body);
+      const created = await s.prepareContract(file, cwd);
       assert.equal(created.issue.number, 11 + i);
       assert.equal(s.control.issues.get(11 + i).title, issue.title);
       assert.equal(s.control.issues.get(11 + i).body, issue.body);

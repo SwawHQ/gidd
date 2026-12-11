@@ -53,7 +53,7 @@ test('doctor and invalid first task requests leave data absent without a setup c
     const item = report.checks.find(row => row.id === 'folder.gidd');
     assert.equal(item.status, 'ready'); assert.equal(item.details.code, 'data_missing');
     assert.equal(item.severity, 'info');
-    assert.equal((await s.invoke(['worktree.list'])).report.details.code, 'data_missing');
+    assert.equal((await s.invoke(['worktree'])).report.details.code, 'data_missing');
     assert.deepEqual(snapshot(s.root), before);
     for (const args of [['1', '--policy'], ['1.workspace', '--policy', '00/00']])
       assert.equal((await s.invoke(args)).report.details.code, 'invalid_arguments');

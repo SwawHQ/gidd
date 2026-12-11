@@ -18,10 +18,11 @@ import { currentRepository } from './shared/current-repository.mjs';
 export async function main(args, { boundRepository } = {}) {
   const route = (args.shift() || 'help').toLowerCase();
   if (toolNames.includes(route)) return runTool(route, args);
-  const command = route.startsWith('worktree.') ? 'worktree'
+  const issueTask = /^([0-9]+)\.(workspace\.prepare|issue\.push)$/.exec(route);
+  const command = issueTask ? 'issue' : route === 'issue' ? 'unknown' : route.startsWith('worktree.') ? 'worktree'
     : route.startsWith('gh.') ? 'gh'
     : route.startsWith('lang.') ? 'lang'
-    : route === 'task' || /^[0-9]+(?:\.|$)/.test(route) ? 'issue-task' : route;
+    : route === 'task' || route === 'task.new' || route === 'task.new.helper' || /^[0-9]+(?:\.|$)/.test(route) ? 'issue-task' : route;
   const repositoryCommand = ['gh', 'issue', 'issue-task'].includes(command);
   const configurationCommand = ['set.show', 'lang'].includes(command);
   const schemas = { 'set.show': 'gidd.config/v1', lang: 'gidd.config/v1', doctor: 'gidd.doctor/v1', worktree: 'gidd.worktree/v1', gh: 'gidd.task-command/v1', issue: 'gidd.task-command/v1', 'issue-task': 'gidd.task-command/v1' };
@@ -57,7 +58,7 @@ export async function main(args, { boundRepository } = {}) {
     }
     if (args.length) throw new Error('invalid_arguments');
     const needsRepository = !configurationCommand && command !== 'doctor';
-    const repository = command === 'issue' ? boundRepository : needsRepository ? boundRepository || await currentRepository()
+    const repository = needsRepository ? boundRepository || await currentRepository()
       : command === 'doctor' ? boundRepository || process.cwd() : undefined;
     if (repository && !isAbsolute(repository)) throw new Error('repository_must_be_absolute');
     if (needsRepository && repository && !existsSync(resolve(repository, '.git'))) throw new Error('not_git_repository_root');
@@ -84,27 +85,32 @@ export async function main(args, { boundRepository } = {}) {
     if (bindingHint) console.error(bindingHint);
     if (hint) console.error(hint);
     const worktreeHints = {
-      pr_draft: reason === 'pr_draft' && 'When ready for review, run gidd ' + error.details.issue + '.pr-create --ready ' + error.details.pr +
-        ', then retry gidd ' + error.details.issue + '.merge.',
+      pr_binding_mismatch: 'Check the registered PR and the matching open PR before continuing.',
+      pr_draft: reason === 'pr_draft' && 'When ready for review, run gidd ' + route.split('.')[0] + '.pr-create --ready ' + error.details.pr +
+        ', then retry gidd ' + route.split('.')[0] + '.merge.',
       credential_host_mismatch: 'The gh credential provider uses the push repository host. Check the HTTPS fetch URL or use native Git credentials for separate hosts.',
-      task_required: 'Register and prepare the Issue with gidd issue --file <contract.toml>.',
-      task_registration_pending: 'Registration is incomplete. Repeat gidd issue --file <contract.toml> to continue.',
+      task_required: 'Register and prepare the Issue with gidd <task-id>.workspace.prepare.',
+      replacement_pending: 'Finish the handoff using the old task cleanup command. The replacement becomes available after cleanup.',
+      issue_binding_required: 'Publish the task with gidd <task-id>.issue.push or set github.issue.number to an existing Issue.',
+      task_registration_pending: 'Registration is incomplete. Repeat gidd <task-id>.workspace.prepare to continue.',
       account_token_unavailable: 'Run gidd gh.auth to authorize the delivery account for this repository.',
       gh_auth_required: 'Run gidd gh.auth to choose and authorize the delivery account for this repository.',
       gh_login_failed: 'GitHub login did not complete. Retry gidd gh.auth when ready.',
       git_config_locked: 'Another Git operation holds the repository configuration lock. Let it finish, then retry.',
       push_ssh_write_denied: 'Check which SSH identity Git uses for this repository. Verify that the account has write access, then retry the push.',
-      pr_push_required: 'Run gidd <issue-number>.push to publish the current working commit, then retry.',
+      pr_push_required: 'Run gidd <task-id>.push to publish the current working commit, then retry.',
       unexpected_account: 'The current credentials belong to a different account from the task record. Use the recorded account credentials before retrying.',
       issue_ambiguous: 'Multiple workspace records match this Issue. Inspect local records before continuing.',
       task_workspace_changed: 'The task and workspace records disagree. Inspect local records before continuing.',
-      issue_creation_unconfirmed: 'Issue creation was not confirmed. Inspect GitHub before creating again; continue a confirmed Issue with gidd issue --file <contract.toml>.',
+      issue_creation_record_too_large: 'Shorten issue.md and retry the same task. The Issue recovery record must fit within 8 MiB.',
+      issue_creation_unconfirmed: 'Issue creation was not confirmed. Inspect GitHub before creating again; continue a confirmed Issue with gidd <task-id>.workspace.prepare.',
       issue_creation_pending: 'An unfinished creation request is recorded. Repeat its original command, or inspect create-pending.json and resolve that request first.',
-      issue_copy_required: 'The local Issue copy is missing. Repeat gidd issue --file <contract.toml> to complete registration.',
-      worktree_preparation_pending: 'Preparation is incomplete. Repeat gidd issue --file <contract.toml>, or run gidd <Issue编号>.cleanup to abort preparation.',
+      issue_copy_required: 'The local Issue copy is missing. Repeat gidd <task-id>.workspace.prepare to complete registration.',
+      issue_binding_mismatch: 'Check github.issue.number in contract.toml against the verified Issue number and repository in state.json.',
+      worktree_preparation_pending: 'Preparation is incomplete. Repeat gidd <task-id>.workspace.prepare, or run gidd <task-id>.cleanup to abort preparation.',
       issue_copy_invalid: 'Inspect the task directory. Its Issue copy must be a regular file.',
-      delivery_context_exists: 'A direct-commit delivery record already exists. Inspect gidd <Issue编号>; resume with gidd issue --file <contract.toml>. After delivery, run gidd <Issue编号>.cleanup before starting a new task.',
-      issue_registered: 'This Issue number already has a local task record. Inspect it with gidd <Issue编号>; the existing record is retained.',
+      delivery_context_exists: 'A direct-commit delivery record already exists. Inspect gidd <task-id>; resume with gidd <task-id>.workspace.prepare. After delivery, run gidd <task-id>.cleanup before starting a new task.',
+      issue_registered: 'This Issue number already has a local task record. Inspect it with gidd <task-id>; the existing record is retained.',
       delivery_target_branch_required: 'Check out the intended target branch in the target repository, then prepare the workspace again.',
       delivery_target_ahead: 'The local target branch is ahead of its remote counterpart. Inspect unpublished commits or a remote history rewrite, resolve the difference, then retry workspace preparation. Nothing was pushed or reset.',
       delivery_target_diverged: 'Local and remote target histories have diverged. Resolve the target branch history before preparing a new workspace; local changes are retained.',
@@ -116,29 +122,29 @@ export async function main(args, { boundRepository } = {}) {
       delivery_merge_unconfirmed: 'The local merge result is not confirmed. Inspect the target checkout, commit history and saved squash plan before continuing.',
       workspace_branch_changed: 'The checkout differs from the recorded working branch. Inspect the expected and actual branches, restore the working branch, then retry.',
       worktree_branch_mismatch: 'The checkout differs from the recorded working branch. Inspect the expected and actual branches before retrying.',
-      delivery_context_required: 'No local workspace is recorded for this Issue. Inspect worktree.list, then prepare it with gidd issue --file <contract.toml>.',
-      delivery_target_checkout_required: 'Check out the recorded target branch in its intended directory, then retry <Issue编号>.merge.',
+      delivery_context_required: 'No local workspace is recorded for this Issue. Inspect worktree, then prepare it with gidd <task-id>.workspace.prepare.',
+      delivery_target_checkout_required: 'Check out the recorded target branch in its intended directory, then retry <task-id>.merge.',
       pr_head_changed: 'The PR head differs from the local working branch commit. Inspect and synchronize the intended changes before retrying.',
       pr_merge_pending: 'The PR is not confirmed merged. Inspect its checks, branch rules or queue before retrying; retain the workspace.',
-      delivery_target_not_synced: 'Run gidd <Issue编号>.target-sync before closing the Issue.',
-      issue_link_failed: 'GitHub rejected the Development association. Inspect permissions and API availability, then retry <Issue编号>.close-issue.',
-      issue_link_unconfirmed: 'The Development association is not confirmed. Inspect the Issue and retry <Issue编号>.close-issue; resources are retained.',
+      delivery_target_not_synced: 'Run gidd <task-id>.target-sync before closing the Issue.',
+      issue_link_failed: 'GitHub rejected the Development association. Inspect permissions and API availability, then retry <task-id>.close-issue.',
+      issue_link_unconfirmed: 'The Development association is not confirmed. Inspect the Issue and retry <task-id>.close-issue; resources are retained.',
       issue_links_incomplete: 'The Issue has more PR associations than this command can inspect. Inspect its Development links before retrying.',
       issue_not_completed: 'The Issue was closed as not planned. Confirm how it should be resolved before retrying.',
-      issue_close_unconfirmed: 'Issue closure is not confirmed. Inspect its state and retry <Issue编号>.close-issue; resources are retained.',
-      worktree_branch_exists: 'The generated working branch already exists. Inspect it and worktree.list; continue its recorded task or resolve the existing branch before preparing this Issue again.',
+      issue_close_unconfirmed: 'Issue closure is not confirmed. Inspect its state and retry <task-id>.close-issue; resources are retained.',
+      worktree_branch_exists: 'The generated working branch already exists. Inspect it and worktree; continue its recorded task or resolve the existing branch before preparing this Issue again.',
       delivery_remote_branch_exists: 'The receiving branch name conflicts with an existing branch on the push remote. Check git.push_branch in the contract.',
       delivery_push_branch_changed: 'Inspect the remote PR source branch. Its state differs from the last push confirmed by this task.',
-      delivery_push_unconfirmed: 'Verify who updated the remote branch in the hosting service activity log. Only after confirming this task made the update, run gidd <issue-number>.push --confirm <commit> with the reported commit.',
+      delivery_push_unconfirmed: 'Verify who updated the remote branch in the hosting service activity log. Only after confirming this task made the update, run gidd <task-id>.push --confirm <commit> with the reported commit.',
       delivery_push_confirmation_invalid: 'Confirmation requires a pending PR push with the same full commit ID on the recorded remote branch.',
       delivery_push_branch_in_use: 'Another active task uses this remote branch. Check owner_issue and push_branch in the error details.',
       workspace_released: 'This dedicated worktree has already been released. Start a new task for a new Issue; its directory may be reused.',
-      worktree_not_released: 'This directory has not been released. After delivery, run gidd <Issue编号>.cleanup before gidd worktree.remove <path>.',
+      worktree_not_released: 'This directory has not been released. After delivery, run gidd <task-id>.cleanup before gidd worktree.remove <path>.',
       worktree_state_changed: 'The Git checkout no longer matches its verified state. Inspect the registered directory before retrying.',
-      worktree_target_repository_protected: 'The target repository checkout cannot be removed by worktree.remove. Use <Issue编号>.cleanup after delivery.',
+      worktree_target_repository_protected: 'The target repository checkout cannot be removed by worktree.remove. Use <task-id>.cleanup after delivery.',
       worktree_unknown_selector: command === 'worktree'
-        ? 'No GIDD worktree is registered at this directory. Use gidd worktree.list to find its path.'
-        : 'No GIDD workspace record matches this Issue. Use gidd worktree.list to inspect registered workspaces.',
+        ? 'No GIDD worktree is registered at this directory. Use gidd worktree to find its path.'
+        : 'No GIDD workspace record matches this Issue. Use gidd worktree to inspect registered workspaces.',
       worktree_pr_not_found: 'No merged PR matches the recorded repository, branches and working branch commit. Resources are retained; inspect delivery before retrying.',
       worktree_pr_ambiguous: 'Multiple merged PRs match this working branch and commit. Resources are retained; inspect the conflicting delivery records.',
       worktree_pr_discovery_incomplete: 'PR discovery could not inspect the complete matching history. Resources are retained; inspect delivery before retrying.'
@@ -147,7 +153,9 @@ export async function main(args, { boundRepository } = {}) {
       ...(error.dataReport ? { details: error.dataReport } : {}),
       ...(error.details ? { details: error.details } : {}),
       ...(repositoryCommand && error.workspace ? error.workspace : {}),
-      ...((command === 'worktree' || repositoryCommand) && worktreeHints[reason] ? { hint: worktreeHints[reason] } : {}) };
+      ...((command === 'worktree' || repositoryCommand) && worktreeHints[reason] ? {
+        hint: /^\d+(?:\.|$)/.test(route) ? worktreeHints[reason].replaceAll('<task-id>', route.split('.')[0]) : worktreeHints[reason]
+      } : {}) };
     const errorReport = JSON.stringify(repositoryCommand || command === 'worktree' ? workspaceReport(errorFields) : diagnosticReport(errorFields));
     if (command === 'set.show') console.error(errorReport);
     else console.log(errorReport);

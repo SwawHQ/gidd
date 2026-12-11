@@ -5,6 +5,6 @@ export function fixtureContract(repository, mode = 'direct-commit', issue = { ti
   const path = new URL('../../skills/gidd/references/contract/' + mode + '.toml', import.meta.url);
   const { contract } = readTaskContract(fileURLToPath(path));
   contract.target.repository = repository;
-  contract.issue = issue;
+  if (issue.number !== undefined) contract.github.issue = { number: issue.number };
   return JSON.parse(JSON.stringify(contract));
 }

@@ -96,7 +96,7 @@ test('help and offline doctor start with a missing or damaged contract schema', 
   try {
     const skill = join(f.root, 'installed'), driver = join(f.root, 'driver.mjs');
     copySkill(skill);
-    const schema = join(skill, 'references/contract/schema.json');
+    const schema = join(skill, 'references/contract/schema/contract.json');
     write(join(skill, 'references/doctor.toml'), catalogText.replaceAll('enabled = true', 'enabled = false'));
     write(driver, 'import { main } from ' + JSON.stringify(pathToFileURL(join(skill, 'scripts.js/gidd.mjs')).href) +
       '; process.exitCode = await main(process.argv.slice(2), { boundRepository: ' + JSON.stringify(f.root) + ' });');
@@ -105,7 +105,7 @@ test('help and offline doctor start with a missing or damaged contract schema', 
       if (damaged) write(schema, '{');
       const help = run(process.execPath, [driver, 'help', 'zh']);
       assert.equal(help.status, 0, help.stderr);
-      assert.match(help.stdout, /gidd issue --file/);
+      assert.match(help.stdout, /gidd <[^>]+>\.workspace.prepare/);
       const report = run(process.execPath, [driver, 'doctor', '--offline']);
       assert.equal(json(report).status, 'checks_incomplete');
     }
@@ -216,7 +216,7 @@ test('doctor reports optional language independently and blocks it when configur
       } else {
         assert.equal(language.status, 'invalid'); assert.equal(language.details.code, 'config_invalid_ui_language');
         assert.ok(language.commands.some(command => command.args[0] === 'lang.set' && command.args[1] === '<zh|en>'));
-        assert.ok(language.commands.some(command => command.args[0] === 'lang.clear' && command.args.length === 1));
+        assert.ok(language.commands.some(command => command.args[0] === 'lang.set' && command.args.length === 1));
       }
       assert.deepEqual(snapshot(f.root), before);
     }

@@ -93,7 +93,7 @@ test('repository authorization shares the target profile from a linked worktree 
   const s = installation(t);
   try {
     const prepared = await s.command('workspace', ['8']);
-    const state = join(s.target + '.gidd', '8/state.json'), before = readFileSync(state, 'utf8');
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), before = readFileSync(state, 'utf8');
     s.native(['remote', 'add', 'other', 'https://github.example.test/other/repo']);
     s.native(['config', 'branch.gidd-issue-8.pushRemote', 'other']);
     const configBefore = readFileSync(join(s.target, '.git/config'), 'utf8');
@@ -157,7 +157,7 @@ test('changing the delivery repository cannot replace a local Issue with the sam
   try {
     s.select('direct-commit');
     const first = await s.register('1');
-    const path = join(s.target + '.gidd', '1/state.json');
+    const path = join(s.target + '.gidd', 'tasks/001/state.json');
     const original = readFileSync(path, 'utf8');
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/another.git']);
     s.control.issues.get(1).html_url = 'https://github.com/test/another/issues/1';
@@ -184,26 +184,27 @@ test('released worktree evidence does not become the workspace of a newly regist
 });
 
 test('Issue task routes accept numbered commands and reject other command domains', () => {
-  assert.throws(() => parseIssueTaskArguments('7.workspace', []), /invalid_arguments/);
-  assert.deepEqual(parseIssueTaskArguments('7', []), { action: 'status', issue: 7 });
-  assert.throws(() => parseGhArguments('7', []), /invalid_arguments/);
+  assert.throws(() => parseIssueTaskArguments('007.workspace', []), /invalid_arguments/);
+  assert.deepEqual(parseIssueTaskArguments('007', []), { action: 'status', taskId: '007', args: [] });
+  assert.equal(parseIssueTaskArguments('1000.steps', []).taskId, '1000');
+  assert.throws(() => parseGhArguments('007', []), /invalid_arguments/);
   assert.throws(() => parseGhArguments('issue', []), /invalid_arguments/);
   for (const flag of ['--merge', '--squash', '--rebase'])
-    assert.throws(() => parseIssueTaskArguments('7.merge', [flag]), /invalid_arguments/);
-  assert.throws(() => parseIssueTaskArguments('7.merge', ['--restart']), /invalid_arguments/);
-  assert.throws(() => parseIssueTaskArguments('7.merge', ['--restart', '--restart']), /invalid_arguments/);
-  assert.deepEqual(parseIssueTaskArguments('7.close-issue', []), { action: 'close-issue', issue: 7 });
+    assert.throws(() => parseIssueTaskArguments('007.merge', [flag]), /invalid_arguments/);
+  assert.throws(() => parseIssueTaskArguments('007.merge', ['--restart']), /invalid_arguments/);
+  assert.throws(() => parseIssueTaskArguments('007.merge', ['--restart', '--restart']), /invalid_arguments/);
+  assert.deepEqual(parseIssueTaskArguments('007.close-issue', []), { action: 'close-issue', taskId: '007', args: [] });
   for (const action of ['workspace', 'push', 'merge', 'target-sync', 'close-issue', 'cleanup', 'policy.set'])
-    for (const number of ['0', '-1', '01', '9007199254740992', 'main', 'D:/repo'])
+    for (const number of ['000', '0001', '7', 'L1', '0', '-1', '01', '9007199254740992', 'main', 'D:/repo'])
       assert.throws(() => parseIssueTaskArguments(number + '.' + action, []), /invalid_arguments/);
   for (const [route, args] of [
     ['issue', ['--file', 'draft']], ['gh.auth', []], ['task', ['unexpected']],
-    ['7.policy', ['--lang', '']], ['7.policy', ['--lang', '--lang']], ['7.policy', ['--lang']],
-    ['7.workspace', ['--resume']], ['7.workspace', ['--file', 'draft']],
-    ['7.workspace', ['--policy', '00/00', '--policy', '01/00']], ['7.workspace', ['--policy', '--bad']],
-    ['7', ['--policy']], ['7', ['--policy', '--bad']], ['7.push', ['8']], ['7.policy.set', []], ['7.policy.set', ['00/00', '01/00']],
-    ['7.merge', ['--squash', '--rebase']], ['7.merge', ['--rebase', '--message', 'title']],
-    ['7.unknown', []], ['workflow.gh.auth', []], ['workflow.issue', ['7']], ['workflow.workspace', ['7']],
+    ['007.policy', ['--lang', '']], ['007.policy', ['--lang', '--lang']], ['007.policy', ['--lang']],
+    ['007.workspace', ['--resume']], ['007.workspace', ['--file', 'draft']],
+    ['007.workspace', ['--policy', '00/00', '--policy', '01/00']], ['007.workspace', ['--policy', '--bad']],
+    ['007', ['--policy']], ['007', ['--policy', '--bad']], ['007.push', ['8']], ['007.policy.set', []], ['007.policy.set', ['00/00', '01/00']],
+    ['007.merge', ['--squash', '--rebase']], ['007.merge', ['--rebase', '--message', 'title']],
+    ['007.unknown', []], ['workflow.gh.auth', []], ['workflow.issue', ['7']], ['workflow.workspace', ['7']],
   ]) assert.throws(() => parseIssueTaskArguments(route, args), /invalid_arguments/);
 });
 
@@ -212,7 +213,7 @@ test('task contracts and accounts remain independent of later selections and act
   try {
     const registered = await s.command('workspace', ['8', 'direct-merge']);
     assert.equal(registered.github_account, 'tester');
-    const state = join(s.target + '.gidd', '8/state.json'), original = readFileSync(state, 'utf8');
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), original = readFileSync(state, 'utf8');
     s.control.intercept = (exe, args, options) => {
       if (exe !== process.execPath) return;
       if (args[0] === 'config') return { ok: true, text: 'another' };
@@ -236,14 +237,16 @@ test('task contracts and accounts remain independent of later selections and act
   } finally { await s.dispose(); }
 });
 
-test('resume and direct delivery use only local context after Issue edits or credential loss', async (t) => {
+test('resume and local merge remain offline while publication requires current Issue access', async (t) => {
   const s = installation(t);
   try {
     const a = await s.command('workspace', ['8']);
     const head = s.change(a.workspace.path);
-    s.control.issues.set(8, { state: 'closed', body: 'Change the target and delivery mode' });
+    const issue = s.control.issues.get(8), originalBody = issue.body;
+    issue.body = 'Change the target and delivery mode';
     write(s.config, 'invalid TOML');
     const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
+    const originalBindings = JSON.stringify(bindings);
     delete bindings.tools.gh; write(s.binding, JSON.stringify(bindings));
     s.control.intercept = (exe, args) => {
       assert.notEqual(exe, process.execPath, 'Existing tasks must not invoke gh for local actions');
@@ -255,9 +258,12 @@ test('resume and direct delivery use only local context after Issue edits or cre
     assert.equal(resumed.workspace.branch, 'gidd-issue-8');
     assert.equal((await s.command('merge', ['8'])).target.head, head);
     assert.ok(s.control.calls.every(args => args[0] !== 'api' && args[0] !== 'auth'));
-    s.control.intercept = (exe, args) => {
-      assert.notEqual(exe, process.execPath, 'Push and direct cleanup do not read the Issue');
-    };
+    s.control.intercept = null;
+    await assert.rejects(s.command('push', ['8']), /tool_binding_missing:gh/);
+    write(s.binding, originalBindings);
+    write(s.config, s.configuration);
+    await assert.rejects(s.command('push', ['8']), /delivery_issue_changed/);
+    issue.body = originalBody;
     await s.command('push', ['8']);
     await s.command('cleanup', ['8']);
     assert.equal((await s.show(a.workspace.path)).worktree.state, 'available');

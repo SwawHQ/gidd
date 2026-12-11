@@ -1,3 +1,4 @@
+import { activeTaskIds, taskState } from './task-directory.mjs';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { plainPath } from './storage.mjs';
@@ -5,7 +6,7 @@ import { inspectStorage, registryLocation, samePath, readRegistry } from './mana
 import { idPattern, readRecord } from '../commands/worktree/index.mjs';
 import { worktreePaths } from './git-worktrees.mjs';
 import { branchDetails } from './workspace-branch.mjs';
-import { readTask } from './task-records.mjs';
+import { registeredTask } from './task-records.mjs';
 import { createPendingPath, readCreatePending } from './create-pending.mjs';
 
 const reasonOf = error => /^[a-z][a-z0-9_]*$/.test(error.message) ? error.message : 'data_unreadable';
@@ -44,14 +45,24 @@ export async function inspectData(storage, git, { initializing = false } = {}) {
         createPendingPath(storage), { ...(pending.task.issue ? { issue: pending.task.issue } : {}) });
     } catch (error) { issue(reasonOf(error), createPendingPath(storage)); }
     try {
-      for (const name of existsSync(storage.path) ? readdirSync(storage.path) : []) {
-        if (!/^[1-9][0-9]*$/.test(name)) continue;
+      const owners = new Map(), reported = new Set();
+      for (const name of activeTaskIds(storage)) {
         try {
-          const task = readTask(storage, name), path = join(storage.path, name, 'state.json');
+          const dir = join(storage.path, 'tasks', name), path = join(dir, 'state.json');
+          const state = taskState(dir);
+          if (!state.issue) continue;
+          if (owners.has(state.issue)) {
+            if (!reported.has(state.issue)) issue('task_invalid', owners.get(state.issue));
+            reported.add(state.issue);
+            issue('task_invalid', path);
+            continue;
+          }
+          owners.set(state.issue, path);
+          const task = registeredTask(dir, state);
           if (task.registration?.complete === false) issue('task_registration_pending', path, { issue: task.issue });
           if (task.preparation) issue('worktree_preparation_pending', path, { issue: task.issue });
         }
-        catch (error) { issue(reasonOf(error), join(storage.path, name, 'state.json')); }
+        catch (error) { issue(reasonOf(error), join(storage.path, 'tasks', name, 'state.json')); }
       }
     } catch (error) { issue(reasonOf(error), storage.path); }
     try {
@@ -72,11 +83,13 @@ export async function inspectData(storage, git, { initializing = false } = {}) {
     } catch (error) { issue(reasonOf(error), storage.path); }
   }
 
+  const checkouts = new Map();
   for (const row of storage.rows) {
     if (!basename(row.path).startsWith('gidd-wt-')) continue;
     // The target checkout is never a managed dedicated worktree, even if the
     // user chose a repository name starting with the reserved prefix.
     if (samePath(row.path, storage.main)) continue;
+    checkouts.set(key(row.path), row);
     Object.assign(entry(row.path), { registered: true, head: row.head });
   }
   for (const item of entries.values()) {
@@ -101,7 +114,7 @@ export async function inspectData(storage, git, { initializing = false } = {}) {
     if (!record.branch || !record.target_branch || !record.start_commit)
       issue('worktree_delivery_metadata_missing', item.path);
     else {
-      const checkout = storage.rows.find(row => samePath(row.path, item.path));
+      const checkout = checkouts.get(key(item.path));
       const mismatch = record.ready_head ? checkout.branch || record.ready_head !== item.head :
         checkout.branch !== record.branch && !(record.cleanup && checkout.detached && record.cleanup.head === item.head);
       if (mismatch) issue('worktree_state_changed', item.path, {

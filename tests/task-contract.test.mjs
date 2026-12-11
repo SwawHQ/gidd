@@ -2,16 +2,47 @@ import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { readTaskContract, validateTaskContract, inspectContractRepository } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
 
+import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
+
 const templates = join(repo, 'skills/gidd/references/contract');
 
-test('Issue titles require visible text and allow full-width spaces around it', () => {
+for (const mode of ['direct-commit', 'direct-merge', 'pr-merge']) test(mode + ' requires the template action order when reading TOML', () => {
+  const f = fixture();
+  try {
+    const file = join(f.root, 'contract.toml');
+    const { contract } = readTaskContract(join(templates, mode + '.toml'));
+    const read = steps => {
+      write(file, stringify({ ...contract, steps }));
+      return readTaskContract(file);
+    };
+    const steps = contract.steps;
+    for (let i = 0; i < steps.length; i++) {
+      assert.throws(() => read(steps.filter((_, n) => n !== i)),
+        { message: 'task_contract_invalid', details: { field: 'steps' } });
+      if (i + 1 === steps.length) continue;
+      const swapped = [...steps];
+      [swapped[i], swapped[i + 1]] = [swapped[i + 1], swapped[i]];
+      assert.throws(() => read(swapped),
+        { message: 'task_contract_invalid', details: { field: 'steps[' + i + '].action' } });
+    }
+    for (const invalid of [steps.slice(4), [...steps, steps.at(-1)]])
+      assert.throws(() => read(invalid), { message: 'task_contract_invalid', details: { field: 'steps' } });
+    const custom = steps.map(s => s.action === 'commit'
+      ? { ...s, authorization: 'auto', before: 'Review staged changes', description: 'Commit reviewed files' } : s);
+    assert.deepEqual(read(custom).contract.steps.map(s => ({ ...s })), custom.map(s => ({ ...s })));
+  } finally { f.dispose(); }
+});
+
+test('GitHub Issue bindings require a positive number under github.issue', () => {
   const { contract } = readTaskContract(join(templates, 'direct-commit.toml'));
-  for (const title of ['\u3000', '\u00a0 \u3000']) {
-    contract.issue.title = title;
-    assert.throws(() => validateTaskContract(contract), { message: 'task_contract_invalid', details: { field: 'issue.title' } });
+  for (const number of [0, -1, '123']) {
+    contract.github.issue = { number };
+    assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
   }
-  contract.issue.title = '\u3000修复标题\u3000';
+  contract.github.issue = { number: 123 };
   assert.equal(validateTaskContract(contract), 'direct-commit');
+  contract.issue = { number: 123 };
+  assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
 });
 
 test('a saved contract can be checked after the source file changes', () => {
@@ -38,10 +69,10 @@ test('contract contents select the plan and keep PR creation authorization indep
     if (mode === 'pr-merge') {
       assert.equal(result.contract.steps.find(s => s.action === 'pr_create').authorization, 'auto');
       assert.equal(result.contract.steps.find(s => s.action === 'pr_merge').authorization, 'ask');
-      for (const invalid of [source.replace('# number = 123', 'number = 123'),
+      for (const invalid of [source.replace('# issue.number = 123', 'issue.number = -1'),
         source.replace('action = "push"', 'action = "cleanup"'),
         source.replace(', error_authorization = "ask"', ''),
-        source.replace('# push_branch  = "review/task"', 'push_branch = "main"')]) {
+        source.replace('[git]', '[git]\npush_branch = "main"')]) {
         write(path, invalid);
         assert.throws(() => readTaskContract(path), /task_contract_invalid/);
       }

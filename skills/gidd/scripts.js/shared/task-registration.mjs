@@ -1,3 +1,6 @@
+import { taskState } from './task-directory.mjs';
+import { recordIssueCopy } from './issue-sync.mjs';
+import { dirname } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { plainPath } from './storage.mjs';
@@ -10,7 +13,10 @@ import { newTask, readTasks, readTask, saveTask, taskPath, issuePath, saveIssue 
 
 export function checkRequestedContract(task, contract) {
   const requested = JSON.parse(JSON.stringify(contract));
-  if (requested.issue.number === task.issue) requested.issue = task.contract.issue;
+  if (requested.github?.issue?.number === task.issue && !task.contract.github?.issue) {
+    delete requested.github.issue;
+    if (!task.contract.github && !Object.keys(requested.github).length) delete requested.github;
+  }
   if (!isDeepStrictEqual(requested, task.contract)) throw new Error('issue_registered');
 }
 
@@ -20,9 +26,9 @@ export function sameRegistration(task, planned) {
     sameRemoteBinding(task.delivery.remote, planned.delivery.remote);
 }
 
-export function completeTaskRegistration(storage, planned, text) {
+export function completeTaskRegistration(storage, planned, text, contractText) {
   let task = planned;
-  if (existsSync(taskPath(storage, planned.issue))) {
+  if (taskState(dirname(taskPath(storage, planned.issue))).issue) {
     task = readTask(storage, planned.issue);
     if (!sameRegistration(task, planned)) throw new Error('issue_registered');
   }
@@ -32,10 +38,11 @@ export function completeTaskRegistration(storage, planned, text) {
   if (task.registration?.complete && existsSync(copy)) return task;
   if (task.registration?.complete) task = { ...task, registration: { ...task.registration, complete: false } };
   if (!task.registration) task = { ...task, registration: { id: randomUUID(), complete: false } };
-  saveTask(storage, task);
+  saveTask(storage, task, contractText);
   if (!existsSync(issuePath(storage, task.issue))) {
     if (typeof text !== 'string') throw new Error('issue_copy_required');
     saveIssue(storage, task.issue, text);
+    recordIssueCopy(dirname(copy), task, text);
   }
   task = { ...task, registration: { ...task.registration, complete: true } };
   saveTask(storage, task);
@@ -56,18 +63,31 @@ function conflictingNames(a, b) {
   return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
 }
 
+function receivingConflict(task, other) {
+  if (other.delivery.remote.push.repository !== task.delivery.remote.push.repository) return;
+  const branch = receivingBranch(task), reserved = receivingBranch(other);
+  const pr = task.delivery.mode === 'pr-merge', otherPr = other.delivery.mode === 'pr-merge';
+  if (pr && otherPr && task.target_branch === reserved) return reserved;
+  if (pr && otherPr && branch === other.target_branch) return branch;
+  if (branch && reserved && conflictingNames(branch, reserved) && (branch !== reserved || pr || otherPr)) return branch;
+}
+
+export function editedBranchWarning(task, id, owner, edited) {
+  if (task.issue === owner.issue) return;
+  const proposal = { ...owner, contract: edited.contract, target_branch: edited.contract.target.branch,
+    delivery: { ...owner.delivery, mode: edited.mode } };
+  const branch = workBranch(task), proposed = workBranch(proposal);
+  const local = branch && proposed && conflictingNames(branch.toLowerCase(), proposed.toLowerCase());
+  const remote = receivingConflict(task, proposal);
+  if (local || remote) return { code: 'edited_contract_branch_conflict', task: id, path: edited.path,
+    ...(local ? { work_branch: proposed } : {}), ...(remote ? { push_branch: remote } : {}) };
+}
+
 // Called under the repository lease. A saved preparation reserves the branch through retries.
 export function checkPushBranchOwner(task, tasks) {
-  const branch = receivingBranch(task);
   for (const other of tasks) {
-    if (other.issue === task.issue || !(other.workspace || other.preparation) ||
-        other.delivery.remote.push.repository !== task.delivery.remote.push.repository) continue;
-    const reserved = receivingBranch(other);
-    const pr = task.delivery.mode === 'pr-merge', otherPr = other.delivery.mode === 'pr-merge';
-    let conflict;
-    if (pr && otherPr && task.target_branch === reserved) conflict = reserved;
-    else if (pr && otherPr && branch === other.target_branch) conflict = branch;
-    else if (branch && conflictingNames(branch, reserved) && (branch !== reserved || pr || otherPr)) conflict = branch;
+    if (other.issue === task.issue || !(other.workspace || other.preparation)) continue;
+    const conflict = receivingConflict(task, other);
     if (conflict) throw Object.assign(new Error('delivery_push_branch_in_use'), {
       details: { push_branch: conflict, owner_issue: other.issue },
     });

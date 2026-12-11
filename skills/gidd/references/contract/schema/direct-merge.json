@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "direct-merge",
+  "properties": {
+    "workspace": {
+      "const": "worktree"
+    },
+    "push_from": {
+      "const": "target"
+    },
+    "steps": {
+      "minItems": 12,
+      "maxItems": 12,
+      "prefixItems": [
+        {
+          "properties": {
+            "action": {
+              "const": "issue_write"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_confirm"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_push"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "workspace_prepare"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "development"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "internal_acceptance"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "add"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "commit"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "direct_merge"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "push"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "close_issue"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "cleanup"
+            }
+          }
+        }
+      ]
+    },
+    "git": {
+      "properties": {
+        "merge_method": {
+          "enum": [
+            "merge",
+            "squash"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,11 +1,40 @@
 import { test } from 'node:test';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { realpathSync, unlinkSync } from 'node:fs';
 import { worktreeCommand } from '../skills/gidd/scripts.js/commands/worktree/index.mjs';
 import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
-import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
+import { assert, existsSync, join, readFileSync, run, write } from './support/helpers.mjs';
 import { installation } from './support/issue-task.mjs';
+
+test('Issue changes stop local merge, code push, PR creation and PR merge', async t => {
+  const s = installation(t);
+  try {
+    const direct = await s.command('workspace', ['2']);
+    await s.command('issue.check', ['2', '--sync']);
+    const file = join(s.target + '.gidd', 'tasks', s.taskId(2), 'issue.md');
+    const original = readFileSync(file, 'utf8'), main = s.native(['rev-parse', 'main']);
+    s.change(direct.workspace.path);
+    write(file, '# Revised\n\nNew acceptance checks');
+    await assert.rejects(s.command('merge', ['2']), /delivery_issue_changed/);
+    assert.equal(s.native(['rev-parse', 'main']), main);
+    write(file, original);
+    await s.command('merge', ['2']);
+    const remote = s.control.issues.get(2), body = remote.body;
+    remote.body = 'New remote requirements';
+    await assert.rejects(s.command('push', ['2']), /delivery_issue_changed/);
+    remote.body = body;
+    await s.command('push', ['2']);
+    await s.command('cleanup', ['2']);
+    const pr = await s.command('workspace', ['7']);
+    s.change(pr.workspace.path, 'PR implementation');
+    await s.command('push', ['7']);
+    s.control.issues.get(7).body = 'Changed before PR creation';
+    await assert.rejects(s.command('pr-create', ['7']), /delivery_issue_changed/);
+    await assert.rejects(s.command('close-issue', ['7']), /delivery_issue_changed/);
+    await assert.rejects(s.command('merge', ['7']), /delivery_issue_changed/);
+    assert.equal(s.control.pr, null);
+  } finally { await s.dispose(); }
+});
+import { issueTaskCommand } from '../skills/gidd/scripts.js/commands/issue-task/index.mjs';
 
 test('an interrupted PR push can confirm its pending commit without publishing newer work', async t => {
   const s = installation(t);
@@ -151,7 +180,7 @@ test('current workspace retains its starting point, pushes only the target and c
     assert.equal(resumed.workspace.branch, 'main');
     assert.equal(Object.hasOwn(resumed, 'state'), false);
     await assert.rejects(s.command('target-sync', ['1']), /delivery_not_applicable/);
-    const recordPath = join(s.target + '.gidd', '1/state.json');
+    const recordPath = join(s.target + '.gidd', 'tasks/001/state.json');
     const originalRecord = readFileSync(recordPath, 'utf8');
     assert.equal((await s.command('workspace', ['1'])).issue.number, 1);
     assert.equal(readFileSync(recordPath, 'utf8'), originalRecord);
@@ -171,13 +200,20 @@ test('current workspace retains its starting point, pushes only the target and c
     assert.equal(pushed.pushed_branch, 'main'); assert.equal(pushed.pushed_commit, head);
     assert.equal(s.native(['for-each-ref', '--format=%(refname)'], s.bare), 'refs/heads/main');
     write(join(s.target, 'keep.tmp'), 'user file');
-    const cleaned = await s.command('cleanup', ['1']);
+    const preview = await s.command('cleanup', ['1']);
+    assert.deepEqual(preview.files, ['keep.tmp']);
+    write(join(s.target, 'keep.tmp'), 'revised user file');
+    const changed = await s.command('cleanup', ['1', '--confirm', preview.next.split(' ').at(-1)]);
+    assert.equal(changed.status, 'confirmation_required');
+    assert.notEqual(changed.next, preview.next);
+    assert.ok(existsSync(recordPath));
+    const cleaned = await s.command('cleanup', ['1', '--confirm', changed.next.split(' ').at(-1)]);
     assert.equal(cleaned.context_removed, true); assert.equal(cleaned.status, 'success');
     assert.equal(cleaned.workspace.state, 'needs_check'); assert.deepEqual(cleaned.workspace.details, { code: 'worktree_dirty' });
     assert.equal(Object.hasOwn(cleaned, 'reason'), false); assert.equal(cleaned.details, undefined);
-    assert.equal(readFileSync(join(s.target, 'keep.tmp'), 'utf8'), 'user file');
+    assert.equal(readFileSync(join(s.target, 'keep.tmp'), 'utf8'), 'revised user file');
     assert.equal(s.native(['branch', '--show-current']), 'main');
-    assert.equal(existsSync(join(s.target + '.gidd', '1/state.json')), false);
+    assert.equal(existsSync(join(s.target + '.gidd', 'tasks/001/state.json')), false);
     await assert.rejects(s.command('push', ['999']), /task_required/);
     assert.equal(s.native(['for-each-ref', '--format=%(refname)', 'refs/gidd/']), '');
     const next = await s.command('workspace', ['10']);
@@ -186,7 +222,7 @@ test('current workspace retains its starting point, pushes only the target and c
     assert.equal(next.workspace.start_commit, head);
     assert.equal(next.target.branch, 'main');
     assert.equal(next.workspace.path, prepared.workspace.path);
-    assert.equal(readFileSync(join(s.target, 'keep.tmp'), 'utf8'), 'user file');
+    assert.equal(readFileSync(join(s.target, 'keep.tmp'), 'utf8'), 'revised user file');
     unlinkSync(join(s.target, 'keep.tmp'));
     const ready = await s.command('cleanup', ['10']);
     assert.equal(ready.workspace.state, 'available'); assert.equal(ready.workspace.details, undefined);
@@ -226,6 +262,7 @@ test('PR target sync verifies squash delivery, fast-forwards the checked out tar
   const s = installation(t);
   try {
     const { workspace, merge } = await s.delivery();
+    s.control.issues.delete(7); // After publication, target sync and cleanup use PR and Git evidence.
     await assert.rejects(s.command('cleanup', ['7']), /worktree_not_delivered/);
     s.native(['config', 'remote.origin.prune', 'true']); s.native(['config', 'remote.origin.pruneTags', 'true']);
     s.native(['config', 'fetch.prune', 'true']); s.native(['config', 'fetch.pruneTags', 'true']);
@@ -327,7 +364,7 @@ for (const [mode, issue] of [['direct-commit', 1], ['direct-merge', 2], ['pr-mer
       write(tracked, original);
       s.native(['checkout', '-b', 'manual-branch'], path);
       const record = readFileSync(mode === 'direct-commit'
-        ? join(s.target + '.gidd', String(issue), 'state.json')
+        ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json'), 'utf8');
       s.control.calls.length = 0;
       for (const action of ['workspace', 'push', 'merge', 'target-sync', 'close-issue', 'cleanup']) {
@@ -348,7 +385,7 @@ for (const [mode, issue] of [['direct-commit', 1], ['direct-merge', 2], ['pr-mer
       }
       assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
       assert.equal(readFileSync(mode === 'direct-commit'
-        ? join(s.target + '.gidd', String(issue), 'state.json')
+        ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json'), 'utf8'), record);
       s.native(['checkout', '--detach', 'HEAD'], path);
       await assert.rejects(s.command('status', [String(issue)]), error => {
@@ -408,7 +445,7 @@ test('PR proof failures and partial cleanup remain inspectable and retry through
     s.control.intercept = async (exe, args) => args.includes('push') && args.some(arg => arg.startsWith(':refs/heads/'))
       ? { ok: false, reason: 'command_failed' } : undefined;
     const failed = await s.command('cleanup', ['7']);
-    assert.equal(failed.status, 'error'); assert.equal(failed.retry, '7.cleanup');
+    assert.equal(failed.status, 'error'); assert.equal(failed.retry, s.taskId(7) + '.cleanup');
     assert.deepEqual(failed.details, { code: 'worktree_remote_failed' });
     assert.equal(failed.workspace.details, undefined); assert.equal(Object.hasOwn(failed, 'reason'), false);
     assert.equal(failed.workspace.detached, true); assert.equal(failed.local_branch_deleted, false);
@@ -436,7 +473,7 @@ test('PR proof failures and partial cleanup remain inspectable and retry through
       ? { ok: false, reason: 'command_failed' } : undefined;
     const deleted = await s.command('cleanup', ['7']);
     assert.equal(deleted.status, 'error'); assert.equal(deleted.local_branch_deleted, true);
-    assert.equal(deleted.retry, '7.cleanup');
+    assert.equal(deleted.retry, s.taskId(7) + '.cleanup');
     assert.equal(s.native(['branch', '--list', 'gidd-issue-7']), '');
     const detached = await s.command('status', ['7']);
     assert.equal(detached.workspace.branch, 'gidd-issue-7');
@@ -455,7 +492,6 @@ test('PR merge requires a unique current head, confirms delivery and can be safe
   s.control.mergeMethod = 'squash';
   try {
     const workspace = await s.command('workspace', ['7']);
-    s.control.issues.delete(7);
     const head = s.change(workspace.workspace.path);
     await s.command('push', ['7']);
     const pr = { number: 42, state: 'open', draft: false, merged: false,
@@ -496,11 +532,11 @@ test('direct-commit closure requires published target commits and preserves the 
   try {
     await s.command('workspace', ['1']); s.change(s.target);
     write(join(s.target, 'keep.tmp'), 'user file');
-    const recordPath = join(s.target + '.gidd', '1/state.json');
+    const recordPath = join(s.target + '.gidd', 'tasks/001/state.json');
     const original = readFileSync(recordPath, 'utf8');
     await assert.rejects(s.command('close-issue', ['1']), error => {
       assert.equal(error.message, 'delivery_target_not_pushed');
-      assert.equal(error.workspace.retry, '1.close-issue');
+      assert.equal(error.workspace.retry, '001.close-issue');
       const failed = workspaceReport({ schema: 'gidd.task-command/v1', status: 'error', reason: error.message, ...error.workspace });
       assert.deepEqual(failed.details, { code: 'delivery_target_not_pushed' });
       assert.equal(Object.hasOwn(failed, 'reason'), false); assert.equal(failed.workspace.details, undefined);
@@ -511,6 +547,15 @@ test('direct-commit closure requires published target commits and preserves the 
     });
     assert.equal(s.control.issues.get(1).state, 'open');
     await s.command('push', ['1']); write(join(s.target, 'keep.tmp'), 'user file');
+    const issue = s.control.issues.get(1), originalBody = issue.body;
+    s.control.intercept = (_, args) => {
+      if (args.includes('fetch')) issue.body = 'Changed during delivery verification';
+    };
+    await assert.rejects(s.command('close-issue', ['1']), /delivery_issue_changed/);
+    assert.equal(issue.state, 'open');
+    assert.ok(!s.control.calls.some(args => args.includes('PATCH')));
+    s.control.intercept = null;
+    issue.body = originalBody;
     // Existing delivery settings remain authoritative when a different template is selected for a future task.
     s.select('pr-merge');
     const result = await s.command('close-issue', ['1']);
@@ -550,7 +595,6 @@ test('PR closure verifies unique delivery and target synchronization before crea
   const s = installation(t);
   try {
     const { workspace, merge } = await s.delivery();
-    s.control.issues.set(7, { number: 7, node_id: 'I_7', state: 'open', html_url: 'https://github.com/test/repo/issues/7' });
     const pr = s.control.pr;
     s.control.pr = { ...pr, state: 'open', merged: false };
     await assert.rejects(s.command('close-issue', ['7']), /worktree_pr_not_found/);
@@ -581,13 +625,12 @@ test('PR closure retains confirmed association progress when closing fails, then
   const s = installation(t);
   try {
     const { workspace } = await s.delivery();
-    s.control.issues.set(7, { number: 7, node_id: 'I_7', state: 'open', html_url: 'https://github.com/test/repo/issues/7' });
     await s.command('target-sync', ['7']);
     s.control.intercept = async (exe, args) => args.includes('PATCH') ? { ok: false, reason: 'command_failed' } : undefined;
     await assert.rejects(s.command('close-issue', ['7']), error => {
       assert.equal(error.workspace.pr_linked, true); assert.equal(error.workspace.pr, 42);
       assert.equal(error.workspace.issue_closed, undefined);
-      assert.equal(error.workspace.retry, '7.close-issue'); return true;
+      assert.equal(error.workspace.retry, s.taskId(7) + '.close-issue'); return true;
     });
     assert.equal(s.control.issues.get(7).state, 'open');
     assert.equal((await s.show(workspace.workspace.path)).worktree.state, 'assigned');
@@ -603,10 +646,9 @@ test('closure detects a concurrent development change before making GitHub mutat
   const s = installation(t);
   try {
     const { workspace } = await s.delivery();
-    s.control.issues.set(7, { number: 7, node_id: 'I_7', state: 'open', html_url: 'https://github.com/test/repo/issues/7' });
     await s.command('target-sync', ['7']);
     s.control.intercept = async (exe, args) => {
-      if (args.at(-1)?.endsWith('/issues/7')) {
+      if (args.some(arg => arg.includes('closedByPullRequestsReferences'))) {
         s.control.intercept = null; s.change(workspace.workspace.path, 'concurrent development');
       }
     };
@@ -641,21 +683,138 @@ test('PR merge retains rebase and completes synchronization and cleanup', async 
   } finally { await s.dispose(); }
 });
 
-test('a failed task removal keeps its released workspace reserved until cleanup can retry', {
-  skip: process.versions.bun ? 'Bun does not update named fs exports for unlink fault injection' : false,
-}, async (t) => {
-  const s = installation(t), originalUnlink = fs.unlinkSync;
+test('direct-commit cleanup preserves an unresolved stash pop and rechecks conflict edits', async t => {
+  const s = installation(t);
+  try {
+    await s.command('workspace', ['2', 'direct-commit']);
+    const file = join(s.target, 'tracked.txt');
+    write(file, 'Stashed edit\n');
+    s.native(['stash', 'push']);
+    s.change(s.target, 'Delivered edit');
+    await s.command('push', ['2']);
+    assert.equal(run(s.git, ['-C', s.target, 'stash', 'pop']).status, 1);
+    const stages = s.native(['ls-files', '--unmerged']);
+    assert.equal(stages.split('\n').length, 3);
+    const stash = s.native(['rev-parse', 'refs/stash']);
+    const cleanup = (...args) => s.command('cleanup', ['2', ...args]);
+    const first = await cleanup();
+    assert.equal(first.status, 'confirmation_required');
+    assert.ok(first.files.includes('tracked.txt'));
+    write(file, 'Unstaged resolution\n');
+    const retry = await cleanup('--confirm', first.next.split(' ').at(-1));
+    assert.equal(retry.status, 'confirmation_required');
+    assert.notEqual(first.next, retry.next);
+    await cleanup('--confirm', retry.next.split(' ').at(-1));
+    assert.equal(s.native(['ls-files', '--unmerged']), stages);
+    assert.equal(s.native(['rev-parse', 'refs/stash']), stash);
+    assert.equal(readFileSync(file, 'utf8'), 'Unstaged resolution\n');
+    assert.equal(existsSync(join(s.target + '.gidd', 'tasks', s.taskId(2))), false);
+  } finally { await s.dispose(); }
+});
+
+test('direct-commit cleanup preserves a directory replacing a tracked file', async t => {
+  const s = installation(t);
+  try {
+    await s.command('workspace', ['2', 'direct-commit']);
+    s.change(s.target);
+    await s.command('push', ['2']);
+    const path = join(s.target, 'tracked.txt'), child = join(path, 'page.md');
+    unlinkSync(path);
+    write(child, 'First edit');
+    const cleanup = (...args) => s.command('cleanup', ['2', ...args]);
+    const first = await cleanup();
+    assert.equal(first.status, 'confirmation_required');
+    assert.ok(first.files.includes('tracked.txt'));
+    assert.ok(first.files.includes('tracked.txt/page.md'));
+    write(child, 'Keep this edit');
+    const changed = await cleanup('--confirm', first.next.split(' ').at(-1));
+    assert.equal(changed.status, 'confirmation_required');
+    assert.notEqual(changed.next, first.next);
+    s.native(['add', '-A', '--', 'tracked.txt']);
+    const staged = await cleanup('--confirm', changed.next.split(' ').at(-1));
+    assert.equal(staged.status, 'confirmation_required');
+    const index = s.native(['diff', '--cached']);
+    await cleanup('--confirm', staged.next.split(' ').at(-1));
+    assert.equal(s.native(['diff', '--cached']), index);
+    assert.equal(readFileSync(child, 'utf8'), 'Keep this edit');
+    assert.equal(existsSync(join(s.target + '.gidd', 'tasks', s.taskId(2))), false);
+  } finally { await s.dispose(); }
+});
+
+test('direct-commit cleanup confirms the current submodule edits and preserves them', async t => {
+  const s = installation(t);
+  try {
+    await s.command('workspace', ['2', 'direct-commit']);
+    s.native(['-c', 'protocol.file.allow=always', 'submodule', 'add', '-b', 'main', s.bare, 'lib']);
+    s.native(['commit', '-m', 'Add submodule']);
+    await s.command('push', ['2']);
+    const file = join(s.target, 'lib', 'tracked.txt');
+    const cleanup = (...args) => s.command('cleanup', ['2', ...args]);
+    write(file, 'First edit');
+    const first = await cleanup();
+    assert.equal(first.status, 'confirmation_required');
+    assert.ok(first.files.includes('lib'));
+    write(file, 'Revised edit');
+    const latest = await cleanup('--confirm', first.next.split(' ').at(-1));
+    assert.equal(latest.status, 'confirmation_required');
+    assert.notEqual(latest.next, first.next);
+    s.native(['clone', '-b', 'main', s.bare, 'nested']);
+    const nestedFile = join(s.target, 'nested', 'tracked.txt');
+    const nested = await cleanup('--confirm', latest.next.split(' ').at(-1));
+    assert.equal(nested.status, 'confirmation_required');
+    assert.ok(nested.files.includes('nested/'));
+    write(nestedFile, 'Keep this edit');
+    const edited = await cleanup('--confirm', nested.next.split(' ').at(-1));
+    assert.equal(edited.status, 'confirmation_required');
+    assert.notEqual(edited.next, nested.next);
+    await cleanup('--confirm', edited.next.split(' ').at(-1));
+    assert.equal(readFileSync(nestedFile, 'utf8'), 'Keep this edit');
+    assert.equal(existsSync(join(s.target + '.gidd', 'tasks', s.taskId(2))), false);
+    assert.equal(readFileSync(file, 'utf8'), 'Revised edit');
+  } finally { await s.dispose(); }
+});
+
+test('cleanup confirms only the reviewed Issue copy and still checks delivery', async t => {
+  const s = installation(t);
+  try {
+    const first = await s.command('workspace', ['2']);
+    await s.command('issue.check', ['2', '--sync']);
+    s.change(first.workspace.path);
+    await s.command('merge', ['2']);
+    const file = join(s.target + '.gidd', 'tasks', s.taskId(2), 'issue.md');
+    const original = readFileSync(file, 'utf8');
+    write(file, original + '\nNext task');
+    const cleanup = (...args) => s.command('cleanup', ['2', ...args]);
+    const prompt = await cleanup();
+    assert.equal(prompt.status, 'confirmation_required');
+    assert.equal(prompt.issue_path, file);
+    assert.match(prompt.hint, /gidd task.new/);
+    const token = prompt.next.split(' ').at(-1);
+    await assert.rejects(cleanup('--confirm', token), /delivery_target_not_pushed/);
+    write(file, original);
+    await s.command('push', ['2']);
+    write(file, original + '\nRevised follow-up');
+    const latest = await cleanup('--confirm', token);
+    assert.equal(latest.status, 'confirmation_required');
+    assert.notEqual(latest.next, prompt.next);
+    assert.equal((await s.show(first.workspace.path)).record.issue, 2);
+    assert.equal((await cleanup('--confirm', latest.next.split(' ').at(-1))).workspace.state, 'available');
+    assert.equal(existsSync(file), false);
+  } finally { await s.dispose(); }
+});
+
+test('a failed task archive keeps its released workspace reserved until cleanup can retry', async (t) => {
+  const s = installation(t);
   try {
     const first = await s.command('workspace', ['2']), path = first.workspace.path;
     s.change(path); await s.command('merge', ['2']); await s.command('push', ['2']);
-    const state = join(s.target + '.gidd', '2/state.json');
-    fs.unlinkSync = file => {
-      if (String(file) === state) throw new Error('fixture_task_remove_failed');
-      return originalUnlink(file);
-    };
-    syncBuiltinESMExports();
-    await assert.rejects(s.command('cleanup', ['2']), /fixture_task_remove_failed/);
-    fs.unlinkSync = originalUnlink; syncBuiltinESMExports();
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json');
+    const archive = join(s.target + '.gidd', 'archive');
+    write(archive, 'block archive directory creation');
+    await assert.rejects(s.command('cleanup', ['2']), /EEXIST|ENOTDIR/);
+    const list = await issueTaskCommand(s.target, { action: 'list' }, { execute: s.execute, signal: s.signal, cwd: s.target });
+    assert.equal(list.tasks.find(item => item.task === s.taskId(2)).next, 'gidd ' + s.taskId(2) + '.cleanup');
+    unlinkSync(archive);
     assert.equal((await s.show(path)).worktree.state, 'available');
     await assert.rejects(s.track(worktreeCommand(s.target, { action: 'remove', path }, { execute: s.execute, signal: s.signal })), /task_cleanup_pending/);
     const second = await s.command('workspace', ['8']);
@@ -665,5 +824,5 @@ test('a failed task removal keeps its released workspace reserved until cleanup 
     assert.equal((await s.command('cleanup', ['2'])).workspace.state, 'available');
     assert.equal(existsSync(state), false);
     assert.equal((await s.command('status', ['8'])).workspace.path, second.workspace.path);
-  } finally { fs.unlinkSync = originalUnlink; syncBuiltinESMExports(); await s.dispose(); }
+  } finally { await s.dispose(); }
 });

@@ -13,18 +13,18 @@ test('workspace registration retains its plan after preparation fails and repeat
     assert.equal(registered.workspace.state, 'needs_check');
     assert.equal(registered.issue.number, 1);
     assert.equal(registered.workspace.delivery_mode, 'direct-merge');
-    assert.equal(registered.next, 'issue --file <contract>');
+    assert.equal(registered.next, 'gidd 001.workspace.prepare');
     await noPreparedResources(s, s.initial);
     s.control.fetchFailure = false;
     s.select('direct-commit');
     const prepared = await s.invoke('workspace', ['1']);
     assert.equal(prepared.workspace.branch, 'gidd-issue-1');
-    const state = readFileSync(join(s.target + '.gidd', '1/state.json'), 'utf8');
+    const state = readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8');
     s.control.calls.length = 0;
     const repeated = await s.invoke('workspace', ['1']);
     assert.equal(repeated.workspace.path, prepared.workspace.path);
     assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
-    assert.equal(readFileSync(join(s.target + '.gidd', '1/state.json'), 'utf8'), state);
+    assert.equal(readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8'), state);
   } finally { await s.dispose(); }
 });
 
@@ -32,16 +32,17 @@ test('first registration failures retain the contract in the retry context and r
   const s = installation(t);
   try {
     const data = s.target + '.gidd';
+    const draft = await s.loadContract(s.contractFile('first', { number: 1 }, 'direct-commit'));
     unlinkSync(join(data, 'storage.json'));
-    await assert.rejects(s.invoke('workspace', ['1', 'direct-commit']), error => {
+    await assert.rejects(s.invoke('workspace.prepare', [draft.task]), error => {
       assert.equal(error.message, 'data_needs_attention');
       assert.equal(error.workspace.issue, 1);
       assert.equal(error.workspace.contract.workspace, 'target');
-      assert.equal(error.workspace.retry, 'issue --file <contract>');
+      assert.equal(error.workspace.retry, 'gidd 001.workspace.prepare');
       return true;
     });
     assert.equal(existsSync(join(data, '.lock')), false);
-    assert.equal(existsSync(join(data, '1/state.json')), false);
+    assert.equal(existsSync(join(data, 'tasks/001/state.json')), false);
     assert.ok(s.control.calls.every(args => !args.some(arg => ['auth', 'api', 'fetch', 'push'].includes(arg))));
   } finally { await s.dispose(); }
 });
@@ -56,7 +57,7 @@ test('target update interruption resumes its saved commit even after the remote 
       return { ok: false, reason: 'command_failed' };
     };
     await assert.rejects(s.command('workspace', ['2']), /delivery_remote_failed/);
-    const saved = JSON.parse(readFileSync(join(s.target + '.gidd', '2/state.json'), 'utf8'));
+    const saved = JSON.parse(readFileSync(join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json'), 'utf8'));
     assert.equal(saved.preparation.start_commit, incoming);
     assert.equal(s.native(['rev-parse', 'main']), incoming);
     s.control.intercept = null;
@@ -65,7 +66,7 @@ test('target update interruption resumes its saved commit even after the remote 
     assert.equal(resumed.workspace.start_commit, incoming);
     assert.equal(s.native(['rev-parse', 'main']), incoming);
     assert.equal(s.native(['for-each-ref', '--format=%(refname)', 'refs/gidd/']), '');
-    assert.equal(JSON.parse(readFileSync(join(s.target + '.gidd', '2/state.json'), 'utf8')).preparation, undefined);
+    assert.equal(JSON.parse(readFileSync(join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json'), 'utf8')).preparation, undefined);
   } finally { await s.dispose(); }
 });
 
@@ -75,8 +76,8 @@ test('failed allocation cleanup retains the Issue plan and permits preparation a
     s.control.intercept = (exe, args) => args.includes('worktree') && args.includes('add')
       ? { ok: false, reason: 'command_failed' } : undefined;
     await assert.rejects(s.command('workspace', ['2']), /worktree_git_failed/);
-    const state = join(s.target + '.gidd', '2/state.json');
-    const planned = JSON.parse(readFileSync(state, 'utf8'));
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json');
+    const planned = (await s.command('status', ['2'])).contract;
     assert.equal((await s.command('status', ['2'])).workspace.state, 'needs_check');
     const aborted = await s.command('cleanup', ['2']);
     assert.equal(aborted.preparation_aborted, true);
@@ -86,7 +87,7 @@ test('failed allocation cleanup retains the Issue plan and permits preparation a
     s.control.intercept = null;
     const resumed = await s.command('workspace', ['2']);
     assert.equal(resumed.workspace.state, 'assigned');
-    assert.deepEqual(resumed.contract, planned.contract);
+    assert.deepEqual(resumed.contract, planned);
   } finally { await s.dispose(); }
 });
 
@@ -95,7 +96,7 @@ test('symbolic recovery refs cannot delete the target branch during cleanup', as
   try {
     s.advanceRemote(); s.control.fetchFailure = true;
     await assert.rejects(s.command('workspace', ['2']), /delivery_remote_failed/);
-    const state = join(s.target + '.gidd', '2/state.json'), saved = JSON.parse(readFileSync(state, 'utf8'));
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json'), saved = JSON.parse(readFileSync(state, 'utf8'));
     s.native(['update-ref', '-d', saved.preparation.reference]);
     s.native(['symbolic-ref', saved.preparation.reference, 'refs/heads/main']);
     await assert.rejects(s.command('cleanup', ['2']), /delivery_target_changed/);
@@ -113,7 +114,7 @@ test('cleanup resolves Task housekeeping after allocation was committed', async 
         return { ok: false, reason: 'process_timeout' };
     };
     await assert.rejects(s.command('workspace', ['2']), /process_timeout/);
-    const state = join(s.target + '.gidd', '2/state.json'), task = JSON.parse(readFileSync(state, 'utf8'));
+    const state = join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json'), task = JSON.parse(readFileSync(state, 'utf8'));
     assert.ok(task.workspace && task.preparation);
     const registry = JSON.parse(readFileSync(join(s.target + '.gidd', 'storage.json'), 'utf8'));
     assert.equal(registry.worktrees[task.workspace].preparation, undefined);
@@ -217,7 +218,7 @@ for (const [issue, mode] of [[1, 'direct-commit'], [2, 'direct-merge'], [7, 'pr-
       const prepared = await s.command('workspace', [String(issue)]);
       s.advanceRemote();
       const recordPath = mode === 'direct-commit'
-        ? join(s.target + '.gidd', String(issue), 'state.json')
+        ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json');
       const record = readFileSync(recordPath, 'utf8');
       s.control.intercept = (exe, args) => {

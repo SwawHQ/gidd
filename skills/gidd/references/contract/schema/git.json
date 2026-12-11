@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "存在 for.swaw.gidd 时，GIDD 使用该远端的拉取和推送地址。否则按任务目标分支及仓库的 Git 配置选择远端。合同中的 fetch_url 和 push_url 仅用于核对选出的地址，值不一致时停止。",
+  "properties": {
+    "credential_provider": {
+      "type": "string",
+      "enum": [
+        "native",
+        "gh"
+      ],
+      "default": "native",
+      "description": "省略或选 native 时沿用 Git 的凭据配置。选 gh 时，本任务的 HTTPS 操作使用任务选定的 GitHub 账号，SSH 仍沿用 Git 配置。",
+      "examples": [
+        "gh"
+      ]
+    },
+    "fetch_url": {
+      "type": "string",
+      "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
+      "description": "填写后核对 Git 解析出的拉取 URL，不一致时停止。省略时沿用仓库配置的拉取地址。要选择专用远端，请配置 for.swaw.gidd。",
+      "examples": [
+        "https://github.com/team/repo.git"
+      ]
+    },
+    "fetch_branch": {
+      "type": "string",
+      "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+      "description": "填写后核对实际拉取分支，不一致时停止。GIDD 从任务目标分支的 upstream 取得分支名，未设置 upstream 时使用 target.branch。",
+      "examples": [
+        "main"
+      ]
+    },
+    "push_url": {
+      "type": "string",
+      "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
+      "description": "填写后核对 Git 解析出的推送 URL，不一致时停止。省略时沿用仓库配置的推送地址。要更改地址，请修改 Git 远端配置。",
+      "examples": [
+        "https://github.com/team/repo.git"
+      ]
+    },
+    "push_branch": {
+      "type": "string",
+      "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+      "description": "可选，push 的远端接收分支；省略时与本地被推送分支同名。PR 的源分支使用此值，且不得与 target.branch 相同。",
+      "examples": [
+        "review/task"
+      ]
+    },
+    "work_branch": {
+      "type": "string",
+      "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
+      "description": "可选，仅用于本地合并或 PR 模式；省略时在取得 Issue 编号后生成 gidd-issue-<Issue编号>。",
+      "examples": [
+        "task/example"
+      ]
+    },
+    "merge_method": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "squash",
+        "rebase"
+      ],
+      "description": "可选，省略时使用 merge；本地合并仅支持 merge、squash，PR 模式还支持 rebase。",
+      "examples": [
+        "squash"
+      ],
+      "default": "merge"
+    }
+  }
+}
