@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "direct-push.local",
+  "properties": {
+    "workspace": {
+      "const": "target"
+    },
+    "push_from": {
+      "const": "target"
+    },
+    "steps": {
+      "minItems": 9,
+      "maxItems": 9,
+      "prefixItems": [
+        {
+          "properties": {
+            "action": {
+              "const": "issue_write"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_confirm"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "workspace_prepare"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "development"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "internal_acceptance"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "add"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "commit"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "push"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "cleanup"
+            }
+          }
+        }
+      ]
+    },
+    "git": {
+      "properties": {
+        "work_branch": false,
+        "merge_method": false,
+        "fetch_url": false,
+        "fetch_branch": false,
+        "credential_provider": {
+          "const": "native"
+        }
+      }
+    },
+    "github": false
+  },
+  "required": [
+    "push_from"
+  ]
+}

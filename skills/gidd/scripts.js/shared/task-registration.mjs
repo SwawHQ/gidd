@@ -1,6 +1,6 @@
-import { taskState } from './task-directory.mjs';
+import { activeTaskIds, taskState } from './task-directory.mjs';
 import { recordIssueCopy } from './issue-sync.mjs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { plainPath } from './storage.mjs';
@@ -63,13 +63,18 @@ function conflictingNames(a, b) {
   return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
 }
 
+function receivingBranchesConflict(branch, reserved, exclusive) {
+  // A default PR branch becomes known only after the Issue is created.
+  return branch && reserved && (exclusive || branch !== reserved) && conflictingNames(branch, reserved);
+}
+
 function receivingConflict(task, other) {
   if (other.delivery.remote.push.repository !== task.delivery.remote.push.repository) return;
   const branch = receivingBranch(task), reserved = receivingBranch(other);
   const pr = task.delivery.mode === 'pr-merge', otherPr = other.delivery.mode === 'pr-merge';
   if (pr && otherPr && task.target_branch === reserved) return reserved;
   if (pr && otherPr && branch === other.target_branch) return branch;
-  if (branch && reserved && conflictingNames(branch, reserved) && (branch !== reserved || pr || otherPr)) return branch;
+  if (receivingBranchesConflict(branch, reserved, pr || otherPr)) return branch;
 }
 
 export function editedBranchWarning(task, id, owner, edited) {
@@ -84,7 +89,18 @@ export function editedBranchWarning(task, id, owner, edited) {
 }
 
 // Called under the repository lease. A saved preparation reserves the branch through retries.
-export function checkPushBranchOwner(task, tasks) {
+export function checkPushBranchOwner(task, tasks, storage) {
+  const branch = receivingBranch(task);
+  if (storage && branch) {
+    for (const id of activeTaskIds(storage)) {
+      const push = taskState(join(storage.path, 'tasks', id)).local_workspace?.push;
+      if (push?.repository && push.repository === task.delivery.remote.push.repository &&
+          receivingBranchesConflict(branch, push.branch, task.delivery.mode === 'pr-merge'))
+        throw Object.assign(new Error('delivery_push_branch_in_use'), {
+          details: { push_branch: branch, owner_task: id },
+        });
+    }
+  }
   for (const other of tasks) {
     if (other.issue === task.issue || !(other.workspace || other.preparation)) continue;
     const conflict = receivingConflict(task, other);
@@ -136,16 +152,21 @@ export async function checkWorkspaceBranches(repository, task, tasks, git, conne
   }
   const destination = receivingBranch(task);
   if (destination) {
-    const ref = 'refs/heads/' + destination;
     await connection.verifyRemote();
-    for (const patterns of branchPatternBatches(ref)) {
-      const result = await connection.git(repository, ['ls-remote', '--heads', connection.remote.push.url, ...patterns]);
-      for (const line of result ? result.split('\n') : []) {
-        const match = /^(?:[a-f0-9]{40}|[a-f0-9]{64})\t(refs\/heads\/[^\x00-\x20\x7f]+)$/.exec(line);
-        if (!match) throw new Error('delivery_remote_response_invalid');
-        if (match[1] === ref && task.delivery.mode !== 'pr-merge') continue;
-        if (conflictingNames(match[1], ref)) throw new Error('delivery_remote_branch_exists');
-      }
+    await checkReceivingBranch(destination, task.delivery.mode !== 'pr-merge', patterns =>
+      connection.git(repository, ['ls-remote', '--heads', connection.remote.push.url, ...patterns]));
+  }
+}
+
+export async function checkReceivingBranch(destination, allowExisting, listBranches) {
+  const ref = 'refs/heads/' + destination;
+  for (const patterns of branchPatternBatches(ref)) {
+    const result = await listBranches(patterns);
+    for (const line of result ? result.split('\n') : []) {
+      const match = /^(?:[a-f0-9]{40}|[a-f0-9]{64})\t(refs\/heads\/[^\x00-\x20\x7f]+)$/.exec(line);
+      if (!match) throw new Error('delivery_remote_response_invalid');
+      if (match[1] === ref && allowExisting) continue;
+      if (conflictingNames(match[1], ref)) throw new Error('delivery_remote_branch_exists');
     }
   }
 }
@@ -166,6 +187,6 @@ export async function prepareTaskRegistration(repository, options, { storage, gi
   if (base !== contract.target.branch) throw new Error('delivery_target_branch_mismatch');
   task.contract = JSON.parse(JSON.stringify(contract));
   task.github_account = contract.github?.account;
-  checkPushBranchOwner(task, tasks);
+  checkPushBranchOwner(task, tasks, storage);
   return { task, tasks };
 }

@@ -156,6 +156,9 @@
     },
     {
       "$ref": "direct-commit.local.json"
+    },
+    {
+      "$ref": "direct-push.local.json"
     }
   ]
 }

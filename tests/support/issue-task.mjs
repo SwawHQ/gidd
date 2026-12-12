@@ -140,7 +140,7 @@ export function installation(t) {
     }
     // Redirect only transport. Keep the named remote's refspec/prune/mirror
     // configuration active so tests exercise the same semantics as production.
-    const redirected = args.some(arg => ['ls-remote', 'push', 'fetch'].includes(arg))
+    const redirected = !args.includes('--get-url') && args.some(arg => ['ls-remote', 'push', 'fetch'].includes(arg))
       ? ['-c', `url.${bare.replaceAll('\\', '/')}.insteadOf=https://github.com/test/repo.git`,
         '-c', `url.${bare.replaceAll('\\', '/')}.insteadOf=https://github.com/test/another.git`,
         '-c', `url.${bare.replaceAll('\\', '/')}.insteadOf=https://github.com/test/other.git`,

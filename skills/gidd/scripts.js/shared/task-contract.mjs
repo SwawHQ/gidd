@@ -79,8 +79,13 @@ export function validateTaskContract(contract) {
   schema ??= readContractSchema();
   check(contract, schema, 'contract');
   const { git = {}, steps, workspace, push_from } = contract;
-  const plan = schema.oneOf.find(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
-  if (!plan) invalid('push_from');
+  const candidates = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
+  if (!candidates.length) invalid('push_from');
+  // The two target push plans have different Issue steps and lengths.
+  const sameLength = candidates.filter(({ properties }) => properties.steps.minItems === steps.length);
+  const plan = sameLength.find(({ properties }) =>
+    properties.steps.prefixItems.every((rule, i) => rule.properties.action.const === steps[i]?.action))
+    ?? sameLength[0] ?? candidates[0];
   for (const [key, rule] of Object.entries(plan.properties)) {
     if (rule === false && Object.hasOwn(contract, key)) invalid(key);
   }
@@ -103,7 +108,7 @@ export function validateTaskContract(contract) {
   return plan.title;
 }
 
-export async function inspectContractRepository(contract, git) {
+export async function inspectContractRepository(contract, git, mode) {
   const { repository, branch } = contract.target;
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !sameRepositoryPath(main.path, repository)) invalid('target.repository');
@@ -128,6 +133,7 @@ export async function inspectContractRepository(contract, git) {
       catch { invalid('git.' + key); }
     }
   }
+  if (mode === 'direct-push.local') return;
   const remote = await resolveRemoteBinding(git, repository, branch);
   checkCredentialHost(remote, options.credential_provider);
   for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {

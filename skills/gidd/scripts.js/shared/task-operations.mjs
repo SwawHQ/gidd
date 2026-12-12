@@ -1,4 +1,5 @@
 import { resolveLanguage } from './language.mjs';
+import { deliverLocalPush } from './local-push.mjs';
 import { cleanupLocalTask } from './local-task-cleanup.mjs';
 import { issueDocument, newLocalTask, taskNotes } from './local-tasks.mjs';
 import { activeTaskIds, localWorkspaceOwner, taskState, updateState } from './task-directory.mjs';
@@ -152,13 +153,20 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const directory = localDirectory || taskDirectory(storage, options.issue);
     plainPath(directory);
     if (!existsSync(directory)) fail('task_required');
-    if (options.action === 'cleanup') {
+    if (options.action === 'cleanup' || options.action === 'push' && localState?.local_workspace) {
       let checkout;
       if (localState?.local_workspace) {
         const row = (await rows()).find(row => same(row.path, repository));
         if (row?.branch !== localState.local_workspace.branch) fail('delivery_target_branch_mismatch');
         const reason = await inspectWorkspace(row, { git, common, same });
         if (reason && reason !== 'worktree_dirty') fail(reason);
+        const push = options.action === 'push';
+        if (push && options.confirm) fail('delivery_push_confirmation_invalid');
+        const { contract, mode } = readTaskContract(join(directory, 'contract.toml'), localState.local_workspace);
+        if (mode === 'direct-push.local') {
+          const result = await deliverLocalPush(repository, contract, commandContext, localState.local_workspace, row.head, push, localId);
+          if (push) return report(result);
+        } else if (push) fail('delivery_not_applicable');
         checkout = await dirtyCheckoutVersion(repository, git, true);
       }
       return { schema, ...cleanupLocalTask(storage, localId, options.confirm, checkout) };
@@ -173,9 +181,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (!['steps', 'status', 'issue.check'].includes(options.action)) fail('delivery_context_required');
     const file = join(directory, 'contract.toml');
-    let contract;
+    let contract, mode;
     try {
-      contract = readTaskContract(file, localState?.local_workspace).contract;
+      ({ contract, mode } = readTaskContract(file, localState?.local_workspace));
       if (!same(contract.target.repository, repository)) throw new Error('repository_root_mismatch');
     } catch (error) {
       if (options.action === 'issue.check') throw error;
@@ -187,7 +195,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         ...(error.details?.field ? { field: error.details.field } : {}) });
     }
     if (options.action === 'issue.check') {
-      if (!contract.push_from) fail('delivery_not_applicable');
+      if (mode.endsWith('.local')) fail('delivery_not_applicable');
       return report(await issueCheck(directory, contract));
     }
     if (localState?.local_workspace) {
@@ -197,9 +205,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
           expected_branch: localState.local_workspace.branch, actual_branch: checkout?.branch ?? null,
         } });
     }
-    if (options.action === 'steps') return report({ task: options.taskId, ...await issueCheck(directory, contract), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
+    if (options.action === 'steps') return report({ task: options.taskId, ...(mode.endsWith('.local') ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
       steps: contract.steps.map(step => {
-        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(!contract.push_from && { cleanup: 'cleanup' }) }[step.action];
+        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(mode.endsWith('.local') && { cleanup: 'cleanup', push: 'push' }) }[step.action];
         return command ? { ...step, command: 'gidd ' + localId + '.' + command } : step;
       }) });
     return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
@@ -240,7 +248,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
             error.details?.problem !== 'contract_hash_mismatch') throw error;
         return [{ ...identity, state: 'invalid_contract', details: { code: error.message, ...error.details, path } }];
       }
-      if (!issue) return [{ ...identity, state: state.local_workspace ? 'assigned' : 'local', ...(state.local_workspace && { delivery_mode: 'direct-commit.local', target_branch: state.local_workspace.branch }) }];
+      if (!issue) return [{ ...identity, state: state.local_workspace ? 'assigned' : 'local', ...(state.local_workspace && { delivery_mode: state.local_workspace.push ? 'direct-push.local' : 'direct-commit.local', target_branch: state.local_workspace.branch }) }];
       return [{ task: id, issue, ...(pr ? { pr } : {}), delivery_mode: record.delivery.mode, target_branch: record.target_branch,
         ...(state.cleanup_pending ? { state: 'cleanup_pending', next: 'gidd ' + id + '.cleanup' } : {}) }];
     });
@@ -560,7 +568,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         const warning = editedBranchWarning(task, id, owner, edited);
         if (warning) contractWarnings.push(warning);
       });
-      checkPushBranchOwner(task, tasks);
+      checkPushBranchOwner(task, tasks, storage);
       await refHead(base);
       // Reject occupied resources before any preparation-time target update.
       if (delivery.mode === 'direct-commit') {
@@ -650,7 +658,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       { localOnly, execute, signal });
     if (options.action === 'pr-create') {
       if (current.delivery.mode !== 'pr-merge') fail('delivery_not_applicable');
-      checkPushBranchOwner(task, readTasks(storage));
+      checkPushBranchOwner(task, readTasks(storage), storage);
       const head = await refHead(current.branch);
       if (!await ancestor(current.start_commit, head)) fail('delivery_history_changed');
       if (task.published_head !== head) fail('pr_push_required');
@@ -763,7 +771,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (options.action === 'push') {
       if (options.confirm && current.delivery.mode !== 'pr-merge') fail('delivery_push_confirmation_invalid');
-      checkPushBranchOwner(task, readTasks(storage));
+      checkPushBranchOwner(task, readTasks(storage), storage);
       await verifyIssue();
       const branch = current.delivery.mode === 'pr-merge' ? current.branch : current.target_branch;
       const destination = task.contract.git?.push_branch ?? branch;
@@ -882,7 +890,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (options.action === 'cleanup') {
       const confirmation = cleanupCheck();
       if (confirmation && current.delivery.mode !== 'direct-commit') return report(confirmation);
-      if (current.delivery.mode === 'pr-merge') checkPushBranchOwner(task, readTasks(storage));
+      if (current.delivery.mode === 'pr-merge') checkPushBranchOwner(task, readTasks(storage), storage);
       if (current.delivery.mode !== 'pr-merge') {
         const connection = await repositoryConnection(repository, { execute, signal, record: current });
         await withRemoteTarget(connection, task.contract.git?.push_branch ?? current.target_branch, async incoming => {

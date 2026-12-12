@@ -27,6 +27,138 @@ function writeFixtureTask(storage, issue, { contract, ...state }) {
   write(taskPath(storage, issue), JSON.stringify(state));
 }
 
+test('direct-push.local rejects a second URL rewrite before registration, push and cleanup', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Test delivery\n\nVerify the actual push destination.');
+    const first = s.bare.replaceAll('\\', '/');
+    const second = join(s.root, 'second.git').replaceAll('\\', '/');
+    s.native(['init', '--bare', second]);
+    const head = s.change(s.target, 'only delivered to the second repository');
+    s.native(['push', second, 'HEAD:refs/heads/main']);
+    s.native(['remote', 'set-url', 'origin', 'alias:repo']);
+    s.native(['config', 'url.' + first + '.insteadOf', 'alias:repo']);
+    const key = 'url.' + second + '.insteadOf';
+    s.native(['config', key, first]);
+    assert.equal(s.native(['remote', 'get-url', '--push', 'origin']), first);
+    assert.equal(s.native(['ls-remote', '--get-url', '--', first]), second);
+    assert.equal(cli(id + '.workspace.prepare').details?.code, 'delivery_remote_changed');
+    assert.equal(cli('task').tasks[0].state, 'local');
+    s.native(['config', '--unset', key]);
+    assert.equal(cli(id + '.workspace.prepare').status, 'success');
+    s.native(['config', key, first]);
+    for (const action of ['cleanup', 'push']) {
+      assert.equal(cli(id + '.' + action).details?.code, 'delivery_remote_changed');
+    }
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), s.initial);
+    assert.equal(s.native(['rev-parse', 'main'], second), head);
+    s.native(['config', '--unset', key]);
+    assert.equal(cli(id + '.cleanup').details?.code, 'delivery_remote_not_delivered');
+    assert.equal(cli(id + '.push').pushed_commit, head);
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), head);
+    assert.equal(cli(id + '.cleanup').status, 'confirmation_required');
+  } finally { await s.dispose(); }
+});
+
+test('direct-push.local validates the receiving branch before registration and confirms endpoint changes', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const prepare = (...args) => cli(id + '.workspace.prepare', ...args);
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    write(task.issue_path, '# Publish locally\n\nCheck remote registration.');
+    write(task.contract_path, stringify(contract));
+    const setPush = path => s.native(['remote', 'set-url', '--push', 'origin', path]);
+    const missing = join(s.root, 'missing.git');
+    setPush(missing);
+    assert.equal(prepare().details.code, 'delivery_git_failed');
+    assert.equal(cli('task').tasks[0].state, 'local');
+    setPush(s.bare);
+    s.native(['push', s.bare, 'HEAD:refs/heads/review/item']);
+    for (const name of ['main/feature', 'review']) {
+      contract.git.push_branch = name;
+      write(task.contract_path, stringify(contract));
+      assert.equal(prepare().details.code, 'delivery_remote_branch_exists');
+      assert.equal(cli('task').tasks[0].state, 'local');
+    }
+    delete contract.git.push_branch;
+    write(task.contract_path, stringify(contract));
+    assert.equal(prepare().status, 'success');
+    const original = readFileSync(join(task.directory, 'state.json'), 'utf8');
+    setPush(missing);
+    const preview = prepare();
+    assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+    const token = preview.next.split(' ').at(-1);
+    assert.equal(prepare('--confirm', token).details.code, 'delivery_git_failed');
+    const replacement = join(s.root, 'new remote.git');
+    s.native(['init', '--bare', replacement]);
+    setPush(replacement);
+    const updated = prepare('--confirm', token);
+    assert.equal(updated.status, 'confirmation_required');
+    assert.notEqual(updated.next, preview.next);
+    assert.equal(cli(id + '.push').details.code, 'delivery_remote_changed');
+    assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_changed');
+    assert.equal(readFileSync(join(task.directory, 'state.json'), 'utf8'), original);
+    assert.equal(prepare('--confirm', updated.next.split(' ').at(-1)).status, 'success');
+    assert.equal(s.native(['ls-remote', '--heads', replacement]), '');
+    assert.equal(cli(id + '.push').pushed_commit, s.initial);
+    assert.equal(s.native(['rev-parse', 'main'], replacement), s.initial);
+    const cleanup = cli(id + '.cleanup');
+    assert.equal(cli(id + '.cleanup', '--confirm', cleanup.next.split(' ').at(-1)).status, 'success');
+  } finally { await s.dispose(); }
+});
+
+test('direct-push.local checks the push endpoint and requires every new commit before cleanup', async t => {
+  const s = installation(t);
+  try {
+    const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
+    delete bindings.tools.gh;
+    write(s.binding, JSON.stringify(bindings));
+    s.native(['remote', 'remove', 'origin']);
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    contract.git.push_branch = 'review/local';
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Local requirements\n\nPublish the change.');
+    const steps = cli(id + '.steps').steps;
+    assert.equal(steps.at(-2).command, 'gidd ' + id + '.push');
+    assert.equal(cli(id + '.workspace.prepare').details.code, 'remote_name_unavailable');
+    s.native(['remote', 'add', 'origin', s.bare]);
+    const prepared = cli(id + '.workspace.prepare');
+    assert.equal(prepared.code, 0, JSON.stringify(prepared));
+    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-push.local');
+    assert.equal(cli(id + '.issue.push').details.code, 'delivery_not_applicable');
+    assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_not_delivered');
+    const first = s.change(s.target, 'publish first');
+    const pushed = cli(id + '.push');
+    assert.equal(pushed.pushed_commit, first, JSON.stringify(pushed));
+    assert.equal(s.native(['rev-parse', 'review/local'], s.bare), first);
+    const second = s.change(s.target, 'publish second');
+    const blocked = cli(id + '.cleanup');
+    assert.equal(blocked.details?.code, 'delivery_remote_not_delivered', JSON.stringify(blocked));
+    s.native(['remote', 'set-url', '--push', 'origin', s.target]);
+    assert.equal(cli(id + '.push').details.code, 'delivery_remote_changed');
+    s.native(['remote', 'set-url', '--push', 'origin', s.bare]);
+    assert.equal(cli(id + '.push').pushed_commit, second);
+    const ahead = s.change(s.target, 'another contributor');
+    s.native(['push', 'origin', ahead + ':refs/heads/review/local']);
+    s.native(['branch', 'other-contributor', ahead]);
+    s.native(['switch', '--detach', second]);
+    s.native(['branch', '-f', 'main', second]);
+    s.native(['switch', 'main']);
+    const preview = cli(id + '.cleanup');
+    assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+    assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+    assert.equal(cli('task.new.helper').recent[0].source, 'archive');
+  } finally { await s.dispose(); }
+});
+
 test('direct-commit.local completes in a repository without remotes', async t => {
   const s = installation(t);
   try {
@@ -1032,6 +1164,52 @@ test('invalid local work branch is rejected before remote Issue creation', async
     }
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
+  } finally { await s.dispose(); }
+});
+
+async function prepareLocalPushFixture(s, branch) {
+  const file = s.contractFile('local-push', { title: 'Local', body: 'Acceptance' }, 'direct-push.local');
+  const contract = parse(readFileSync(file, 'utf8'));
+  contract.git.push_branch = branch;
+  write(file, stringify(contract));
+  const draft = await s.loadContract(file);
+  write(draft.issue_path, '# Local\n\nAcceptance');
+  await s.invoke('workspace.prepare', [draft.task]);
+  return draft.task;
+}
+
+test('default PR branch is checked against local push after Issue creation', async t => {
+  const s = installation(t);
+  try {
+    const owner = await prepareLocalPushFixture(s, 'gidd-issue-42');
+    s.control.nextIssue = 42;
+    const draft = await s.loadContract(s.contractFile('pr', { title: 'PR', body: 'Acceptance' }, 'pr-merge'));
+    write(draft.issue_path, '# PR\n\nAcceptance');
+    assert.equal((await s.invoke('issue.push', [draft.task])).issue.number, 42);
+    await assert.rejects(s.invoke('workspace.prepare', [draft.task]), {
+      message: 'delivery_push_branch_in_use', details: { push_branch: 'gidd-issue-42', owner_task: owner },
+    });
+  } finally { await s.dispose(); }
+});
+
+for (const localFirst of [true, false]) test('local push and direct merge reject overlapping paths, local first: ' + localFirst, async t => {
+  const s = installation(t);
+  try {
+    const file = s.contractFile('merge', { number: 2 }, 'direct-merge');
+    const contract = parse(readFileSync(file, 'utf8'));
+    contract.git.push_branch = 'review/item';
+    write(file, stringify(contract));
+    if (localFirst) {
+      await prepareLocalPushFixture(s, 'review');
+      await assert.rejects(s.prepareContract(file), /delivery_push_branch_in_use/);
+      contract.git.push_branch = 'review';
+      write(file, stringify(contract));
+      await s.prepareContract(file);
+    } else {
+      await s.prepareContract(file);
+      await assert.rejects(prepareLocalPushFixture(s, 'review'), /delivery_push_branch_in_use/);
+      await prepareLocalPushFixture(s, 'review/item');
+    }
   } finally { await s.dispose(); }
 });
 

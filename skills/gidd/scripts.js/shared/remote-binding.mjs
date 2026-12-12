@@ -27,7 +27,7 @@ async function endpoint(git, path, name, push, remotes) {
   return { name, url, repository: address.identity };
 }
 
-export async function resolveRemoteBinding(git, path, branch) {
+export async function remoteSelection(git, path, branch) {
   const remotes = (await git(path, ['remote'])).split('\n').filter(Boolean);
   const config = await gitConfiguration(git, path);
   const last = key => config.get(key)?.at(-1);
@@ -38,6 +38,11 @@ export async function resolveRemoteBinding(git, path, branch) {
   const fetchName = dedicated ? dedicatedRemote : (branch && last(`branch.${branch}.remote`)) ||
     (remotes.length === 1 ? remotes[0] : 'origin');
   const pushName = dedicated ? dedicatedRemote : (branch && last(`branch.${branch}.pushremote`)) || last('remote.pushdefault') || fetchName;
+  return { config, remotes, branch, dedicated, fetchName, pushName };
+}
+
+export async function resolveRemoteBinding(git, path, targetBranch) {
+  const { config, remotes, branch, dedicated, fetchName, pushName } = await remoteSelection(git, path, targetBranch);
   const merges = branch ? config.get(`branch.${branch}.merge`) ?? [] : [];
   if (merges.length > 1 || (merges.length && !merges[0].startsWith('refs/heads/'))) fail('remote_upstream_branch_unsupported');
   const fetch = await endpoint(git, path, fetchName, false, remotes);
