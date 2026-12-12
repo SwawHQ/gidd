@@ -42,12 +42,12 @@ export function validTask(record) {
   } catch { return false; }
   return record?.schema === 'gidd.task/v1' &&
     Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push', 'reference', 'pr'].includes(key)) &&
-    (record.pr === undefined || record.delivery.mode === 'pr-merge' && Number.isSafeInteger(record.pr) && record.pr > 0) &&
+    (record.pr === undefined || record.delivery.mode === 'github-issue.pr-merge' && Number.isSafeInteger(record.pr) && record.pr > 0) &&
     (record.reference === undefined || ['include', 'exclude'].includes(record.reference)) &&
-    (record.pending_push === undefined || record.delivery.mode === 'pr-merge' && record.workspace && record.pending_push &&
+    (record.pending_push === undefined || record.delivery.mode === 'github-issue.pr-merge' && record.workspace && record.pending_push &&
       Object.keys(record.pending_push).length === 2 && oid(record.pending_push.head) && record.pending_push.head !== record.published_head &&
       record.pending_push.branch === (record.contract.git?.push_branch ?? record.contract.git?.work_branch ?? 'gidd-issue-' + record.issue)) &&
-    (record.published_head === undefined || record.delivery.mode === 'pr-merge' && record.workspace && oid(record.published_head)) &&
+    (record.published_head === undefined || record.delivery.mode === 'github-issue.pr-merge' && record.workspace && oid(record.published_head)) &&
     (record.registration === undefined || record.registration && Object.keys(record.registration).length === 2 &&
       uuid(record.registration.id) && typeof record.registration.complete === 'boolean') &&
     (record.preparation === undefined || record.preparation &&
@@ -59,10 +59,10 @@ export function validTask(record) {
     typeof record.target_branch === 'string' && !!record.target_branch &&
     !/^[-/.]|[\x00-\x20\x7f\\:]/.test(record.target_branch) && !record.target_branch.startsWith('refs/') &&
     record.delivery && Object.keys(record.delivery).length === 2 &&
-    ['direct-commit', 'direct-merge', 'pr-merge'].includes(record.delivery.mode) && validRemoteBinding(record.delivery.remote) &&
+    ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(record.delivery.mode) && validRemoteBinding(record.delivery.remote) &&
     Number.isSafeInteger(record.issue) && record.issue > 0 &&
     (record.workspace === undefined ? record.start_commit === undefined :
-      record.delivery.mode === 'direct-commit' ? record.workspace === 'target' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.start_commit) :
+      record.delivery.mode === 'github-issue.commit-push' ? record.workspace === 'target' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.start_commit) :
         typeof record.workspace === 'string' && /^gidd-wt-[a-f0-9-]{36}$/.test(record.workspace) && record.start_commit === undefined);
 }
 export function readTask(storage, issue) {

@@ -31,10 +31,10 @@ test('worktree paths use one Git read and reject incomplete or ambiguous metadat
   }
 });
 
-const acquireOptions = (branch, base = 'main', issue = 1, mode = 'direct-merge') => ({ action: 'acquire', branch, base, issue,
+const acquireOptions = (branch, base = 'main', issue = 1, mode = 'github-issue.merge-push') => ({ action: 'acquire', branch, base, issue,
   delivery: { mode, remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' }, push: { repository: 'https://github.com/test/repo' } } } });
 
-function installation(mode = 'direct-merge') {
+function installation(mode = 'github-issue.merge-push') {
   const f = fixture(), git = findGit();
   let target = join(f.root, '仓库 & spaces');
   mkdirSync(target);
@@ -69,7 +69,7 @@ function installation(mode = 'direct-merge') {
 // Real local and bare repositories exercise ref deletion/leases; only GitHub
 // responses and the HTTPS transport are simulated. No live credentials/network.
 async function prInstallation() {
-  const s = installation('pr-merge');
+  const s = installation('github-issue.pr-merge');
   try {
     const a = await s.command('acquire', ['codex/pr']);
     write(join(a.path, 'tracked.txt'), 'feature\n');
@@ -260,7 +260,7 @@ test('an exact remote lease rejects a concurrent push and leaves cleanup retryab
     assert.equal(s.native(['rev-parse', 'codex/pr']), s.head);
     assert.equal(s.native(['rev-parse', 'codex/pr'], s.bare), s.merge);
     const pending = JSON.parse(s.readRecord(s.a.id));
-    s.writeRecord(s.a.id, JSON.stringify({ ...pending, delivery: { ...pending.delivery, mode: 'direct-merge' } }));
+    s.writeRecord(s.a.id, JSON.stringify({ ...pending, delivery: { ...pending.delivery, mode: 'github-issue.merge-push' } }));
     await assert.rejects(s.command('cleanup', ['codex/pr']), /worktree_cleanup_mode_mismatch/);
     s.writeRecord(s.a.id, JSON.stringify(pending));
     s.native(['update-ref', 'refs/heads/codex/pr', s.head], s.bare);
@@ -287,8 +287,8 @@ test('cleanup retries after remote and local ref deletion without guessing a new
     const pending = workspaceReport(await s.command('show', [s.a.path]));
     assert.equal(pending.workspace.state, 'needs_check');
     assert.deepEqual(pending.workspace.details, { code: 'worktree_cleanup_pending' });
-    assert.deepEqual(pending.cleanup, { head: s.head, pr: 42, mode: 'pr-merge', repository: 'https://github.com/test/repo' });
-    assert.deepEqual(pending.workspace, { path: s.a.path, state: 'needs_check', delivery_mode: 'pr-merge', branch: 'codex/pr', start_commit: s.a.start_commit, head: s.head, detached: true, details: { code: 'worktree_cleanup_pending' } });
+    assert.deepEqual(pending.cleanup, { head: s.head, pr: 42, mode: 'github-issue.pr-merge', repository: 'https://github.com/test/repo' });
+    assert.deepEqual(pending.workspace, { path: s.a.path, state: 'needs_check', delivery_mode: 'github-issue.pr-merge', branch: 'codex/pr', start_commit: s.a.start_commit, head: s.head, detached: true, details: { code: 'worktree_cleanup_pending' } });
     assert.equal(Object.hasOwn(pending.workspace, 'release_commit'), false);
     await assert.rejects(s.command('acquire', ['codex/pr']), /worktree_cleanup_pending/);
     s.control.calls.length = 0;
@@ -320,7 +320,7 @@ test('worktree arguments expose only list and directory-based show/remove', () =
   assert.deepEqual(parseWorktreeArguments('worktree', [id]), { action: 'show', path: id });
   assert.deepEqual(parseWorktreeArguments('worktree.remove', ['D:/repo.gidd/work tree']), { action: 'remove', path: 'D:/repo.gidd/work tree' });
   for (const route of ['acquire', 'cleanup', 'release'])
-    for (const args of [[], ['codex/fix'], ['codex/fix', '--base', 'main'], ['codex/fix', '--pr'], ['codex/fix', '--direct-merge']])
+    for (const args of [[], ['codex/fix'], ['codex/fix', '--base', 'main'], ['codex/fix', '--pr'], ['codex/fix', '--github-issue.merge-push']])
       assert.throws(() => parseWorktreeArguments('worktree.' + route, args), /invalid_arguments/);
   for (const [route, args] of [['list', ['extra']], ['acquire', []], ['acquire', ['branch', '--base']], ['acquire', ['branch', '--base', '-bad']],
     ['acquire', ['branch', '--base', 'main', '--force']], ['cleanup', []], ['show', []], ['show', [id, 'extra']], ['resume', ['task']]])
@@ -368,7 +368,7 @@ test('reuse retains a released workspace while a task still references it', asyn
     const first = await s.command('acquire', ['codex/first']);
     const storage = { path: s.state, initialized: true };
     const task = { schema: 'gidd.task/v1', issue: 1, target_branch: 'main',
-      delivery: acquireOptions('codex/first').delivery, contract: fixtureContract(s.target, 'direct-merge'),
+      delivery: acquireOptions('codex/first').delivery, contract: fixtureContract(s.target, 'github-issue.merge-push'),
       github_account: 'fixture', workspace: first.id };
     saveTask(storage, task);
     await s.command('cleanup', ['codex/first']);
@@ -748,14 +748,14 @@ test('recorded working branch metadata stays distinct from a manually switched b
     assert.deepEqual(publicMissing.workspace.details, { code: 'worktree_missing' });
     assert.equal(publicMissing.target.branch, 'main');
     assert.equal(publicMissing.workspace.start_commit, a.start_commit);
-    assert.equal(publicMissing.workspace.delivery_mode, 'direct-merge');
+    assert.equal(publicMissing.workspace.delivery_mode, 'github-issue.merge-push');
     assert.equal(Object.hasOwn(publicMissing, 'delivery_mode'), false);
     const summary = workspaceReport(await s.command('list')).worktrees[0];
     assert.equal(summary.workspace.state, 'needs_check');
     assert.deepEqual(summary.workspace.details, { code: 'worktree_missing' });
     assert.equal(summary.workspace.branch, 'codex/recorded');
     assert.equal(Object.hasOwn(summary.workspace, 'checked_out_branch'), false);
-    assert.equal(summary.workspace.delivery_mode, 'direct-merge');
+    assert.equal(summary.workspace.delivery_mode, 'github-issue.merge-push');
     assert.equal(Object.hasOwn(summary, 'delivery_mode'), false);
   } finally { s.dispose(); }
 });
@@ -1072,7 +1072,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     const bodyFile = first.contract_path, body = '需求与验收\r\n"quoted" $literal `code`\n';
     const title = '[gidd] 创建测试', publishedBody = body.replaceAll('\r\n', '\n');
     define(7, title, publishedBody);
-    const contents = stringify(fixtureContract(s.target, 'direct-merge'));
+    const contents = stringify(fixtureContract(s.target, 'github-issue.merge-push'));
     write(bodyFile, contents);
     write(first.issue_path, '# ' + title + '\n\n' + body);
     assert.equal(json(cli(['issue'])).details.code, 'unknown_command');
@@ -1151,7 +1151,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     assert.equal(json(ok(cli(['worktree.remove', relative(s.target, acquired.workspace.path)]))).removed, true);
     define(8, '[gidd] Test', 'Requirements and acceptance');
     const second = json(ok(cli(['task.new'])));
-    write(second.contract_path, stringify(fixtureContract(s.target, 'direct-commit', {number: 8})));
+    write(second.contract_path, stringify(fixtureContract(s.target, 'github-issue.commit-push', {number: 8})));
     ok(cli(['002.workspace.prepare']));
     const contextPath = join(s.state, 'tasks/002/state.json'), beforeDuplicate = readFileSync(contextPath, 'utf8');
     assert.equal(json(ok(cli(['002.workspace.prepare']))).workspace.path, s.target);

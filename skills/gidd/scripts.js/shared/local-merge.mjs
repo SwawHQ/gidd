@@ -38,7 +38,7 @@ export async function prepareLocalMerge(repository, context, runtime, directory,
   if (!current) checkWorkBranchOwner(branch, readTasks(storage));
   // Keep the contract bound while Git creates or resumes the checkout.
   if (!saved) updateState(directory, { registered_contract_text: contractText, local_workspace: workspace });
-  const delivery = { mode: 'direct-merge.local', task };
+  const delivery = { mode: 'local-issue.merge', task };
   try {
     const result = await worktreeCommand(repository, { action: 'acquire', base, branch, delivery },
       { ...runtime, storageLease: lease });

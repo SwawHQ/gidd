@@ -36,7 +36,7 @@ test('Issue CLI checks the draft before login or initializing repository data', 
 function creationPlan() {
   const contract = fixtureContract('D:/repo');
   return { schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
-    delivery: { mode: 'direct-commit', remote: {
+    delivery: { mode: 'github-issue.commit-push', remote: {
       fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
       push: { repository: 'https://github.com/test/repo' },
     } } };

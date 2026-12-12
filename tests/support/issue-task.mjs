@@ -46,14 +46,14 @@ export function installation(t) {
   write(config, configuration);
   initializeDataFixture(target);
   const control = { issues: new Map(), links: new Map(), pr: null, calls: [], intercept: null, fetchFailure: false };
-  const plans = new Map([[1, 'direct-commit'], [10, 'direct-commit'], [2, 'direct-merge'],
-    [3, 'pr-merge'], [4, 'pr-merge'], [5, 'pr-merge'], [6, 'pr-merge'], [7, 'pr-merge'], [8, 'direct-merge']]);
+  const plans = new Map([[1, 'github-issue.commit-push'], [10, 'github-issue.commit-push'], [2, 'github-issue.merge-push'],
+    [3, 'github-issue.pr-merge'], [4, 'github-issue.pr-merge'], [5, 'github-issue.pr-merge'], [6, 'github-issue.pr-merge'], [7, 'github-issue.pr-merge'], [8, 'github-issue.merge-push']]);
   for (const number of plans.keys()) control.issues.set(number, {
     number, title: '[gidd] Fixture ' + number, node_id: 'I_' + number, state: 'open', html_url: 'https://github.com/test/repo/issues/' + number, body: 'Requirements and acceptance',
   });
   let selected;
   const select = mode => { selected = mode; };
-  const contractFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'direct-commit') => {
+  const contractFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'github-issue.commit-push') => {
     const contract = fixtureContract(target, mode, issue);
     if (control.mergeMethod) contract.git.merge_method = control.mergeMethod;
     const path = join(f.root, name, 'contract.toml');

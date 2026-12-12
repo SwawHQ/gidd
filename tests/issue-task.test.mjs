@@ -76,7 +76,7 @@ test('task fixture cancels active commands and waits before deleting their files
 test('task records require delivery and reject the retired field', () => {
   const contract = fixtureContract('D:/repo');
   const task = { schema: 'gidd.task/v1', issue: 7, target_branch: 'main', contract, github_account: 'Fixture',
-    delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+    delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
       push: { repository: 'https://github.com/test/repo' } } } };
   assert.equal(validTask(task), true);
   const { contract: savedContract, ...withoutContract } = task;
@@ -134,7 +134,7 @@ test('doctor and offline resume reject changed bindings while explicit equivalen
 test('registered Issues detect remote changes before use and unprepared cleanup remains local', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     await s.register('1');
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
     s.control.calls.length = 0;
@@ -155,7 +155,7 @@ test('registered Issues detect remote changes before use and unprepared cleanup 
 test('changing the delivery repository cannot replace a local Issue with the same number', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const first = await s.register('1');
     const path = join(s.target + '.gidd', 'tasks/001/state.json');
     const original = readFileSync(path, 'utf8');
@@ -175,7 +175,7 @@ test('released worktree evidence does not become the workspace of a newly regist
   try {
     const first = await s.command('workspace', ['2']);
     await s.command('cleanup', ['2']);
-    s.select('direct-merge');
+    s.select('github-issue.merge-push');
     await s.create('2');
     assert.equal((await s.invoke('status', ['2'])).workspace.state, 'assigned');
     const second = await s.invoke('status', ['2']);
@@ -211,7 +211,7 @@ test('Issue task routes accept numbered commands and reject other command domain
 test('task contracts and accounts remain independent of later selections and active gh accounts', async (t) => {
   const s = installation(t);
   try {
-    const registered = await s.command('workspace', ['8', 'direct-merge']);
+    const registered = await s.command('workspace', ['8', 'github-issue.merge-push']);
     assert.equal(registered.github_account, 'tester');
     const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), original = readFileSync(state, 'utf8');
     s.control.intercept = (exe, args, options) => {
@@ -222,13 +222,13 @@ test('task contracts and accounts remain independent of later selections and act
       // Fixture API accepts either authenticated identity.
       if (options.env.GH_TOKEN === 'another-token') options.env.GH_TOKEN = 'fixture-token';
     };
-    const second = await s.create('3', 'pr-merge');
+    const second = await s.create('3', 'github-issue.pr-merge');
     assert.equal(second.github_account, 'another');
     assert.equal(readFileSync(state, 'utf8'), original);
     assert.equal((await s.invoke('status', ['8'])).github_account, 'tester');
     s.control.calls.length = 0;
     const prepared = await s.command('workspace', ['8']);
-    assert.equal(prepared.workspace.delivery_mode, 'direct-merge');
+    assert.equal(prepared.workspace.delivery_mode, 'github-issue.merge-push');
     assert.ok(s.control.calls.every(args => args[0] !== 'auth'));
     s.control.intercept = (exe, args) => exe === process.execPath && args.includes('user') ? { ok: true, text: 'another' } : undefined;
     await assert.rejects(s.command('close-issue', ['8']), /unexpected_account/);
@@ -254,7 +254,7 @@ test('resume and local merge remain offline while publication requires current I
     };
     s.control.calls.length = 0;
     const resumed = await s.command('status', ['8']);
-    assert.equal(resumed.workspace.delivery_mode, 'direct-merge'); assert.equal(resumed.target.branch, 'main');
+    assert.equal(resumed.workspace.delivery_mode, 'github-issue.merge-push'); assert.equal(resumed.target.branch, 'main');
     assert.equal(resumed.workspace.branch, 'gidd-issue-8');
     assert.equal((await s.command('merge', ['8'])).target.head, head);
     assert.ok(s.control.calls.every(args => args[0] !== 'api' && args[0] !== 'auth'));

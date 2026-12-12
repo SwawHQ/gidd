@@ -1,16 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "pr-merge",
+  "title": "local-issue.commit",
   "properties": {
     "workspace": {
-      "const": "worktree"
+      "const": "target"
     },
-    "push_from": {
-      "const": "work"
-    },
+    "push_from": false,
     "steps": {
-      "minItems": 14,
-      "maxItems": 14,
+      "minItems": 8,
+      "maxItems": 8,
       "prefixItems": [
         {
           "properties": {
@@ -23,13 +21,6 @@
           "properties": {
             "action": {
               "const": "issue_confirm"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "issue_push"
             }
           }
         },
@@ -71,49 +62,13 @@
         {
           "properties": {
             "action": {
-              "const": "push"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "pr_create"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "pr_merge"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "target_sync"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "close_issue"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
               "const": "cleanup"
             }
           }
         }
       ]
-    }
-  },
-  "required": [
-    "push_from"
-  ]
+    },
+    "git": false,
+    "github": false
+  }
 }

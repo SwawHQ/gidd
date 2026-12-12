@@ -162,7 +162,7 @@ test('current workspace retains its starting point, pushes only the target and c
     assert.equal(prepared.target.remote.push.name, undefined);
     assert.equal(prepared.target.remote.push.repository, 'https://github.com/test/repo');
     assert.equal(Object.hasOwn(prepared, 'delivery'), false);
-    assert.equal(prepared.workspace.delivery_mode, 'direct-commit');
+    assert.equal(prepared.workspace.delivery_mode, 'github-issue.commit-push');
     assert.equal(prepared.target.path, s.target);
     assert.equal(Object.hasOwn(prepared.target, 'repository'), false);
     assert.equal(Object.hasOwn(prepared, 'worktree'), false);
@@ -173,7 +173,7 @@ test('current workspace retains its starting point, pushes only the target and c
     assert.equal(prepared.target.branch, 'main'); assert.equal(prepared.workspace.start_commit, s.initial);
     const resumed = await s.command('status', ['1']);
     assert.equal(resumed.workspace.path, s.target);
-    assert.equal(resumed.workspace.delivery_mode, 'direct-commit');
+    assert.equal(resumed.workspace.delivery_mode, 'github-issue.commit-push');
     assert.equal(Object.hasOwn(resumed, 'delivery_mode'), false);
     assert.equal(resumed.workspace.state, 'assigned');
     assert.equal(resumed.workspace.head, s.initial);
@@ -234,7 +234,7 @@ test('dedicated direct delivery requires merge, selects the target and releases 
   try {
     const a = await s.command('workspace', ['2']);
     assert.equal(a.workspace.state, 'assigned');
-    assert.equal(a.schema, 'gidd.task-command/v1'); assert.equal(a.workspace.delivery_mode, 'direct-merge');
+    assert.equal(a.schema, 'gidd.task-command/v1'); assert.equal(a.workspace.delivery_mode, 'github-issue.merge-push');
     assert.equal(realpathSync.native(a.workspace.path), a.workspace.path);
     const head = s.change(a.workspace.path);
     const continued = await s.command('status', ['2']);
@@ -253,8 +253,8 @@ test('dedicated direct delivery requires merge, selects the target and releases 
     assert.equal((await s.show(a.workspace.path)).worktree.state, 'available');
     await assert.rejects(s.command('status', ['2']), /task_required/);
     const b = await s.command('workspace', ['3']);
-    assert.equal(b.workspace.path, a.workspace.path); assert.equal(b.workspace.delivery_mode, 'pr-merge');
-    assert.equal((await s.show(b.workspace.path)).record.delivery.mode, 'pr-merge');
+    assert.equal(b.workspace.path, a.workspace.path); assert.equal(b.workspace.delivery_mode, 'github-issue.pr-merge');
+    assert.equal((await s.show(b.workspace.path)).record.delivery.mode, 'github-issue.pr-merge');
   } finally { await s.dispose(); }
 });
 
@@ -344,12 +344,12 @@ test('sync CAS rejects a concurrent update to an unoccupied target branch', asyn
   } finally { await s.dispose(); }
 });
 
-for (const [mode, issue] of [['direct-commit', 1], ['direct-merge', 2], ['pr-merge', 3]]) {
+for (const [mode, issue] of [['github-issue.commit-push', 1], ['github-issue.merge-push', 2], ['github-issue.pr-merge', 3]]) {
   test(`${mode} rejects another branch or detached HEAD before delivery actions and preserves the recorded branch`, async (t) => {
     const s = installation(t);
     try {
       const prepared = await s.command('workspace', [String(issue)]), path = prepared.workspace.path;
-      const expected = mode === 'direct-commit' ? 'main' : `gidd-issue-${issue}`;
+      const expected = mode === 'github-issue.commit-push' ? 'main' : `gidd-issue-${issue}`;
       assert.equal(prepared.workspace.branch, expected);
       assert.equal(prepared.workspace.state, 'assigned');
       const tracked = join(path, 'tracked.txt'), original = readFileSync(tracked, 'utf8');
@@ -363,7 +363,7 @@ for (const [mode, issue] of [['direct-commit', 1], ['direct-merge', 2], ['pr-mer
       s.native(['update-index', '--no-assume-unchanged', 'tracked.txt'], path);
       write(tracked, original);
       s.native(['checkout', '-b', 'manual-branch'], path);
-      const record = readFileSync(mode === 'direct-commit'
+      const record = readFileSync(mode === 'github-issue.commit-push'
         ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json'), 'utf8');
       s.control.calls.length = 0;
@@ -384,7 +384,7 @@ for (const [mode, issue] of [['direct-commit', 1], ['direct-merge', 2], ['pr-mer
         });
       }
       assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
-      assert.equal(readFileSync(mode === 'direct-commit'
+      assert.equal(readFileSync(mode === 'github-issue.commit-push'
         ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json'), 'utf8'), record);
       s.native(['checkout', '--detach', 'HEAD'], path);
@@ -527,7 +527,7 @@ test('PR merge requires a unique current head, confirms delivery and can be safe
   } finally { await s.dispose(); }
 });
 
-test('direct-commit closure requires published target commits and preserves the context and user files', async (t) => {
+test('github-issue.commit-push closure requires published target commits and preserves the context and user files', async (t) => {
   const s = installation(t);
   try {
     await s.command('workspace', ['1']); s.change(s.target);
@@ -541,7 +541,7 @@ test('direct-commit closure requires published target commits and preserves the 
       assert.deepEqual(failed.details, { code: 'delivery_target_not_pushed' });
       assert.equal(Object.hasOwn(failed, 'reason'), false); assert.equal(failed.workspace.details, undefined);
       assert.equal(failed.workspace.state, 'assigned');
-      assert.equal(failed.workspace.delivery_mode, 'direct-commit');
+      assert.equal(failed.workspace.delivery_mode, 'github-issue.commit-push');
       assert.equal(Object.hasOwn(failed, 'delivery_mode'), false);
       return true;
     });
@@ -557,11 +557,11 @@ test('direct-commit closure requires published target commits and preserves the 
     s.control.intercept = null;
     issue.body = originalBody;
     // Existing delivery settings remain authoritative when a different template is selected for a future task.
-    s.select('pr-merge');
+    s.select('github-issue.pr-merge');
     const result = await s.command('close-issue', ['1']);
     assert.equal(result.status, 'success'); assert.equal(result.issue_closed, true);
     assert.equal(result.workspace.state, 'assigned');
-    assert.equal(result.workspace.delivery_mode, 'direct-commit'); assert.equal(result.already_closed, false);
+    assert.equal(result.workspace.delivery_mode, 'github-issue.commit-push'); assert.equal(result.already_closed, false);
     assert.equal(result.pr, undefined);
     assert.equal((await s.command('close-issue', ['1'])).already_closed, true);
     assert.equal(s.control.calls.filter(args => args.includes('PATCH')).length, 1);
@@ -573,7 +573,7 @@ test('direct-commit closure requires published target commits and preserves the 
   } finally { await s.dispose(); }
 });
 
-test('direct-merge closure requires the working branch tip to be merged and pushed, without releasing it', async (t) => {
+test('github-issue.merge-push closure requires the working branch tip to be merged and pushed, without releasing it', async (t) => {
   const s = installation(t);
   try {
     const workspace = await s.command('workspace', ['2']);
@@ -683,10 +683,10 @@ test('PR merge retains rebase and completes synchronization and cleanup', async 
   } finally { await s.dispose(); }
 });
 
-test('direct-commit cleanup preserves an unresolved stash pop and rechecks conflict edits', async t => {
+test('github-issue.commit-push cleanup preserves an unresolved stash pop and rechecks conflict edits', async t => {
   const s = installation(t);
   try {
-    await s.command('workspace', ['2', 'direct-commit']);
+    await s.command('workspace', ['2', 'github-issue.commit-push']);
     const file = join(s.target, 'tracked.txt');
     write(file, 'Stashed edit\n');
     s.native(['stash', 'push']);
@@ -712,10 +712,10 @@ test('direct-commit cleanup preserves an unresolved stash pop and rechecks confl
   } finally { await s.dispose(); }
 });
 
-test('direct-commit cleanup preserves a directory replacing a tracked file', async t => {
+test('github-issue.commit-push cleanup preserves a directory replacing a tracked file', async t => {
   const s = installation(t);
   try {
-    await s.command('workspace', ['2', 'direct-commit']);
+    await s.command('workspace', ['2', 'github-issue.commit-push']);
     s.change(s.target);
     await s.command('push', ['2']);
     const path = join(s.target, 'tracked.txt'), child = join(path, 'page.md');
@@ -741,10 +741,10 @@ test('direct-commit cleanup preserves a directory replacing a tracked file', asy
   } finally { await s.dispose(); }
 });
 
-test('direct-commit cleanup confirms the current submodule edits and preserves them', async t => {
+test('github-issue.commit-push cleanup confirms the current submodule edits and preserves them', async t => {
   const s = installation(t);
   try {
-    await s.command('workspace', ['2', 'direct-commit']);
+    await s.command('workspace', ['2', 'github-issue.commit-push']);
     s.native(['-c', 'protocol.file.allow=always', 'submodule', 'add', '-b', 'main', s.bare, 'lib']);
     s.native(['commit', '-m', 'Add submodule']);
     await s.command('push', ['2']);

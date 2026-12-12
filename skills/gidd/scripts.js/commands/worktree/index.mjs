@@ -29,8 +29,8 @@ const fail = reason => { throw new Error(reason); };
 const argument = value => typeof value === 'string' && value.length > 0 && !value.startsWith('-') && !/[\x00-\x20\x7f]/.test(value);
 
 export function validDeliveryContext(value) {
-  if (value?.mode === 'direct-merge.local') return Object.keys(value).length === 2 && typeof value.task === 'string' && validTaskId(value.task);
-  return value && ['direct-commit', 'direct-merge', 'pr-merge'].includes(value.mode) &&
+  if (value?.mode === 'local-issue.merge') return Object.keys(value).length === 2 && typeof value.task === 'string' && validTaskId(value.task);
+  return value && ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(value.mode) &&
     Object.keys(value).every(field => ['mode', 'remote'].includes(field)) && validRemoteBinding(value.remote);
 }
 
@@ -51,7 +51,7 @@ export function readRecords(file, pool) {
 }
 
 function validOwner({ issue, delivery }) {
-  if (delivery?.mode === 'direct-merge.local') return issue === undefined && validTaskId(delivery.task);
+  if (delivery?.mode === 'local-issue.merge') return issue === undefined && validTaskId(delivery.task);
   return Number.isSafeInteger(issue) && issue > 0;
 }
 
@@ -59,9 +59,9 @@ function validRecord(record, name, previous = false) {
   if (!record || record.schema !== schema || !idPattern.test(record.id) || name !== record.id ||
       Object.keys(record).some(field => !['schema', 'id', 'issue', 'ready_head', 'branch', 'target_branch', 'start_commit', 'cleanup', 'delivery', 'preparation', 'local_merge'].includes(field)) ||
       !validOwner(record) ||
-      (!validDeliveryContext(record.delivery) || record.delivery.mode === 'direct-commit') ||
+      (!validDeliveryContext(record.delivery) || record.delivery.mode === 'github-issue.commit-push') ||
       (record.cleanup !== undefined && !validCleanupRecord(record.cleanup)) ||
-      (record.local_merge !== undefined && (!['direct-merge', 'direct-merge.local'].includes(record.delivery.mode) || record.preparation || !validLocalMerge(record.local_merge))) ||
+      (record.local_merge !== undefined && (!['github-issue.merge-push', 'local-issue.merge'].includes(record.delivery.mode) || record.preparation || !validLocalMerge(record.local_merge))) ||
       (record.ready_head !== undefined && record.cleanup?.head !== record.ready_head) ||
       ['branch', 'target_branch', 'start_commit'].some(field => record[field] === undefined) ||
       (record.cleanup !== undefined && record.start_commit === undefined) ||
@@ -111,7 +111,7 @@ export async function worktreeCommand(repository, options, { execute, signal, st
   if (options.action === 'acquire') {
     if (!validOwner(options)) fail('invalid_arguments');
     if (options.defer_commit !== undefined && typeof options.defer_commit !== 'boolean') fail('invalid_arguments');
-    if (!validDeliveryContext(options.delivery) || options.delivery.mode === 'direct-commit') fail('delivery_context_invalid');
+    if (!validDeliveryContext(options.delivery) || options.delivery.mode === 'github-issue.commit-push') fail('delivery_context_invalid');
     if (options.base === undefined) fail('worktree_base_required');
   }
   const bindings = boundTools(toolsRoot(), ['git']);

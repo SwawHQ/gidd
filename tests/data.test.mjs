@@ -29,7 +29,7 @@ function installation() {
   return { ...f, target, native, config, data, check,
     init: () => initializeRepository(target),
     acquire: (branch, dependencies) => worktreeCommand(target, { action: 'acquire', branch, base: 'main', issue: 1,
-      delivery: { mode: 'direct-merge', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' }, push: { repository: 'https://github.com/test/repo' } } } }, dependencies),
+      delivery: { mode: 'github-issue.merge-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' }, push: { repository: 'https://github.com/test/repo' } } } }, dependencies),
     record: () => join(data, 'storage.json'), writeRecord: (id, text) => writeResource(data, id, text) };
 }
 
@@ -83,7 +83,7 @@ test('doctor distinguishes pending Issue creation, uncertain remote outcome and 
     write(source, '# Create\nAcceptance');
     const pending = newCreatePending(source, createHash('sha256').update(readFileSync(source)).digest('hex'), {
       schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
-      delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+      delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     }, readFileSync(source, 'utf8'), {
       title: 'Create', body: 'Acceptance', hash: createHash('sha256').update(readFileSync(source)).digest('hex'),
@@ -109,7 +109,7 @@ test('doctor reports incomplete task registration and target preparation without
     const contract = fixtureContract(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, 'tasks/042/state.json');
     const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', contract, github_account: 'tester',
       registration: { id: randomUUID(), complete: false }, preparation: { start_commit: start, previous_commit: start },
-      delivery: { mode: 'direct-commit', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
+      delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     };
     const toml = stringify(contract);

@@ -146,22 +146,22 @@
   },
   "oneOf": [
     {
-      "$ref": "direct-commit.json"
+      "$ref": "github-issue.commit-push.json"
     },
     {
-      "$ref": "direct-merge.json"
+      "$ref": "github-issue.merge-push.json"
     },
     {
-      "$ref": "pr-merge.json"
+      "$ref": "github-issue.pr-merge.json"
     },
     {
-      "$ref": "direct-commit.local.json"
+      "$ref": "local-issue.commit.json"
     },
     {
-      "$ref": "direct-push.local.json"
+      "$ref": "local-issue.commit-push.json"
     },
     {
-      "$ref": "direct-merge.local.json"
+      "$ref": "local-issue.merge.json"
     }
   ]
 }

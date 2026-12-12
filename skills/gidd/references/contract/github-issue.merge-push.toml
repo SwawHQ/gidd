@@ -1,6 +1,6 @@
 #全部字段见 schema/contract.json
 schema = "gidd.task-contract/v1"
-description = "使用独立工作区，在本地合并"
+description = "关联 GitHub Issue，在专用工作区开发后合入任务目标分支，推送任务目标分支"
 workspace = "worktree" #target 使用主工作区；worktree 使用专用工作区。
 push_from = "target"   #target 推送任务目标分支；work 推送专用工作分支。
 

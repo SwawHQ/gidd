@@ -2,7 +2,7 @@ import { readContractSchema, validateTaskContract } from '../skills/gidd/scripts
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { validateFrontmatter, validateLocalLinks, validateSkill } from '../dev/validate-skill.mjs';
-const deliveryModeNames = ['direct-commit', 'direct-merge', 'pr-merge'];
+const deliveryModeNames = ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'];
 import { parse } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { remoteAddress } from '../skills/gidd/scripts.js/shared/config.mjs';
 
@@ -39,15 +39,15 @@ test('task contracts keep the existing delivery and authorization rules', () => 
   const actions = new Set();
   for (const [index, mode] of deliveryModeNames.entries()) {
     const contract = read(mode);
-    const middle = { 'direct-commit': ['push'], 'direct-merge': ['direct_merge', 'push'],
-      'pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
+    const middle = { 'github-issue.commit-push': ['push'], 'github-issue.merge-push': ['direct_merge', 'push'],
+      'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
     const expected = ['issue_write', 'issue_confirm', 'issue_push', 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
     const rule = schema.oneOf[index];
     assert.equal(contract.schema, schema.properties.schema.const);
     assert.equal(contract.mode, undefined);
     assert.equal(contract.authorization, undefined);
-    assert.equal(contract.workspace, mode === 'direct-commit' ? 'target' : 'worktree');
-    assert.equal(contract.push_from, mode === 'pr-merge' ? 'work' : 'target');
+    assert.equal(contract.workspace, mode === 'github-issue.commit-push' ? 'target' : 'worktree');
+    assert.equal(contract.push_from, mode === 'github-issue.pr-merge' ? 'work' : 'target');
     assert.equal(rule.properties.workspace.const, contract.workspace);
     assert.equal(rule.properties.push_from.const, contract.push_from);
     assert.deepEqual(contract.steps.map(step => step.action), expected);
@@ -103,10 +103,10 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
       assert.equal(remoteAddress(filled.git[key])?.identity, 'https://github.com/team/repo');
     }
     assert.equal(filled.git.push_branch, 'review/task');
-    if (mode === 'pr-merge') assert.notEqual(filled.git.push_branch, filled.target.branch);
+    if (mode === 'github-issue.pr-merge') assert.notEqual(filled.git.push_branch, filled.target.branch);
     assert.match(filled.github.account, new RegExp(schema.properties.github.properties.account.pattern));
     assert.equal(schema.properties.git.properties.credential_provider.default, 'native');
-    if (mode === 'direct-commit') {
+    if (mode === 'github-issue.commit-push') {
       assert.equal(rule.properties.git.properties.work_branch, false);
       assert.equal(rule.properties.git.properties.merge_method, false);
       assert.equal(filled.git.work_branch, undefined);
@@ -114,7 +114,7 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
     } else {
       assert.equal(filled.git.work_branch, 'task/example');
       const methods = rule.properties.git?.properties.merge_method?.enum ?? schema.properties.git.properties.merge_method.enum;
-      assert.deepEqual(methods, mode === 'direct-merge' ? ['merge', 'squash'] : ['merge', 'squash', 'rebase']);
+      assert.deepEqual(methods, mode === 'github-issue.merge-push' ? ['merge', 'squash'] : ['merge', 'squash', 'rebase']);
     }
   }
 });

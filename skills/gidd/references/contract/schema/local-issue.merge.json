@@ -1,13 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "direct-push.local",
+  "title": "local-issue.merge",
   "properties": {
     "workspace": {
-      "const": "target"
+      "const": "worktree"
     },
-    "push_from": {
-      "const": "target"
-    },
+    "push_from": false,
     "steps": {
       "minItems": 9,
       "maxItems": 9,
@@ -64,7 +62,7 @@
         {
           "properties": {
             "action": {
-              "const": "push"
+              "const": "direct_merge"
             }
           }
         },
@@ -79,18 +77,19 @@
     },
     "git": {
       "properties": {
-        "work_branch": false,
-        "merge_method": false,
+        "merge_method": {
+          "enum": [
+            "merge",
+            "squash"
+          ]
+        },
+        "push_url": false,
+        "push_branch": false,
         "fetch_url": false,
         "fetch_branch": false,
-        "credential_provider": {
-          "const": "native"
-        }
+        "credential_provider": false
       }
     },
     "github": false
-  },
-  "required": [
-    "push_from"
-  ]
+  }
 }

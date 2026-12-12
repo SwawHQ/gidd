@@ -72,7 +72,7 @@ function receivingBranchesConflict(branch, reserved, exclusive) {
 function receivingConflict(task, other) {
   if (other.delivery.remote.push.repository !== task.delivery.remote.push.repository) return;
   const branch = receivingBranch(task), reserved = receivingBranch(other);
-  const pr = task.delivery.mode === 'pr-merge', otherPr = other.delivery.mode === 'pr-merge';
+  const pr = task.delivery.mode === 'github-issue.pr-merge', otherPr = other.delivery.mode === 'github-issue.pr-merge';
   if (pr && otherPr && task.target_branch === reserved) return reserved;
   if (pr && otherPr && branch === other.target_branch) return branch;
   if (receivingBranchesConflict(branch, reserved, pr || otherPr)) return branch;
@@ -96,7 +96,7 @@ export function checkPushBranchOwner(task, tasks, storage) {
     for (const id of activeTaskIds(storage)) {
       const push = taskState(join(storage.path, 'tasks', id)).local_workspace?.push;
       if (push?.repository && push.repository === task.delivery.remote.push.repository &&
-          receivingBranchesConflict(branch, push.branch, task.delivery.mode === 'pr-merge'))
+          receivingBranchesConflict(branch, push.branch, task.delivery.mode === 'github-issue.pr-merge'))
         throw Object.assign(new Error('delivery_push_branch_in_use'), {
           details: { push_branch: branch, owner_task: id },
         });
@@ -163,7 +163,7 @@ export async function checkWorkspaceBranches(repository, task, tasks, git, conne
   const destination = receivingBranch(task);
   if (destination) {
     await connection.verifyRemote();
-    await checkReceivingBranch(destination, task.delivery.mode !== 'pr-merge', patterns =>
+    await checkReceivingBranch(destination, task.delivery.mode !== 'github-issue.pr-merge', patterns =>
       connection.git(repository, ['ls-remote', '--heads', connection.remote.push.url, ...patterns]));
   }
 }

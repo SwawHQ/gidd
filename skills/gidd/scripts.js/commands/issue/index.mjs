@@ -39,7 +39,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
   }
   const { contract, mode, path: source, text: contractText, sha256 } = readTaskContract(file, taskState(dirname(file)).local_workspace);
-  if (!publish && confirm && mode !== 'direct-push.local') throw new Error('invalid_arguments');
+  if (!publish && confirm && mode !== 'local-issue.commit-push') throw new Error('invalid_arguments');
   if (repository && !sameRepositoryPath(repository, contract.target.repository)) throw new Error('repository_root_mismatch');
   repository = resolve(contract.target.repository);
   options = { contract, contractText, mode, issue: contract.github?.issue?.number };
@@ -53,25 +53,25 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     const state = taskState(dirname(source));
     if (state.local_workspace && state.local_workspace.contract_sha256 !== sha256) throw changedLocalContract(dirname(source));
     if (!publish && !state.local_workspace && state.workspace !== 'target' && contract.workspace === 'target' && localWorkspaceOwner(storage, { except: localId })) throw new Error('delivery_context_exists');
-    if (mode.endsWith('.local')) {
+    if (mode.startsWith('local-issue.')) {
       const pending = readCreatePending(storage);
       if (state.issue || state.issue_sync || (pending && sameRepositoryPath(pending.source, source)))
         throw new Error('issue_binding_mismatch');
       if (issueDocument(dirname(source)).template) throw new Error('draft_issue_invalid');
       if (!sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository)) throw new Error('task_entry_required');
       await inspectContractRepository(contract, context.git, mode);
-      if (mode === 'direct-merge.local') {
+      if (mode === 'local-issue.merge') {
         const result = await prepareLocalMerge(repository, context, { execute, signal }, dirname(source),
           { contract, contractText, sha256 }, state.local_workspace);
         return { ...result, schema: 'gidd.task-command/v1', task: localId };
       }
       let push;
-      if (mode === 'direct-push.local') {
+      if (mode === 'local-issue.commit-push') {
         const target = await prepareLocalPush(repository, contract, context, state.local_workspace, confirm);
         if (target.confirmation) return { schema: 'gidd.task-command/v1', task: localId, ...target.confirmation };
         push = target.record;
       }
-      if (!state.local_workspace && readTasks(storage).some(row => row.workspace === 'target' || row.preparation && row.delivery.mode === 'direct-commit')) throw new Error('delivery_context_exists');
+      if (!state.local_workspace && readTasks(storage).some(row => row.workspace === 'target' || row.preparation && row.delivery.mode === 'github-issue.commit-push')) throw new Error('delivery_context_exists');
       const checkout = parseList(await context.git(repository, ['worktree', 'list', '--porcelain', '-z']))
         .find(row => sameRepositoryPath(row.path, repository));
       const reason = await inspectWorkspace(checkout, { git: context.git, common: storage.common, same: sameRepositoryPath });
@@ -107,7 +107,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
       if (template) throw new Error('draft_issue_invalid');
       document = draft;
     }
-    if (mode === 'direct-commit' && !sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository))
+    if (mode === 'github-issue.commit-push' && !sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository))
       throw new Error('task_entry_required');
     if (options.issue) {
       storage.registrationIssue = options.issue;

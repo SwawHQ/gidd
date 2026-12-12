@@ -36,7 +36,7 @@ test('oversized serialized Issue journals preserve the previous record and allow
 test('cleanup can retire a confirmed creation that failed before allocation', async (t) => {
   const s = installation(t);
   try {
-    const first = s.contractFile('first', { title: 'First', body: 'Acceptance' }, 'direct-merge'), second = s.contractFile('second', { title: 'Second', body: 'Acceptance' }, 'direct-merge');
+    const first = s.contractFile('first', { title: 'First', body: 'Acceptance' }, 'github-issue.merge-push'), second = s.contractFile('second', { title: 'Second', body: 'Acceptance' }, 'github-issue.merge-push');
     s.native(['branch', 'gidd-issue-11']);
     await assert.rejects(s.prepareContract(first), /worktree_branch_exists/);
     const retired = await s.command('cleanup', ['11']);
@@ -52,7 +52,7 @@ test('published task retries preparation after its input template is lost', asyn
   const s = installation(t);
   try {
     const draft = { title: 'Create', body: 'Acceptance' };
-    const original = s.contractFile('original', draft, 'direct-merge');
+    const original = s.contractFile('original', draft, 'github-issue.merge-push');
     s.control.fetchFailure = true;
     await assert.rejects(s.prepareContract(original), /delivery_remote_failed/);
     unlinkSync(original);
@@ -75,7 +75,7 @@ test('published task retries preparation after its input template is lost', asyn
 test('uncertain creation makes one request and can recover by registering the existing Issue', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const body = s.contractFile('draft', { title: 'Create', body: 'Acceptance' });
     s.control.intercept = (exe, args) => {
       if (!args.includes('POST')) return;
@@ -105,7 +105,7 @@ test('uncertain creation makes one request and can recover by registering the ex
 test('recovered Issue registration survives failed fetch and cleanup without blocking the next POST', async t => {
   const s = installation(t), storage = { path: s.target + '.gidd' };
   try {
-    s.select('direct-merge');
+    s.select('github-issue.merge-push');
     const first = s.contractFile('first', { title: 'First', body: 'Acceptance' });
     s.control.intercept = (exe, args) => {
       if (!args.includes('POST')) return;
@@ -137,9 +137,9 @@ test('recovered Issue registration survives failed fetch and cleanup without blo
 test('workspace.prepare recovers the confirmed Issue only for the original unbound task and contract', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('original', { title: 'Create', body: 'Acceptance' }, 'direct-commit');
+    const file = s.contractFile('original', { title: 'Create', body: 'Acceptance' }, 'github-issue.commit-push');
     const original = await s.loadContract(file);
-    const other = await s.loadContract(s.contractFile('other', { title: 'Other', body: 'Other' }, 'direct-commit'));
+    const other = await s.loadContract(s.contractFile('other', { title: 'Other', body: 'Other' }, 'github-issue.commit-push'));
     write(other.contract_path, readFileSync(file));
     write(original.issue_path, '# Create\n\nAcceptance');
     const state = join(original.directory, 'state.json'), storage = { path: s.target + '.gidd' };
@@ -163,7 +163,7 @@ test('workspace.prepare recovers the confirmed Issue only for the original unbou
 test('a local save failure after creation reports the Issue number and preserves recovery', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const body = s.contractFile('draft', { title: 'Create', body: 'Acceptance' });
     const blocked = join(s.target + '.gidd', 'tasks/001/state.json');
     s.control.intercept = (exe, args) => {
@@ -180,7 +180,7 @@ test('a local save failure after creation reports the Issue number and preserves
     rmdirSync(blocked); s.control.intercept = null;
     const storage = { path: s.target + '.gidd' };
     const planned = readCreatePending(storage).task;
-    const numbered = s.contractFile('draft', { number: 11 }, 'direct-commit');
+    const numbered = s.contractFile('draft', { number: 11 }, 'github-issue.commit-push');
     const source = readFileSync(numbered, 'utf8');
     write(numbered, source.replace('"ask"', '"auto"'));
     await assert.rejects(s.prepareContract(numbered), /issue_registered/);
@@ -199,7 +199,7 @@ test('a local save failure after creation reports the Issue number and preserves
 test('Issue copies survive registration and failed cleanup; successful cleanup removes only the numbered directory', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     await s.create('1');
     const data = s.target + '.gidd', directory = join(data, 'tasks', '001');
     const copy = join(directory, 'issue.md'), state = readFileSync(join(directory, 'state.json'), 'utf8');
@@ -230,7 +230,7 @@ test('Issue copies survive registration and failed cleanup; successful cleanup r
 test('creation cannot overwrite an existing local number after a remote change', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     await s.create('1');
     const path = join(s.target + '.gidd', 'tasks/001/state.json'), original = readFileSync(path, 'utf8');
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
@@ -258,7 +258,7 @@ test('binding an existing Issue releases only the same task planned creation', a
     s.control.intercept = null;
     const next = s.contractFile('next', { title: 'Next', body: 'Acceptance' });
     await assert.rejects(s.prepareContract(next), /issue_creation_pending/);
-    const bound = s.contractFile('draft', { number: 1 }, 'direct-merge');
+    const bound = s.contractFile('draft', { number: 1 }, 'github-issue.merge-push');
     const issue = s.control.issues.get(1);
     write(s.draftFor(draft).issue_path, '# ' + issue.title + '\n\n' + issue.body);
     s.control.fetchFailure = true;
@@ -279,7 +279,7 @@ test('binding an existing Issue releases only the same task planned creation', a
 test('creation retries a failed remote verification without treating it as an uncertain POST', async (t) => {
   const s = installation(t);
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const source = s.contractFile('draft', { title: 'Create', body: 'Acceptance' }), storage = { path: s.target + '.gidd' };
     let failed = false;
     s.control.intercept = (exe) => {
@@ -313,7 +313,7 @@ test('creation freezes submitted content and its hash before a concurrent draft 
 }, async (t) => {
   const s = installation(t), originalRead = fs.readFileSync;
   try {
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const source = s.contractFile('draft', { title: 'Old title', body: 'Old body' });
     const draft = await s.loadContract(source), document = draft.issue_path;
     const old = readFileSync(join(dirname(source), 'issue.md'), 'utf8'), next = old.replace('Old body', 'New body');
@@ -362,8 +362,8 @@ test('issue registration checks the calling worktree before creating an Issue or
     const unmanaged = join(s.root, 'unregistered');
     s.native(['worktree', 'add', '--detach', unmanaged, 'main']);
     s.advanceRemote();
-    const draft = s.contractFile('draft', { title: 'New', body: 'Acceptance' }, 'direct-commit');
-    const existing = s.contractFile('existing', { number: 1 }, 'direct-commit');
+    const draft = s.contractFile('draft', { title: 'New', body: 'Acceptance' }, 'github-issue.commit-push');
+    const existing = s.contractFile('existing', { number: 1 }, 'github-issue.commit-push');
     for (const file of [draft, existing]) {
       await assert.rejects(s.prepareContract(file, unmanaged), /execution_worktree_unregistered/);
       await assert.rejects(s.prepareContract(file, workspace.path), /task_entry_required/);
@@ -385,7 +385,7 @@ test('relative contract paths in separate worktrees preserve distinct Issue cont
     }
     for (const [i, cwd] of workspaces.entries()) {
       const issue = { title: 'Request ' + i, body: body + i };
-      const original = readFileSync(s.contractFile('input', issue, 'direct-merge'));
+      const original = readFileSync(s.contractFile('input', issue, 'github-issue.merge-push'));
       write(join(cwd, file), original);
       write(join(cwd, dirname(file), 'issue.md'), '# ' + issue.title + '\n\n' + issue.body);
       const created = await s.prepareContract(file, cwd);

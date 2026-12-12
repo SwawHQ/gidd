@@ -14,13 +14,23 @@
 
 **任务合同**：本次任务目录中的 `contract.toml`。它约定任务目标分支、交付方式、步骤和授权。从近期任务借用合同内容时，应与用户核对哪些约定适用于本次任务。
 
-**交付模式**：任务合同约定的交付方式。`direct-commit` 在任务目标分支直接提交，`direct-merge` 在本地合并工作分支，`pr-merge` 通过 PR 合并。
+**交付模式**：模式名中，点号前表示如何管理需求，点号后表示如何交付代码。
 
-`direct-merge.local` 在专用工作区开发，使用 `gidd <任务编号>.merge` 将工作分支合入本地任务目标分支。默认工作分支为 `gidd-task-<任务编号>`，可用 `git.work_branch` 指定。默认使用普通合并，`git.merge_method = "squash"` 选择压缩合并。清理前须交付工作分支的最新提交。
+**`local-issue`**：需求和验收项保存在本地 `issue.md`，无需关联 GitHub Issue。是否推送代码取决于合同中的 `push` 步骤。
 
-`direct-push.local` 在主工作区的任务目标分支提交后推送。需求保存在本地 `issue.md`，推送使用 Git 原生凭据。默认推送到远端同名分支，可用 `git.push_branch` 指定接收分支。
+`local-issue.commit` 在主工作区的任务目标分支提交，不推送。以后推送同一分支时，可能一并推送这些提交。
 
-`direct-commit.local` 使用主工作区，在任务目标分支直接提交。需求和验收项保存在任务目录的 `issue.md` 中，整个流程只需本地 Git。
+`local-issue.commit-push` 在主工作区的任务目标分支提交后推送，使用 Git 原生凭据。默认推送到远端同名分支，可用 `git.push_branch` 指定接收分支。
+
+`local-issue.merge` 在专用工作区开发，使用 `gidd <任务编号>.merge` 将工作分支合入本地任务目标分支，不推送。默认工作分支为 `gidd-task-<任务编号>`，可用 `git.work_branch` 指定。默认使用普通合并，`git.merge_method = "squash"` 选择压缩合并。清理前须交付工作分支的最新提交。
+
+**`github-issue`**：需求关联 GitHub Issue。以下模式都包含推送步骤。
+
+`github-issue.commit-push` 在主工作区的任务目标分支提交后推送。
+
+`github-issue.merge-push` 在专用工作区开发，在本地合入任务目标分支后推送任务目标分支。
+
+`github-issue.pr-merge` 在专用工作区开发，推送工作分支，通过 PR 合并。
 
 **本地需求文件**：任务目录中的 `issue.md`，用于填写需求和验收项。尚未关联 GitHub Issue 时也可编写。
 

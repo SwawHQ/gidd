@@ -26,7 +26,7 @@ async function localPushTarget(repository, contract, context, saved, id) {
     } });
   const identity = remoteAddress(url)?.identity;
   if (identity) {
-    const delivery = { mode: 'direct-push.local', remote: { push: { repository: identity } } };
+    const delivery = { mode: 'local-issue.commit-push', remote: { push: { repository: identity } } };
     checkPushBranchOwner({ delivery, contract, target_branch: branch }, readTasks(storage));
   }
   return { url, record: { name: pushName, digest, branch: destination, repository: identity } };

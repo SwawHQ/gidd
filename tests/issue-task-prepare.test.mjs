@@ -8,15 +8,15 @@ test('workspace registration retains its plan after preparation fails and repeat
   const s = installation(t);
   try {
     s.control.fetchFailure = true;
-    await assert.rejects(s.invoke('workspace', ['1', 'direct-merge']), /delivery_remote_failed/);
+    await assert.rejects(s.invoke('workspace', ['1', 'github-issue.merge-push']), /delivery_remote_failed/);
     const registered = await s.invoke('status', ['1']);
     assert.equal(registered.workspace.state, 'needs_check');
     assert.equal(registered.issue.number, 1);
-    assert.equal(registered.workspace.delivery_mode, 'direct-merge');
+    assert.equal(registered.workspace.delivery_mode, 'github-issue.merge-push');
     assert.equal(registered.next, 'gidd 001.workspace.prepare');
     await noPreparedResources(s, s.initial);
     s.control.fetchFailure = false;
-    s.select('direct-commit');
+    s.select('github-issue.commit-push');
     const prepared = await s.invoke('workspace', ['1']);
     assert.equal(prepared.workspace.branch, 'gidd-issue-1');
     const state = readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8');
@@ -32,7 +32,7 @@ test('first registration failures retain the contract in the retry context and r
   const s = installation(t);
   try {
     const data = s.target + '.gidd';
-    const draft = await s.loadContract(s.contractFile('first', { number: 1 }, 'direct-commit'));
+    const draft = await s.loadContract(s.contractFile('first', { number: 1 }, 'github-issue.commit-push'));
     unlinkSync(join(data, 'storage.json'));
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), error => {
       assert.equal(error.message, 'data_needs_attention');
@@ -155,7 +155,7 @@ test('PR preparation checks remote branches; parallel workspaces never share a g
   } finally { await s.dispose(); }
 });
 
-for (const [issue, mode] of [[1, 'direct-commit'], [2, 'direct-merge'], [7, 'pr-merge']]) {
+for (const [issue, mode] of [[1, 'github-issue.commit-push'], [2, 'github-issue.merge-push'], [7, 'github-issue.pr-merge']]) {
   test(`${mode} preparation fast-forwards only the target and records its updated starting point`, async (t) => {
     const s = installation(t);
     try {
@@ -200,7 +200,7 @@ for (const [issue, mode] of [[1, 'direct-commit'], [2, 'direct-merge'], [7, 'pr-
     const s = installation(t);
     try {
       s.native(['update-ref', '-d', 'refs/heads/main'], s.bare);
-      if (mode === 'pr-merge') {
+      if (mode === 'github-issue.pr-merge') {
         await assert.rejects(s.command('workspace', [String(issue)]), /delivery_remote_target_missing/);
         await noPreparedResources(s, s.initial);
       } else {
@@ -217,7 +217,7 @@ for (const [issue, mode] of [[1, 'direct-commit'], [2, 'direct-merge'], [7, 'pr-
     try {
       const prepared = await s.command('workspace', [String(issue)]);
       s.advanceRemote();
-      const recordPath = mode === 'direct-commit'
+      const recordPath = mode === 'github-issue.commit-push'
         ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json');
       const record = readFileSync(recordPath, 'utf8');

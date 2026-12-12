@@ -1,32 +1,20 @@
 #全部字段见 schema/contract.json
 schema = "gidd.task-contract/v1"
-description = "使用独立工作区，通过 PR 合并"
-workspace = "worktree" #target 使用主工作区；worktree 使用专用工作区。
-push_from = "work"     #target 推送任务目标分支；work 推送专用工作分支。
+description = "本地管理需求，在任务目标分支提交，不推送"
+workspace = "target"   #target 使用主工作区；worktree 使用专用工作区。
 
 steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
 steps = [
   { action = "issue_write",         authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
   { action = "issue_confirm",       authorization = "ask", description = "请用户确认本地需求文件 issue.md" },
-  { action = "issue_push",          authorization = "ask", description = "首次发布需求；已关联 Issue 时按需同步" },
   { action = "workspace_prepare",   authorization = "ask", description = "按合同准备工作区" },
   { action = "development",         authorization = "ask", description = "开发" },
   { action = "internal_acceptance", authorization = "ask", description = "开发者自验，按已确认的验收项逐项检查实现" },
   { action = "add",                 authorization = "ask", description = "暂存" },
   { action = "commit",              authorization = "ask", description = "提交" },
-  { action = "push",                authorization = "ask", error_authorization = "ask", description = "推送" },
-  { action = "pr_create",           authorization = "ask", description = "创建草稿 PR 或复用开放的 PR" },
-  { action = "pr_merge",            authorization = "ask", error_authorization = "ask", description = "PR 合并" },
-  { action = "target_sync",         authorization = "ask", error_authorization = "ask", description = "同步任务目标分支" },
-  { action = "close_issue",         authorization = "ask", description = "关闭 Issue" },
   { action = "cleanup",             authorization = "ask", description = "清理" },
 ]
 
 [target]
 repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
 branch     = "main" #任务目标分支，填写登记时主工作区检出的分支。
-
-[git]
-
-[github]
-# issue.number = 123        # 关联已有 Issue 时填写。省略时从 issue.md 新建。

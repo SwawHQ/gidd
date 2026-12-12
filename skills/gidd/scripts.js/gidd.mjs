@@ -109,7 +109,7 @@ export async function main(args, { boundRepository } = {}) {
       issue_binding_mismatch: 'Check github.issue.number in contract.toml against the verified Issue number and repository in state.json.',
       worktree_preparation_pending: 'Preparation is incomplete. Repeat gidd <task-id>.workspace.prepare, or run gidd <task-id>.cleanup to abort preparation.',
       issue_copy_invalid: 'Inspect the task directory. Its Issue copy must be a regular file.',
-      delivery_context_exists: 'A direct-commit delivery record already exists. Inspect gidd <task-id>; resume with gidd <task-id>.workspace.prepare. After delivery, run gidd <task-id>.cleanup before starting a new task.',
+      delivery_context_exists: 'Another task is using the main worktree. Inspect gidd <task-id>; resume with gidd <task-id>.workspace.prepare. After delivery, run gidd <task-id>.cleanup before starting a new task.',
       issue_registered: 'This Issue number already has a local task record. Inspect it with gidd <task-id>; the existing record is retained.',
       delivery_target_branch_required: 'Check out the intended target branch in the target repository, then prepare the workspace again.',
       delivery_target_ahead: 'The local target branch is ahead of its remote counterpart. Inspect unpublished commits or a remote history rewrite, resolve the difference, then retry workspace preparation. Nothing was pushed or reset.',

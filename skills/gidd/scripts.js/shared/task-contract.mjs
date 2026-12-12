@@ -16,7 +16,7 @@ export function readContractSchema() {
   // Only the shipped top-level tables and delivery plans use relative file references.
   const load = rule => {
     if (!rule.$ref) return rule;
-    if (!/^[a-z-]+(?:\.local)?\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
+    if (!/^(?:(?:local|github)-issue\.)?[a-z-]+\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
     return JSON.parse(readFileSync(new URL(rule.$ref, entry), 'utf8'));
   };
   for (const key of Object.keys(root.properties)) root.properties[key] = load(root.properties[key]);
@@ -132,7 +132,7 @@ export async function inspectContractRepository(contract, git, mode) {
       catch { invalid('git.' + key); }
     }
   }
-  if (!contract.push_from || mode === 'direct-push.local') return;
+  if (!contract.push_from || mode === 'local-issue.commit-push') return;
   const remote = await resolveRemoteBinding(git, repository, branch);
   checkCredentialHost(remote, options.credential_provider);
   for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {

@@ -6,9 +6,9 @@ import { localDeliveryCommit } from '../../shared/local-delivery.mjs';
 const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const fail = reason => { throw new Error(reason); };
 export function validCleanupRecord(value) {
-  return value && oid(value.head) && ['direct-merge', 'direct-merge.local', 'pr-merge'].includes(value.mode) &&
+  return value && oid(value.head) && ['github-issue.merge-push', 'local-issue.merge', 'github-issue.pr-merge'].includes(value.mode) &&
     Object.keys(value).every(name => ['head', 'mode', 'pr', 'identity'].includes(name)) &&
-    (value.mode !== 'pr-merge' ? Object.keys(value).length === 2 :
+    (value.mode !== 'github-issue.pr-merge' ? Object.keys(value).length === 2 :
       Number.isSafeInteger(value.pr) && value.pr > 0 &&
       typeof value.identity === 'string' && remoteAddress(value.identity)?.identity === value.identity);
 }
@@ -52,7 +52,7 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
   await ancestor(record.start_commit, head);
   const target = await git(repository, ['rev-parse', '--verify', targetRef + '^{commit}']);
   let connection, proof, remoteHead;
-  if (mode !== 'pr-merge') {
+  if (mode !== 'github-issue.pr-merge') {
     const commit = await localDeliveryCommit(record, head, target, args => git(repository, args));
     if (record.local_merge && !record.local_merge.commit) record.local_merge = { head, commit };
   } else {

@@ -1,6 +1,6 @@
 #全部字段见 schema/contract.json
 schema = "gidd.task-contract/v1"
-description = "本地管理需求，在任务目标分支提交后推送到 Git 远端"
+description = "本地管理需求，在任务目标分支提交并推送"
 workspace = "target"   #target 使用主工作区；worktree 使用专用工作区。
 push_from = "target"   #target 推送任务目标分支；work 推送专用工作分支。
 

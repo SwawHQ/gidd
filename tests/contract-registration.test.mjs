@@ -27,7 +27,7 @@ function writeFixtureTask(storage, issue, { contract, ...state }) {
   write(taskPath(storage, issue), JSON.stringify(state));
 }
 
-test('direct-merge.local respects main workspace ownership and reuses released worktrees', async t => {
+test('local-issue.merge respects main workspace ownership and reuses released worktrees', async t => {
   const s = installation(t);
   try {
     s.native(['remote', 'remove', 'origin']);
@@ -46,7 +46,7 @@ test('direct-merge.local respects main workspace ownership and reuses released w
       assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
       assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
     }
-    const first = create('direct-merge.local', 'main/feature');
+    const first = create('local-issue.merge', 'main/feature');
     assert.equal(cli(first.task + '.workspace.prepare').details.code, 'worktree_branch_exists');
     const contract = parse(readFileSync(first.contract_path, 'utf8'));
     contract.git.work_branch = 'feature';
@@ -64,7 +64,7 @@ test('direct-merge.local respects main workspace ownership and reuses released w
     }
     s.native(['switch', 'feature'], path);
     assert.equal(cli(first.task).status, 'success');
-    const direct = create('direct-commit.local');
+    const direct = create('local-issue.commit');
     assert.equal(cli(direct.task + '.workspace.prepare').status, 'success');
     write(join(path, 'uncommitted.txt'), 'keep');
     const queries = [first.task, first.task + '.steps'];
@@ -85,19 +85,19 @@ test('direct-merge.local respects main workspace ownership and reuses released w
     cleanup(direct.task);
     assert.equal(cli(first.task + '.merge').merged, true);
     cleanup(first.task);
-    const second = create('direct-merge.local');
+    const second = create('local-issue.merge');
     assert.equal(cli(second.task + '.workspace.prepare').workspace.path, path);
     assert.equal(cli('worktree', path).task, second.task);
     cleanup(second.task);
   } finally { await s.dispose(); }
 });
 
-test('direct-merge.local cannot change a target owned by an Issue direct-commit task', async t => {
+test('local-issue.merge cannot change a target owned by an Issue github-issue.commit-push task', async t => {
   const s = installation(t);
   try {
-    await s.prepareContract(s.contractFile('owner', { number: 1 }, 'direct-commit'));
+    await s.prepareContract(s.contractFile('owner', { number: 1 }, 'github-issue.commit-push'));
     const cli = taskCli(s.target), task = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
     contract.target.repository = s.target;
     write(task.contract_path, stringify(contract));
     write(task.issue_path, '# Local merge\n\nProtect the occupied target.');
@@ -111,7 +111,7 @@ test('direct-merge.local cannot change a target owned by an Issue direct-commit 
   } finally { await s.dispose(); }
 });
 
-for (const method of ['merge', 'squash']) test('direct-merge.local without remotes: ' + method, async t => {
+for (const method of ['merge', 'squash']) test('local-issue.merge without remotes: ' + method, async t => {
   const s = installation(t);
   try {
     s.native(['remote', 'remove', 'origin']);
@@ -119,7 +119,7 @@ for (const method of ['merge', 'squash']) test('direct-merge.local without remot
     delete bindings.tools.gh;
     write(s.binding, JSON.stringify(bindings));
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
     contract.target.repository = s.target;
     if (method === 'squash') Object.assign(contract.git, { merge_method: method, work_branch: 'topic/local' });
     write(task.contract_path, stringify(contract));
@@ -130,7 +130,7 @@ for (const method of ['merge', 'squash']) test('direct-merge.local without remot
     assert.equal(prepared.status, 'success', JSON.stringify(prepared));
     const { path, branch } = prepared.workspace;
     assert.equal(branch, contract.git.work_branch ?? 'gidd-task-' + id);
-    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-merge.local');
+    assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.merge');
     assert.equal(cli(id + '.steps').workspace.path, path);
     assert.equal(cli(id + '.push').details.code, 'delivery_not_applicable');
     s.change(path, 'feature');
@@ -159,11 +159,11 @@ for (const method of ['merge', 'squash']) test('direct-merge.local without remot
   } finally { await s.dispose(); }
 });
 
-test('direct-push.local rejects a second URL rewrite before registration, push and cleanup', async t => {
+test('local-issue.commit-push rejects a second URL rewrite before registration, push and cleanup', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
     contract.target.repository = s.target;
     write(task.contract_path, stringify(contract));
     write(task.issue_path, '# Test delivery\n\nVerify the actual push destination.');
@@ -196,12 +196,12 @@ test('direct-push.local rejects a second URL rewrite before registration, push a
   } finally { await s.dispose(); }
 });
 
-test('direct-push.local validates the receiving branch before registration and confirms endpoint changes', async t => {
+test('local-issue.commit-push validates the receiving branch before registration and confirms endpoint changes', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
     const prepare = (...args) => cli(id + '.workspace.prepare', ...args);
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
     contract.target.repository = s.target;
     write(task.issue_path, '# Publish locally\n\nCheck remote registration.');
     write(task.contract_path, stringify(contract));
@@ -245,7 +245,7 @@ test('direct-push.local validates the receiving branch before registration and c
   } finally { await s.dispose(); }
 });
 
-test('direct-push.local checks the push endpoint and requires every new commit before cleanup', async t => {
+test('local-issue.commit-push checks the push endpoint and requires every new commit before cleanup', async t => {
   const s = installation(t);
   try {
     const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
@@ -253,7 +253,7 @@ test('direct-push.local checks the push endpoint and requires every new commit b
     write(s.binding, JSON.stringify(bindings));
     s.native(['remote', 'remove', 'origin']);
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-push.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
     contract.target.repository = s.target;
     contract.git.push_branch = 'review/local';
     write(task.contract_path, stringify(contract));
@@ -264,7 +264,7 @@ test('direct-push.local checks the push endpoint and requires every new commit b
     s.native(['remote', 'add', 'origin', s.bare]);
     const prepared = cli(id + '.workspace.prepare');
     assert.equal(prepared.code, 0, JSON.stringify(prepared));
-    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-push.local');
+    assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.commit-push');
     assert.equal(cli(id + '.issue.push').details.code, 'delivery_not_applicable');
     assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_not_delivered');
     const first = s.change(s.target, 'publish first');
@@ -291,7 +291,7 @@ test('direct-push.local checks the push endpoint and requires every new commit b
   } finally { await s.dispose(); }
 });
 
-test('direct-commit.local completes in a repository without remotes', async t => {
+test('local-issue.commit completes in a repository without remotes', async t => {
   const s = installation(t);
   try {
     s.native(['remote', 'remove', 'origin']);
@@ -300,7 +300,7 @@ test('direct-commit.local completes in a repository without remotes', async t =>
     write(s.binding, JSON.stringify(bindings));
     assert.equal(s.native(['remote']), '');
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
     contract.target.repository = s.target;
     write(task.contract_path, stringify(contract));
     write(task.issue_path, '# Local delivery\n\nCommit the acceptance change.');
@@ -309,7 +309,7 @@ test('direct-commit.local completes in a repository without remotes', async t =>
     assert.equal(steps.at(-1).command, 'gidd ' + id + '.cleanup');
     const prepare = cli(id + '.workspace.prepare');
     assert.equal(prepare.code, 0, JSON.stringify(prepare));
-    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-commit.local');
+    assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.commit');
     const other = cli('task.new');
     write(other.contract_path, readFileSync(s.contractFile('remote-task', { number: 1 })));
     assert.equal(cli(other.task + '.workspace.prepare').details.code, 'delivery_context_exists');
@@ -335,7 +335,7 @@ test('local checkout protects its contract and permits preparation without a fas
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
     contract.target.repository = s.target;
     const original = stringify(contract);
     write(task.contract_path, original);
@@ -391,7 +391,7 @@ for (const action of ['merge', 'target-sync']) test(action + ' respects local ow
     const cli = taskCli(s.target);
     const acquire = () => {
       const task = cli('task.new');
-      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
       contract.target.repository = s.target;
       write(task.contract_path, stringify(contract));
       write(task.issue_path, '# Local task\n\nKeep the main checkout stable.');
@@ -419,7 +419,7 @@ test('local workspace cleanup archives reference preferences and notes', async t
     s.native(['remote', 'remove', 'origin']);
     const cli = taskCli(s.target);
     const archive = join(s.target + '.gidd', 'archive');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
     contract.target.repository = s.target;
     const text = stringify(contract);
     for (const reference of ['include', 'exclude']) {
@@ -804,7 +804,7 @@ test('discard removes only the pending replacement at its reviewed directory ver
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    write(first.contract_path, readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.toml'), 'utf8')
+    write(first.contract_path, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/')));
     write(first.issue_path, '# Report\n\nOriginal requirements');
     await s.invoke('issue.push', [first.task]);
@@ -842,7 +842,7 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    const contract = readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.toml'), 'utf8')
+    const contract = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     write(first.contract_path, contract);
     write(first.issue_path, '# Report\n\nExport CSV.');
@@ -900,7 +900,7 @@ test('a replacement survives failed archival and requires a fresh confirmation a
   const s = installation(t);
   try {
     const cli = taskCli(s.target), root = s.target + '.gidd';
-    const task = await s.invoke('workspace', ['2', 'direct-commit']);
+    const task = await s.invoke('workspace', ['2', 'github-issue.commit-push']);
     s.change(task.workspace.path);
     await s.invoke('push', ['2']);
     const old = join(root, 'tasks', task.task), file = join(old, 'issue.md');
@@ -934,7 +934,7 @@ test('numbered commands recover a lost Issue response and allow the next task to
   const s = installation(t);
   try {
     const cli = taskCli(s.target);
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     const makeTask = title => {
       const draft = cli('task.new');
@@ -960,7 +960,7 @@ test('numbered commands recover a lost Issue response and allow the next task to
     pending.source = pending.source.replace('repo with spaces', 'REPO WITH SPACES');
     assert.notEqual(pending.source, first.contract_path);
     write(journal, JSON.stringify(pending));
-    const local = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    const local = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
     local.target.repository = s.target;
     write(first.contract_path, stringify(local));
     await assert.rejects(s.invoke('workspace.prepare', [first.task]), /issue_binding_mismatch/);
@@ -997,7 +997,7 @@ test('task list identifies invalid contracts without hiding healthy tasks', asyn
     assert.equal(cli('task').tasks[0].details.problem, 'contract_hash_mismatch');
     assert.notEqual(cli(registered.task + '.steps').code, 0);
     write(registered.contract_path, original);
-    assert.equal(cli('task').tasks[0].delivery_mode, 'pr-merge');
+    assert.equal(cli('task').tasks[0].delivery_mode, 'github-issue.pr-merge');
   } finally { await s.dispose(); }
 });
 
@@ -1028,7 +1028,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
   const s = installation(t);
   try {
     const cli = taskCli(s.target), draft = cli('task.new');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 2');
     write(draft.contract_path, source);
@@ -1128,7 +1128,7 @@ for (const existing of [true, false]) test('contract registration and retry: ' +
   const s = installation(t);
   try {
     const file = join(s.root, 'request.toml');
-    let source = readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.toml'), 'utf8')
+    let source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.merge-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     source = source.replace('[git]', '[git]\npush_branch = "delivery"');
     if (existing) source = source.replace('# issue.number = 123', 'issue.number = 2');
@@ -1155,7 +1155,7 @@ test('PR verification and cleanup use the receiving branch', async t => {
   const s = installation(t);
   try {
     const file = join(s.root, 'pr.toml');
-    write(file, readFileSync(join(repo, 'skills/gidd/references/contract/pr-merge.toml'), 'utf8')
+    write(file, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.pr-merge.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 7')
       .replace('[git]', '[git]\npush_branch = "review/task"')
@@ -1233,7 +1233,7 @@ test('PR verification and cleanup use the receiving branch', async t => {
 for (const length of [256, 257]) test('draft PR title for a commit subject of length ' + length, async t => {
   const s = installation(t);
   try {
-    const { workspace } = await s.invoke('workspace', ['7', 'pr-merge']);
+    const { workspace } = await s.invoke('workspace', ['7', 'github-issue.pr-merge']);
     const subject = '界'.repeat(length);
     s.change(workspace.path, subject);
     await s.invoke('push', ['7']);
@@ -1245,14 +1245,14 @@ for (const length of [256, 257]) test('draft PR title for a commit subject of le
 test('PR cleanup protects another active PR target in the same remote repository', async t => {
   const s = installation(t);
   try {
-    const first = s.contractFile('first', { number: 7 }, 'pr-merge');
+    const first = s.contractFile('first', { number: 7 }, 'github-issue.pr-merge');
     write(first, readFileSync(first, 'utf8').replace('[git]', '[git]\npush_branch = "review/first"'));
     const { workspace } = await s.prepareContract(first);
     const head = s.change(workspace.path);
     await s.invoke('push', ['7']);
-    await s.invoke('workspace', ['3', 'pr-merge']);
+    await s.invoke('workspace', ['3', 'github-issue.pr-merge']);
     s.native(['switch', '-c', 'review/first', head]);
-    const next = s.contractFile('next', { title: 'Stacked PR', body: 'Acceptance' }, 'pr-merge');
+    const next = s.contractFile('next', { title: 'Stacked PR', body: 'Acceptance' }, 'github-issue.pr-merge');
     write(next, readFileSync(next, 'utf8').replace(/branch\s*=\s*"main"/, 'branch = "review/first"'));
     await assert.rejects(s.prepareContract(next), { message: 'delivery_push_branch_in_use',
       details: { push_branch: 'review/first', owner_issue: 7 } });
@@ -1271,7 +1271,7 @@ test('PR cleanup protects another active PR target in the same remote repository
 test('gh HTTPS fetch host mismatch stops Issue registration before POST', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('hosts', { title: 'Host check', body: 'Acceptance' }, 'direct-commit');
+    const file = s.contractFile('hosts', { title: 'Host check', body: 'Acceptance' }, 'github-issue.commit-push');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
     s.native(['remote', 'set-url', '--push', 'origin', 'https://github.example.org/test/repo.git']);
     await assert.rejects(s.prepareContract(file), /credential_host_mismatch/);
@@ -1283,7 +1283,7 @@ test('gh HTTPS fetch host mismatch stops Issue registration before POST', async 
 test('invalid local work branch is rejected before remote Issue creation', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('invalid-branch', { title: 'Example', body: 'Example' }, 'pr-merge');
+    const file = s.contractFile('invalid-branch', { title: 'Example', body: 'Example' }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     for (const branch of ['HEAD', 'feature/a|b', 'con', 'feature/Aux.txt', 'LPT1/topic', 'feature./topic',
       'a'.repeat(256) + '/topic', 'a'.repeat(251), '😀'.repeat(125) + 'a']) {
@@ -1300,7 +1300,7 @@ test('invalid local work branch is rejected before remote Issue creation', async
 });
 
 async function prepareLocalPushFixture(s, branch) {
-  const file = s.contractFile('local-push', { title: 'Local', body: 'Acceptance' }, 'direct-push.local');
+  const file = s.contractFile('local-push', { title: 'Local', body: 'Acceptance' }, 'local-issue.commit-push');
   const contract = parse(readFileSync(file, 'utf8'));
   contract.git.push_branch = branch;
   write(file, stringify(contract));
@@ -1315,7 +1315,7 @@ test('default PR branch is checked against local push after Issue creation', asy
   try {
     const owner = await prepareLocalPushFixture(s, 'gidd-issue-42');
     s.control.nextIssue = 42;
-    const draft = await s.loadContract(s.contractFile('pr', { title: 'PR', body: 'Acceptance' }, 'pr-merge'));
+    const draft = await s.loadContract(s.contractFile('pr', { title: 'PR', body: 'Acceptance' }, 'github-issue.pr-merge'));
     write(draft.issue_path, '# PR\n\nAcceptance');
     assert.equal((await s.invoke('issue.push', [draft.task])).issue.number, 42);
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), {
@@ -1327,7 +1327,7 @@ test('default PR branch is checked against local push after Issue creation', asy
 for (const localFirst of [true, false]) test('local push and direct merge reject overlapping paths, local first: ' + localFirst, async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('merge', { number: 2 }, 'direct-merge');
+    const file = s.contractFile('merge', { number: 2 }, 'github-issue.merge-push');
     const contract = parse(readFileSync(file, 'utf8'));
     contract.git.push_branch = 'review/item';
     write(file, stringify(contract));
@@ -1345,10 +1345,10 @@ for (const localFirst of [true, false]) test('local push and direct merge reject
   } finally { await s.dispose(); }
 });
 
-for (const firstMode of ['direct-commit', 'pr-merge']) test('PR excludes direct delivery: ' + firstMode + ' first', async t => {
+for (const firstMode of ['github-issue.commit-push', 'github-issue.pr-merge']) test('PR excludes direct delivery: ' + firstMode + ' first', async t => {
   const s = installation(t);
   try {
-    const otherMode = firstMode === 'pr-merge' ? 'direct-merge' : 'pr-merge';
+    const otherMode = firstMode === 'github-issue.pr-merge' ? 'github-issue.merge-push' : 'github-issue.pr-merge';
     for (const [index, mode] of [firstMode, otherMode].entries()) {
       const file = s.contractFile(mode, { number: index + 1 }, mode);
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\npush_branch = "review/shared"'));
@@ -1367,7 +1367,7 @@ test('large local branch lists preserve conflict checks and permit workspace cre
       s.initial + ' refs/heads/archive/' + String(i).padStart(4, '0') + '-' + 'a'.repeat(170));
     refs.push(s.initial + ' refs/heads/Équipe/topic');
     write(join(s.target, '.git', 'packed-refs'), refs.join('\n') + '\n');
-    const file = s.contractFile('branches', { number: 7 }, 'pr-merge');
+    const file = s.contractFile('branches', { number: 7 }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     for (const name of ['équipe', 'équipe/Topic', 'équipe/TOPIC/sub']) {
       write(file, source.replace('[git]', '[git]\nwork_branch = "' + name + '"'));
@@ -1382,7 +1382,7 @@ test('large local branch lists preserve conflict checks and permit workspace cre
 test('workspace preparation rejects occupied explicit branches and permits a corrected request', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('occupied', { number: 7 }, 'pr-merge');
+    const file = s.contractFile('occupied', { number: 7 }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     s.native(['branch', 'occupied']);
     s.native(['branch', 'feature/a']);
@@ -1409,7 +1409,7 @@ test('workspace preparation rejects occupied explicit branches and permits a cor
   } finally { await s.dispose(); }
 });
 
-for (const mode of ['direct-commit', 'direct-merge']) test(mode + ' rejects remote parent and child refs before registration', async t => {
+for (const mode of ['github-issue.commit-push', 'github-issue.merge-push']) test(mode + ' rejects remote parent and child refs before registration', async t => {
   const s = installation(t);
   try {
     const existing = 'release/发布\u3000候选\u3000';
@@ -1434,7 +1434,7 @@ test('deep receiving branch names fit the Windows command line during registrati
   const s = installation(t);
   try {
     const branch = Array(150).fill('ab').join('/');
-    const file = s.contractFile('deep', { number: 2 }, 'direct-merge');
+    const file = s.contractFile('deep', { number: 2 }, 'github-issue.merge-push');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\npush_branch = "' + branch + '"'));
     assert.equal((await s.prepareContract(file)).issue.number, 2);
     const queries = s.control.calls.filter(args => args.includes('ls-remote') && args.includes('--heads'));
@@ -1447,7 +1447,7 @@ test('an existing Issue can retry with a corrected local work branch', async t =
   const s = installation(t);
   try {
     s.native(['branch', 'feature']);
-    const file = s.contractFile('existing', { number: 2 }, 'direct-merge');
+    const file = s.contractFile('existing', { number: 2 }, 'github-issue.merge-push');
     const source = readFileSync(file, 'utf8');
     for (const name of ['feature', 'feature/login']) {
       write(file, source.replace('[git]', '[git]\nwork_branch = "' + name + '"'));
@@ -1465,7 +1465,7 @@ test('interrupted local preparation blocks Issue branch conflicts before target 
     const before = s.native(['rev-parse', 'main']);
     s.advanceRemote();
     const local = taskCli(s.target)('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
     contract.target.repository = s.target;
     contract.git.work_branch = 'feature/login';
     write(local.contract_path, stringify(contract));
@@ -1477,7 +1477,7 @@ test('interrupted local preparation blocks Issue branch conflicts before target 
     s.control.intercept = undefined;
     assert.equal(s.native(['branch', '--list', 'feature/login']), '');
     for (const branch of ['feature/login', 'FEATURE', 'Feature/Login/sub']) {
-      const file = s.contractFile('conflict', { number: 2 }, 'direct-merge');
+      const file = s.contractFile('conflict', { number: 2 }, 'github-issue.merge-push');
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
       await assert.rejects(s.prepareContract(file), /worktree_branch_exists/);
       assert.equal(s.native(['rev-parse', 'main']), before);
@@ -1492,7 +1492,7 @@ test('an interrupted preparation reserves its local branch until the owner resum
   const s = installation(t);
   try {
     const request = (name, issue, branch) => {
-      const file = s.contractFile(name, issue, 'direct-merge');
+      const file = s.contractFile(name, issue, 'github-issue.merge-push');
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
       return s.prepareContract(file);
     };
@@ -1504,7 +1504,7 @@ test('an interrupted preparation reserves its local branch until the owner resum
     assert.equal(s.native(['branch', '--list', 'feature/login']), '');
     const cli = taskCli(s.target);
     const local = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
     contract.target.repository = s.target;
     contract.git.work_branch = 'FEATURE/Login/sub';
     write(local.contract_path, stringify(contract));
@@ -1536,12 +1536,12 @@ test('an interrupted preparation reserves its local branch until the owner resum
 test('active direct deliveries may share a branch; an overlapping PR cannot push or delete it', async t => {
   const s = installation(t);
   try {
-    await s.invoke('workspace', ['1', 'direct-commit']);
-    const child = s.contractFile('direct-child', { number: 2 }, 'direct-merge');
+    await s.invoke('workspace', ['1', 'github-issue.commit-push']);
+    const child = s.contractFile('direct-child', { number: 2 }, 'github-issue.merge-push');
     write(child, readFileSync(child, 'utf8').replace('[git]', '[git]\npush_branch = "main/child"'));
     await assert.rejects(s.prepareContract(child), { message: 'delivery_push_branch_in_use' });
-    await s.invoke('workspace', ['2', 'direct-merge']);
-    await s.invoke('workspace', ['7', 'pr-merge']);
+    await s.invoke('workspace', ['2', 'github-issue.merge-push']);
+    await s.invoke('workspace', ['7', 'github-issue.pr-merge']);
     const storage = { path: s.target + '.gidd' };
     const direct = readTask(storage, 2);
     // Reproduce an overlapping active pair accepted before the ownership check.
@@ -1558,7 +1558,7 @@ test('SSH delivery verifies the Issue before push and implicit rebase rejects a 
   const s = installation(t);
   try {
     s.control.mergeMethod = 'rebase';
-    const file = s.contractFile('ssh', { number: 7 }, 'pr-merge');
+    const file = s.contractFile('ssh', { number: 7 }, 'github-issue.pr-merge');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
     await s.prepareContract(file);
     s.native(['remote', 'set-url', '--push', 'origin', 'git@github.com:test/repo.git']);
@@ -1580,7 +1580,7 @@ test('task HTTPS helper retrieves the recorded account without exporting its tok
     s.control.gh = nodeExecutable();
     bindings.tools.gh.path = s.control.gh;
     write(s.binding, JSON.stringify(bindings));
-    const file = s.contractFile('credentials', { number: 7 }, 'pr-merge');
+    const file = s.contractFile('credentials', { number: 7 }, 'github-issue.pr-merge');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
     const url = 'https://github.com/test/repo.git';
     s.native(['config', 'http.extraHeader', 'Authorization: fixture-global']);
@@ -1621,7 +1621,7 @@ test('direct commit keeps the main checkout and reads the saved contract', async
   const s = installation(t);
   try {
     const path = join(s.root, 'direct.toml');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 1');
     write(path, source);
@@ -1646,7 +1646,7 @@ test('task and numbered commands query local records through the CLI', async t =
     assert.deepEqual(helper.recent, []);
     assert.equal(helper.contract_template_directory, join(repo, 'skills/gidd/references/contract'));
     assert.equal(helper.templates, undefined);
-    const template = join(helper.contract_template_directory, 'direct-commit.toml');
+    const template = join(helper.contract_template_directory, 'github-issue.commit-push.toml');
     const original = readFileSync(template, 'utf8');
     const custom = original.replace(/(action = "commit",\s+authorization = "ask")/, '$1, before = "Review the staged diff"');
     const file = join(s.root, 'task.toml');
@@ -1655,7 +1655,7 @@ test('task and numbered commands query local records through the CLI', async t =
       .replace('# issue.number = 123', 'issue.number = 1');
     write(file, source);
     await s.prepareContract(file);
-    assert.deepEqual(cli('task').tasks, [{ task: '001', issue: 1, delivery_mode: 'direct-commit', target_branch: 'main' }]);
+    assert.deepEqual(cli('task').tasks, [{ task: '001', issue: 1, delivery_mode: 'github-issue.commit-push', target_branch: 'main' }]);
     assert.equal(cli('001.steps').steps_prompt, cli('001').contract.steps_prompt);
     assert.match(cli('001.steps').steps_prompt, /ask/);
     const steps = cli('001.steps').steps;

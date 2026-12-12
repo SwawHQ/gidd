@@ -1,4 +1,4 @@
-export const workingBranch = record => record.delivery?.mode === 'direct-commit' ? record.target_branch : record.branch;
+export const workingBranch = record => record.delivery?.mode === 'github-issue.commit-push' ? record.target_branch : record.branch;
 
 export const branchDetails = (expected, actual) => ({ expected_branch: expected ?? null, actual_branch: actual ?? null });
 

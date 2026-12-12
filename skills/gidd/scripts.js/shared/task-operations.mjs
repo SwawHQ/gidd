@@ -188,7 +188,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (localWorkspaceOwner(storage, { branch: current.target_branch }) ||
         (current.delivery.task && readTasks(storage).some(other => other.target_branch === current.target_branch &&
-          (other.workspace === 'target' || other.preparation && other.delivery.mode === 'direct-commit'))))
+          (other.workspace === 'target' || other.preparation && other.delivery.mode === 'github-issue.commit-push'))))
       fail('delivery_context_exists');
     if (current.delivery.task && (!checkouts.length || !same(checkouts[0].path, repository)))
       fail('delivery_target_checkout_required');
@@ -264,7 +264,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const record = dedicated && localMergeRecord(storage, localId, localState.local_workspace);
     if (dedicated && ['merge', 'cleanup'].includes(options.action)) {
       const { contract, mode } = readTaskContract(join(directory, 'contract.toml'), localState.local_workspace);
-      if (mode !== 'direct-merge.local' || !same(contract.target.repository, repository)) fail('task_invalid');
+      if (mode !== 'local-issue.merge' || !same(contract.target.repository, repository)) fail('task_invalid');
       const row = record && (await rows()).find(item => same(item.path, record.path));
       if (record && !record.preparation && !record.ready_head) {
         const reason = await inspect(row);
@@ -302,7 +302,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         const push = options.action === 'push';
         if (push && options.confirm) fail('delivery_push_confirmation_invalid');
         const { contract, mode } = readTaskContract(join(directory, 'contract.toml'), localState.local_workspace);
-        if (mode === 'direct-push.local') {
+        if (mode === 'local-issue.commit-push') {
           const result = await deliverLocalPush(repository, contract, commandContext, localState.local_workspace, row.head, push, localId);
           if (push) return report(result);
         } else if (push) fail('delivery_not_applicable');
@@ -334,7 +334,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         ...(error.details?.field ? { field: error.details.field } : {}) });
     }
     if (options.action === 'issue.check') {
-      if (mode.endsWith('.local')) fail('delivery_not_applicable');
+      if (mode.startsWith('local-issue.')) fail('delivery_not_applicable');
       return report(await issueCheck(directory, contract));
     }
     if (dedicated) {
@@ -352,9 +352,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
           expected_branch: localState.local_workspace.branch, actual_branch: checkout?.branch ?? null,
         } });
     }
-    if (options.action === 'steps') return report({ task: options.taskId, ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }), ...(mode.endsWith('.local') ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
+    if (options.action === 'steps') return report({ task: options.taskId, ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }), ...(mode.startsWith('local-issue.') ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
       steps: contract.steps.map(step => {
-        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(mode.endsWith('.local') && { cleanup: 'cleanup', push: 'push', direct_merge: 'merge' }) }[step.action];
+        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(mode.startsWith('local-issue.') && { cleanup: 'cleanup', push: 'push', direct_merge: 'merge' }) }[step.action];
         return command ? { ...step, command: 'gidd ' + localId + '.' + command } : step;
       }) });
     if (dedicated) return report({ directory, contract, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
@@ -399,7 +399,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (!issue) {
         const workspace = state.local_workspace;
         if (!workspace) return [{ ...identity, state: 'local' }];
-        const mode = workspace.work_branch ? 'direct-merge.local' : workspace.push ? 'direct-push.local' : 'direct-commit.local';
+        const mode = workspace.work_branch ? 'local-issue.merge' : workspace.push ? 'local-issue.commit-push' : 'local-issue.commit';
         return [{ ...identity, state: workspace.work_branch && !workspace.id ? 'preparing' : 'assigned',
           delivery_mode: mode, target_branch: workspace.branch, work_branch: workspace.work_branch }];
       }
@@ -457,7 +457,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const missingCopy = !existsSync(issuePath(storage, task.issue));
       const issue = await readIssue(connection, task.issue, { document: missingCopy || Boolean(storage.registrationId) });
       if (issue.state !== 'open') fail('issue_closed');
-      if (task.delivery.mode === 'direct-commit' && registration.tasks.some(item => item.workspace === 'target'))
+      if (task.delivery.mode === 'github-issue.commit-push' && registration.tasks.some(item => item.workspace === 'target'))
         fail('delivery_context_exists');
       await checkWorkspaceBranches(repository, task, registration.tasks, git, connection, storage);
       if (storage.registrationId) registrationIssueSync = compareIssueCopy(taskDirectory(storage, task.issue), issue,
@@ -599,7 +599,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (!dedicated.length) fail('delivery_context_required');
     const result = await worktree({ action: 'show', path: dedicated[0].path });
-    if (!result.record.delivery || result.record.delivery.mode === 'direct-commit') fail('delivery_context_required');
+    if (!result.record.delivery || result.record.delivery.mode === 'github-issue.commit-push') fail('delivery_context_required');
     const record = result.record;
     if (!record.branch || !record.target_branch || !oid(record.start_commit)) fail('delivery_context_invalid');
     if (options.action !== 'cleanup' && record.ready_head) fail('workspace_released');
@@ -702,7 +702,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (task.workspace || dedicatedTasks().length) fail('issue_registered');
       // Task registration owns the plan. Preparation only adds resources.
       const { delivery, target_branch: base } = task, mode = delivery.mode;
-      const branch = mode === 'direct-commit' ? null : task.contract.git?.work_branch ?? `gidd-issue-${options.issue}`;
+      const branch = mode === 'github-issue.commit-push' ? null : task.contract.git?.work_branch ?? `gidd-issue-${options.issue}`;
       const tasks = readTasks(storage, (id, owner, edited) => {
         const warning = editedBranchWarning(task, id, owner, edited);
         if (warning) contractWarnings.push(warning);
@@ -710,7 +710,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       checkPushBranchOwner(task, tasks, storage);
       await refHead(base);
       // Reject occupied resources before any preparation-time target update.
-      if (delivery.mode === 'direct-commit') {
+      if (delivery.mode === 'github-issue.commit-push') {
         if (!same(await git(cwd, ['rev-parse', '--show-toplevel']), repository)) fail('task_entry_required');
         if (tasks.some(item => item.workspace === 'target')) fail('delivery_context_exists');
       } else {
@@ -731,8 +731,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
       let start;
       if (!task.preparation) {
         const incoming = await issueConnection.branchHead(delivery.remote.fetch.branch, 'fetch');
-        if (mode === 'pr-merge' && !await issueConnection.branchHead(base)) fail('delivery_remote_target_missing');
-        if (!incoming && mode === 'pr-merge') fail('delivery_remote_target_missing');
+        if (mode === 'github-issue.pr-merge' && !await issueConnection.branchHead(base)) fail('delivery_remote_target_missing');
+        if (!incoming && mode === 'github-issue.pr-merge') fail('delivery_remote_target_missing');
         const previous = await entryHead();
         task.preparation = { start_commit: incoming ?? previous, previous_commit: previous,
           ...(incoming ? { reference: 'refs/gidd/delivery/' + randomUUID() } : {}) };
@@ -754,7 +754,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         await fastForwardTarget(issueConnection, base, actual, start);
       }
       if (await entryHead() !== start) fail('delivery_target_changed');
-      if (delivery.mode === 'direct-commit') {
+      if (delivery.mode === 'github-issue.commit-push') {
         // The entry checkout and target branch persist across tasks. Only the
         // prior delivery record blocks preparation; its validity is not implied.
         task.workspace = 'target';
@@ -796,7 +796,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const verifyIssue = (localOnly = false) => checkDeliveryIssue(localOnly ? cleanupDirectory() : taskDirectory(commandContext.storage, task.issue), task,
       { localOnly, execute, signal });
     if (options.action === 'pr-create') {
-      if (current.delivery.mode !== 'pr-merge') fail('delivery_not_applicable');
+      if (current.delivery.mode !== 'github-issue.pr-merge') fail('delivery_not_applicable');
       checkPushBranchOwner(task, readTasks(storage), storage);
       const head = await refHead(current.branch);
       if (!await ancestor(current.start_commit, head)) fail('delivery_history_changed');
@@ -811,13 +811,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const method = task.contract.git?.merge_method ?? 'merge';
       const { message } = options;
       if (method === 'rebase' && message) fail('invalid_arguments');
-      if (current.delivery.mode === 'direct-commit' || current.delivery.mode === 'direct-merge' && method === 'rebase') fail('delivery_not_applicable');
-      await verifyIssue(current.delivery.mode === 'direct-merge');
+      if (current.delivery.mode === 'github-issue.commit-push' || current.delivery.mode === 'github-issue.merge-push' && method === 'rebase') fail('delivery_not_applicable');
+      await verifyIssue(current.delivery.mode === 'github-issue.merge-push');
       if (current.reason) fail(current.reason);
       const source = await refHead(current.branch);
       if (!await ancestor(current.start_commit, source)) fail('delivery_history_changed');
       const mergedReport = fields => report({ ...summary, state: 'assigned', ...fields });
-      if (current.delivery.mode === 'pr-merge') {
+      if (current.delivery.mode === 'github-issue.pr-merge') {
         if (task.published_head !== source) fail('pr_push_required');
         const connection = await prConnection(repository, execute, signal, { ...current, github_account: task.github_account });
         const result = await connection.merge(current, source, { method, message });
@@ -827,14 +827,14 @@ export async function executeTaskOperation(repository, options, { execute, signa
       return await mergeIntoTarget(current, source, method, message, saveMerge, mergedReport);
     }
     if (options.action === 'push') {
-      if (options.confirm && current.delivery.mode !== 'pr-merge') fail('delivery_push_confirmation_invalid');
+      if (options.confirm && current.delivery.mode !== 'github-issue.pr-merge') fail('delivery_push_confirmation_invalid');
       checkPushBranchOwner(task, readTasks(storage), storage);
       await verifyIssue();
-      const branch = current.delivery.mode === 'pr-merge' ? current.branch : current.target_branch;
+      const branch = current.delivery.mode === 'github-issue.pr-merge' ? current.branch : current.target_branch;
       const destination = task.contract.git?.push_branch ?? branch;
       const head = await refHead(branch);
       if (!await ancestor(current.start_commit, head)) fail('delivery_history_changed');
-      if (current.delivery.mode === 'direct-merge') {
+      if (current.delivery.mode === 'github-issue.merge-push') {
         const source = await refHead(current.branch);
         const commit = await localDeliveryCommit(current, source, head, args => git(repository, args));
         if (current.local_merge && !current.local_merge.commit) saveMerge({ head: source, commit });
@@ -842,7 +842,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const connection = await repositoryConnection(repository, { execute, signal, record: current });
       const ref = 'refs/heads/' + destination;
       const args = ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no'];
-      if (current.delivery.mode === 'pr-merge') {
+      if (current.delivery.mode === 'github-issue.pr-merge') {
         const previous = task.published_head;
         const remote = await connection.branchHead(destination);
         const pending = task.pending_push;
@@ -887,7 +887,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       return report({ ...summary, pushed_branch: destination, pushed_commit: head });
     }
     if (options.action === 'target-sync') {
-      if (current.delivery.mode !== 'pr-merge') fail('delivery_not_applicable');
+      if (current.delivery.mode !== 'github-issue.pr-merge') fail('delivery_not_applicable');
       const source = await refHead(current.branch);
       if (!await ancestor(current.start_commit, source)) fail('delivery_history_changed');
       const connection = await prConnection(repository, execute, signal, { ...current, github_account: task.github_account });
@@ -907,15 +907,15 @@ export async function executeTaskOperation(repository, options, { execute, signa
       try {
         // Direct commit keeps the caller's files; normal edits do not block
         // verification and closure of already published commits.
-        if (current.reason && !(current.delivery.mode === 'direct-commit' && current.reason === 'worktree_dirty')) fail(current.reason);
+        if (current.reason && !(current.delivery.mode === 'github-issue.commit-push' && current.reason === 'worktree_dirty')) fail(current.reason);
         const target = await refHead(current.target_branch);
         const source = current.branch ? await refHead(current.branch) : null;
         if (!await ancestor(current.start_commit, source ?? target) || !await ancestor(current.start_commit, target))
           fail('delivery_history_changed');
-        const connection = current.delivery.mode === 'pr-merge'
+        const connection = current.delivery.mode === 'github-issue.pr-merge'
           ? await prConnection(repository, execute, signal, { ...current, github_account: task.github_account })
           : await repositoryConnection(repository, { execute, signal, github: true, record: current });
-        const proof = current.delivery.mode === 'pr-merge' ? await connection.proof(current, source) : null;
+        const proof = current.delivery.mode === 'github-issue.pr-merge' ? await connection.proof(current, source) : null;
         if (source && !proof) {
           const commit = await localDeliveryCommit(current, source, target, args => git(repository, args));
           if (current.local_merge && !current.local_merge.commit) saveMerge({ head: source, commit });
@@ -946,16 +946,16 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (options.action === 'cleanup') {
       const confirmation = cleanupCheck();
-      if (confirmation && current.delivery.mode !== 'direct-commit') return report(confirmation);
-      if (current.delivery.mode === 'pr-merge') checkPushBranchOwner(task, readTasks(storage), storage);
-      if (current.delivery.mode !== 'pr-merge') {
+      if (confirmation && current.delivery.mode !== 'github-issue.commit-push') return report(confirmation);
+      if (current.delivery.mode === 'github-issue.pr-merge') checkPushBranchOwner(task, readTasks(storage), storage);
+      if (current.delivery.mode !== 'github-issue.pr-merge') {
         const connection = await repositoryConnection(repository, { execute, signal, record: current });
         await withRemoteTarget(connection, task.contract.git?.push_branch ?? current.target_branch, async incoming => {
           const delivered = await refHead(current.target_branch);
           if (!await ancestor(delivered, incoming)) fail('delivery_target_not_pushed');
         });
       }
-      if (current.delivery.mode === 'direct-commit') {
+      if (current.delivery.mode === 'github-issue.commit-push') {
         const checkout = (await rows()).find(row => same(row.path, repository));
         requireWorkingBranch(current, checkout);
         const reason = await inspect(checkout);
