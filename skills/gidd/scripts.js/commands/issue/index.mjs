@@ -1,9 +1,11 @@
-import { validTaskId, taskState } from '../../shared/task-directory.mjs';
+import { validTaskId, taskState, updateState, localWorkspaceOwner, changedLocalContract } from '../../shared/task-directory.mjs';
 import { issueDocument } from '../../shared/local-tasks.mjs';
 import { pendingReplacements } from '../../shared/task-replacements.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { readTaskContract } from '../../shared/task-contract.mjs';
+import { inspectWorkspace } from '../../shared/workspace-state.mjs';
+import { parseList } from '../../shared/git-worktrees.mjs';
+import { inspectContractRepository, readTaskContract } from '../../shared/task-contract.mjs';
 import { sameRepositoryPath } from '../../shared/repository-command.mjs';
 import { createIssue } from '../../shared/issues.mjs';
 import { recordPublishedIssue } from '../../shared/issue-sync.mjs';
@@ -37,7 +39,7 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     const pending = pendingReplacements({ path: repository + '.gidd' }).find(row => row.task === localId);
     if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
   }
-  const { contract, mode, path: source, text: contractText, sha256 } = readTaskContract(file);
+  const { contract, mode, path: source, text: contractText, sha256 } = readTaskContract(file, taskState(dirname(file)).local_workspace);
   if (repository && !sameRepositoryPath(repository, contract.target.repository)) throw new Error('repository_root_mismatch');
   repository = resolve(contract.target.repository);
   options = { contract, contractText, mode, issue: contract.github?.issue?.number };
@@ -49,6 +51,24 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     storage.registrationId = localId;
     if (!contract.steps.some(step => step.action === (publish ? 'issue_push' : 'workspace_prepare'))) throw new Error('delivery_not_applicable');
     const state = taskState(dirname(source));
+    if (state.local_workspace && state.local_workspace.contract_sha256 !== sha256) throw changedLocalContract(dirname(source));
+    if (!publish && !state.local_workspace && state.workspace !== 'target' && contract.workspace === 'target' && localWorkspaceOwner(storage, { except: localId })) throw new Error('delivery_context_exists');
+    if (mode === 'direct-commit.local') {
+      const pending = readCreatePending(storage);
+      if (state.issue || state.issue_sync || (pending && sameRepositoryPath(pending.source, source)))
+        throw new Error('issue_binding_mismatch');
+      if (issueDocument(dirname(source)).template) throw new Error('draft_issue_invalid');
+      if (!sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository)) throw new Error('task_entry_required');
+      await inspectContractRepository(contract, context.git);
+      if (!state.local_workspace && readTasks(storage).some(row => row.workspace === 'target' || row.preparation && row.delivery.mode === 'direct-commit')) throw new Error('delivery_context_exists');
+      const checkout = parseList(await context.git(repository, ['worktree', 'list', '--porcelain', '-z']))
+        .find(row => sameRepositoryPath(row.path, repository));
+      const reason = await inspectWorkspace(checkout, { git: context.git, common: storage.common, same: sameRepositoryPath });
+      if (reason && reason !== 'worktree_dirty') throw new Error(reason);
+      await context.git(repository, ['rev-parse', '--verify', 'HEAD^{commit}']);
+      if (!state.local_workspace) updateState(dirname(source), { registered_contract_text: contractText, local_workspace: { branch: contract.target.branch, contract_sha256: sha256 } });
+      return { schema: 'gidd.task-command/v1', status: 'ready', task: localId, workspace: repository, target_branch: contract.target.branch };
+    }
     const bound = state.issue;
     if (state.issue_sync && state.issue_sync.number !== (options.issue ?? bound)) throw new Error('issue_binding_mismatch');
     if (bound && options.issue && options.issue !== bound) throw new Error('issue_registered');

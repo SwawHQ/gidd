@@ -13,7 +13,7 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd <任务编号>                               #查看任务和工作区的本地状态
   gidd <任务编号>.steps                         #检查 issue.md 格式，列出合同步骤、授权和命令
   gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
-  gidd <任务编号>.workspace.prepare              #按合同为已关联 Issue 准备工作区
+  gidd <任务编号>.workspace.prepare             #按任务合同准备工作区
   gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地
   gidd <任务编号>.issue.push                    #首次发布 Issue，或更新已关联 Issue
   gidd <任务编号>.push                          #按交付模式推送工作分支或任务目标分支

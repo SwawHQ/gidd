@@ -13,7 +13,7 @@ GIDD (Windows x64 / PowerShell 5.1)
   gidd <task-id>                                            #Show local task and workspace state
   gidd <task-id>.steps                                      #Check issue.md format and list contract steps, permissions and commands
   gidd <task-id>.issue.check [--sync]                       #Compare Issue copies; --sync applies safe local updates
-  gidd <task-id>.workspace.prepare                           #Prepare the workspace for the linked Issue
+  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
   gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task
   gidd <task-id>.issue.push                                 #Publish a new Issue or update the linked Issue
   gidd <task-id>.push                                       #Push the working branch or task target branch by delivery mode

@@ -6,7 +6,7 @@ import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 
 const templates = join(repo, 'skills/gidd/references/contract');
 
-for (const mode of ['direct-commit', 'direct-merge', 'pr-merge']) test(mode + ' requires the template action order when reading TOML', () => {
+for (const mode of ['direct-commit', 'direct-merge', 'pr-merge', 'direct-commit.local']) test(mode + ' requires the template action order when reading TOML', () => {
   const f = fixture();
   try {
     const file = join(f.root, 'contract.toml');

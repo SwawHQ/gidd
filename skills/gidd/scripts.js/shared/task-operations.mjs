@@ -1,7 +1,7 @@
 import { resolveLanguage } from './language.mjs';
 import { cleanupLocalTask } from './local-task-cleanup.mjs';
 import { issueDocument, newLocalTask, taskNotes } from './local-tasks.mjs';
-import { activeTaskIds, taskState, updateState } from './task-directory.mjs';
+import { activeTaskIds, localWorkspaceOwner, taskState, updateState } from './task-directory.mjs';
 import { pendingReplacements, authorizeReplacement, recoverReplacements, discardReplacement, interruptedDiscards } from './task-replacements.mjs';
 import { readTaskContract } from './task-contract.mjs';
 import { existsSync, unlinkSync } from 'node:fs';
@@ -152,7 +152,17 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const directory = localDirectory || taskDirectory(storage, options.issue);
     plainPath(directory);
     if (!existsSync(directory)) fail('task_required');
-    if (options.action === 'cleanup') return { schema, ...cleanupLocalTask(storage, localId, options.confirm) };
+    if (options.action === 'cleanup') {
+      let checkout;
+      if (localState?.local_workspace) {
+        const row = (await rows()).find(row => same(row.path, repository));
+        if (row?.branch !== localState.local_workspace.branch) fail('delivery_target_branch_mismatch');
+        const reason = await inspectWorkspace(row, { git, common, same });
+        if (reason && reason !== 'worktree_dirty') fail(reason);
+        checkout = await dirtyCheckoutVersion(repository, git, true);
+      }
+      return { schema, ...cleanupLocalTask(storage, localId, options.confirm, checkout) };
+    }
     if (['ref', 'note'].includes(options.action)) {
       if (localState?.issue) registeredTask(directory, localState);
       else if (!localDirectory) readTask(storage, options.issue);
@@ -165,7 +175,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const file = join(directory, 'contract.toml');
     let contract;
     try {
-      contract = readTaskContract(file).contract;
+      contract = readTaskContract(file, localState?.local_workspace).contract;
       if (!same(contract.target.repository, repository)) throw new Error('repository_root_mismatch');
     } catch (error) {
       if (options.action === 'issue.check') throw error;
@@ -176,13 +186,23 @@ export async function executeTaskOperation(repository, options, { execute, signa
         helper: 'gidd task.new.helper', next: 'gidd ' + localId + '.steps',
         ...(error.details?.field ? { field: error.details.field } : {}) });
     }
-    if (options.action === 'issue.check') return report(await issueCheck(directory, contract));
+    if (options.action === 'issue.check') {
+      if (!contract.push_from) fail('delivery_not_applicable');
+      return report(await issueCheck(directory, contract));
+    }
+    if (localState?.local_workspace) {
+      const checkout = (await rows()).find(row => same(row.path, repository));
+      if (checkout?.branch !== localState.local_workspace.branch)
+        throw Object.assign(new Error('delivery_target_branch_mismatch'), { details: {
+          expected_branch: localState.local_workspace.branch, actual_branch: checkout?.branch ?? null,
+        } });
+    }
     if (options.action === 'steps') return report({ task: options.taskId, ...await issueCheck(directory, contract), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
       steps: contract.steps.map(step => {
-        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare' }[step.action];
+        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(!contract.push_from && { cleanup: 'cleanup' }) }[step.action];
         return command ? { ...step, command: 'gidd ' + localId + '.' + command } : step;
       }) });
-    return report({ directory, contract });
+    return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
   }
   if (options.action === 'list') {
     const seen = new Set(), stateWarnings = [];
@@ -211,7 +231,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       let record;
       try {
         if (issue) record = registeredTask(directory, state);
-        else readTaskContract(path);
+        else readTaskContract(path, state.local_workspace);
       } catch (error) {
         if (error.message === 'task_invalid' && error.details?.problem !== 'contract_hash_mismatch')
           return [{ ...identity, state: 'invalid_state', details: { code: error.message, path: join(directory, 'state.json') } }];
@@ -220,7 +240,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
             error.details?.problem !== 'contract_hash_mismatch') throw error;
         return [{ ...identity, state: 'invalid_contract', details: { code: error.message, ...error.details, path } }];
       }
-      if (!issue) return [{ ...identity, state: 'local' }];
+      if (!issue) return [{ ...identity, state: state.local_workspace ? 'assigned' : 'local', ...(state.local_workspace && { delivery_mode: 'direct-commit.local', target_branch: state.local_workspace.branch }) }];
       return [{ task: id, issue, ...(pr ? { pr } : {}), delivery_mode: record.delivery.mode, target_branch: record.target_branch,
         ...(state.cleanup_pending ? { state: 'cleanup_pending', next: 'gidd ' + id + '.cleanup' } : {}) }];
     });
@@ -580,6 +600,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
         // Reject a rewind or divergence before any target mutation.
         if (await ancestor(start, actual)) { await finishPreparation(); fail('delivery_target_ahead'); }
         if (!await ancestor(actual, start)) { await finishPreparation(); fail('delivery_target_diverged'); }
+        if (localWorkspaceOwner(storage, { branch: base })) {
+          await finishPreparation();
+          fail('delivery_context_exists');
+        }
         await fastForwardTarget(issueConnection, base, actual, start);
       }
       if (await entryHead() !== start) fail('delivery_target_changed');
@@ -672,6 +696,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
           return mergedReport({ merged: true, target_head: previous, merge_commit: commit, already_merged: true });
         }
       }
+      if (localWorkspaceOwner(storage, { branch: current.target_branch })) fail('delivery_context_exists');
       if (method === 'squash' || planned && !planned.commit) {
         if (!checkouts.length) fail('delivery_target_checkout_required');
         const checkout = checkouts[0];
@@ -807,6 +832,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         const previous = await refHead(current.target_branch);
         if (await ancestor(incoming, previous)) return report({ ...summary, target_head: previous, updated: false, pr: proof.number });
         if (!await ancestor(previous, incoming)) fail('delivery_target_not_fast_forward');
+        if (localWorkspaceOwner(storage, { branch: current.target_branch })) fail('delivery_context_exists');
         await fastForwardTarget(connection, current.target_branch, previous, incoming);
         return report({ ...summary, target_head: incoming, updated: true, pr: proof.number });
       });

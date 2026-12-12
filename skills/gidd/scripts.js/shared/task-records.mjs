@@ -240,6 +240,7 @@ export function taskReferences(storage) {
       else {
         const snapshot = readTaskContract(path);
         if (source === 'archive' && snapshot.sha256 !== record.contract_sha256) continue;
+          if (record.local_workspace && snapshot.sha256 !== record.local_workspace.contract_sha256) continue;
       }
     } catch (error) {
       if (error.message === 'data_record_invalid' || ['EACCES', 'EPERM'].includes(error.code)) continue;
@@ -278,6 +279,15 @@ export function finishRemoval(storage, id) {
   rmdirSync(directory);
 }
 
+export function moveToTaskArchive(storage, directory, id) {
+  const root = join(storage.path, 'archive');
+  plainPath(root);
+  mkdirSync(root, { recursive: true });
+  const destination = join(root, id + '-' + Date.now() + '-' + randomUUID());
+  renameSync(directory, destination);
+  return destination;
+}
+
 export function removeTask(storage, issue, { archive = false } = {}) {
   const directory = taskDirectory(storage, issue);
   readTask(storage, issue);
@@ -293,12 +303,7 @@ export function removeTask(storage, issue, { archive = false } = {}) {
   for (const name of readdirSync(directory)) if (name !== 'state.json' && name !== 'contract.toml' && !(archive && name === 'notes.json'))
     rmSync(join(directory, name), { recursive: true });
   if (archive) {
-    const root = join(storage.path, 'archive');
-    plainPath(root);
-    mkdirSync(root, { recursive: true });
-    const destination = join(root, basename(directory) + '-' + Date.now() + '-' + randomUUID());
-    // A crash after the move leaves the full, readable snapshot in the archive.
-    renameSync(directory, destination);
+    const destination = moveToTaskArchive(storage, directory, basename(directory));
     const { reference, contract_sha256 } = taskState(destination);
     atomicWrite(join(destination, 'state.json'), JSON.stringify({ reference, contract_sha256 }) + '\n');
     return;

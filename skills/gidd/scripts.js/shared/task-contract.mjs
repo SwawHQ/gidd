@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { changedLocalContract } from './task-directory.mjs';
+import { dirname, resolve } from 'node:path';
 import { parse } from '../vendor/toml.mjs';
 import { plainPath } from './storage.mjs';
 import { parseList } from './git-worktrees.mjs';
@@ -15,7 +16,7 @@ export function readContractSchema() {
   // Only the shipped top-level tables and delivery plans use relative file references.
   const load = rule => {
     if (!rule.$ref) return rule;
-    if (!/^[a-z-]+\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
+    if (!/^[a-z-]+(?:\.local)?\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
     return JSON.parse(readFileSync(new URL(rule.$ref, entry), 'utf8'));
   };
   for (const key of Object.keys(root.properties)) root.properties[key] = load(root.properties[key]);
@@ -26,7 +27,7 @@ function invalid(field) {
   throw Object.assign(new Error('task_contract_invalid'), { details: { field } });
 }
 
-// Use the field constraints and the three fixed plans directly from the shipped schema.
+// Use the field constraints and the fixed plans directly from the shipped schema.
 function check(value, rule, path) {
   if (rule === false || ('const' in rule && value !== rule.const) ||
       (rule.enum && !rule.enum.includes(value))) invalid(path);
@@ -44,7 +45,7 @@ function check(value, rule, path) {
   if (rule.$ref) check(value, schema.$defs[rule.$ref.split('/').pop()], path);
 }
 
-export function readTaskContract(file) {
+export function readTaskContract(file, localWorkspace) {
   const path = resolve(file);
   plainPath(path);
   let bytes;
@@ -54,12 +55,15 @@ export function readTaskContract(file) {
     bytes = readFileSync(path);
     if (bytes.length > 1024 * 1024) throw new Error();
   } catch (error) {
+    if (localWorkspace && error.code === 'ENOENT') throw changedLocalContract(dirname(path));
     throw Object.assign(new Error('task_contract_unreadable'), { details: { path, problem: error.code === 'ENOENT' ? 'missing' : 'unreadable' } });
   }
-  return parseContractSnapshot(bytes, path);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  if (localWorkspace && sha256 !== localWorkspace.contract_sha256) throw changedLocalContract(dirname(path));
+  return parseContractSnapshot(bytes, path, sha256);
 }
 
-export function parseContractSnapshot(bytes, path) {
+export function parseContractSnapshot(bytes, path, sha256 = createHash('sha256').update(bytes).digest('hex')) {
   let contract;
   try {
     contract = parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -67,7 +71,7 @@ export function parseContractSnapshot(bytes, path) {
   if (Object.keys(contract).length === 0)
     throw Object.assign(new Error('task_contract_invalid'), { details: { path, problem: 'empty' } });
   const mode = validateTaskContract(contract);
-  return { contract, mode, path, text: bytes.toString('utf8'), sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { contract, mode, path, text: bytes.toString('utf8'), sha256 };
 }
 
 // Registration and recovery must validate the same contract, including saved snapshots.
@@ -75,8 +79,11 @@ export function validateTaskContract(contract) {
   schema ??= readContractSchema();
   check(contract, schema, 'contract');
   const { git = {}, steps, workspace, push_from } = contract;
-  const plan = schema.oneOf.find(({ properties: p }) => workspace === p.workspace.const && push_from === p.push_from.const);
+  const plan = schema.oneOf.find(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
   if (!plan) invalid('push_from');
+  for (const [key, rule] of Object.entries(plan.properties)) {
+    if (rule === false && Object.hasOwn(contract, key)) invalid(key);
+  }
   const { prefixItems: rules, minItems, maxItems } = plan.properties.steps;
   if (steps.length < minItems || steps.length > maxItems) invalid('steps');
   const stepRule = schema.$defs.step;
@@ -101,6 +108,7 @@ export async function inspectContractRepository(contract, git) {
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !sameRepositoryPath(main.path, repository)) invalid('target.repository');
   if (main.branch !== branch) invalid('target.branch');
+  if (!contract.push_from) return;
   const options = contract.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
   const deviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;

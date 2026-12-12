@@ -27,6 +27,21 @@ export function taskState(directory) {
   }
 }
 
+export function localWorkspaceOwner(storage, { except, branch } = {}) {
+  return activeTaskIds(storage).find(id => {
+    if (id === except) return false;
+    const workspace = taskState(join(storage.path, 'tasks', id)).local_workspace;
+    return workspace && (branch === undefined || workspace.branch === branch);
+  });
+}
+
+export function changedLocalContract(directory) {
+  return Object.assign(new Error('task_invalid'), { details: {
+    problem: 'contract_hash_mismatch', path: join(directory, 'contract.toml'),
+    hint: '请用同目录 state.json 的 registered_contract_text 字符串原文恢复 contract.toml，再重试。',
+  } });
+}
+
 export function updateState(directory, fields) {
   atomicWrite(join(directory, 'state.json'), JSON.stringify({ ...taskState(directory), ...fields }) + '\n');
 }

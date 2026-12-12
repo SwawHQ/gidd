@@ -16,6 +16,8 @@
 
 **交付模式**：任务合同约定的交付方式。`direct-commit` 在任务目标分支直接提交，`direct-merge` 在本地合并工作分支，`pr-merge` 通过 PR 合并。
 
+`direct-commit.local` 使用主工作区，在任务目标分支直接提交。需求和验收项保存在任务目录的 `issue.md` 中，整个流程只需本地 Git。
+
 **本地需求文件**：任务目录中的 `issue.md`，用于填写需求和验收项。尚未关联 GitHub Issue 时也可编写。
 
 **关联 Issue**：已与本地任务绑定的 GitHub Issue。可用 `gidd <任务编号>.issue.check` 比对本地需求文件和关联 Issue。

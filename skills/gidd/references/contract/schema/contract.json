@@ -6,7 +6,6 @@
   "required": [
     "schema",
     "workspace",
-    "push_from",
     "steps",
     "target"
   ],
@@ -154,6 +153,9 @@
     },
     {
       "$ref": "pr-merge.json"
+    },
+    {
+      "$ref": "direct-commit.local.json"
     }
   ]
 }

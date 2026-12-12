@@ -22,10 +22,10 @@ test('task contracts keep the existing delivery and authorization rules', () => 
     assert.equal(schema.properties[key], undefined);
     assert.equal(schema.required.includes(key), false);
   }
-  for (const key of ['workspace', 'push_from', 'steps']) assert.ok(schema.required.includes(key), key);
+  for (const key of ['workspace', 'steps']) assert.ok(schema.required.includes(key), key);
   assert.equal(schema.properties.steps.type, 'array');
   assert.equal(schema.properties.steps.items.$ref, '#/$defs/step');
-  assert.equal(schema.oneOf.length, deliveryModeNames.length);
+  assert.equal(schema.oneOf.length, deliveryModeNames.length + 1);
   const stepSchema = schema.$defs.step, grants = schema.$defs.authorization.enum;
   assert.deepEqual(grants, ['auto', 'ask']);
   assert.deepEqual(stepSchema.required, ['action', 'authorization']);

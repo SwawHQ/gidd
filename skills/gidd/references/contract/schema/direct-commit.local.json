@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "direct-commit.local",
+  "properties": {
+    "workspace": {
+      "const": "target"
+    },
+    "push_from": false,
+    "steps": {
+      "minItems": 8,
+      "maxItems": 8,
+      "prefixItems": [
+        {
+          "properties": {
+            "action": {
+              "const": "issue_write"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_confirm"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "workspace_prepare"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "development"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "internal_acceptance"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "add"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "commit"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "cleanup"
+            }
+          }
+        }
+      ]
+    },
+    "git": false,
+    "github": false
+  }
+}

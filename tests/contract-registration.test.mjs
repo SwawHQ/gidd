@@ -27,6 +27,164 @@ function writeFixtureTask(storage, issue, { contract, ...state }) {
   write(taskPath(storage, issue), JSON.stringify(state));
 }
 
+test('direct-commit.local completes in a repository without remotes', async t => {
+  const s = installation(t);
+  try {
+    s.native(['remote', 'remove', 'origin']);
+    const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
+    delete bindings.tools.gh;
+    write(s.binding, JSON.stringify(bindings));
+    assert.equal(s.native(['remote']), '');
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Local delivery\n\nCommit the acceptance change.');
+    const steps = cli(id + '.steps').steps;
+    assert.ok(steps.every(step => step.authorization === 'ask'));
+    assert.equal(steps.at(-1).command, 'gidd ' + id + '.cleanup');
+    const prepare = cli(id + '.workspace.prepare');
+    assert.equal(prepare.code, 0, JSON.stringify(prepare));
+    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-commit.local');
+    const other = cli('task.new');
+    write(other.contract_path, readFileSync(s.contractFile('remote-task', { number: 1 })));
+    assert.equal(cli(other.task + '.workspace.prepare').details.code, 'delivery_context_exists');
+    write(join(s.target, 'tracked.txt'), 'local acceptance');
+    assert.equal(readFileSync(join(s.target, 'tracked.txt'), 'utf8'), 'local acceptance');
+    s.native(['add', 'tracked.txt']);
+    s.native(['commit', '-m', 'local acceptance']);
+    const head = s.native(['rev-parse', 'HEAD']);
+    write(join(s.target, 'remaining.txt'), 'keep');
+    const preview = cli(id + '.cleanup');
+    assert.equal(preview.status, 'confirmation_required');
+    write(join(s.target, 'remaining.txt'), 'updated');
+    const changed = cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1));
+    assert.notEqual(changed.next, preview.next);
+    assert.equal(cli(id + '.cleanup', '--confirm', changed.next.split(' ').at(-1)).status, 'success');
+    assert.equal(s.native(['rev-parse', 'HEAD']), head);
+    assert.equal(readFileSync(join(s.target, 'remaining.txt'), 'utf8'), 'updated');
+    assert.equal(existsSync(task.directory), false);
+  } finally { await s.dispose(); }
+});
+
+test('local checkout protects its contract and permits preparation without a fast-forward', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    const original = stringify(contract);
+    write(task.contract_path, original);
+    write(task.issue_path, '# Local delivery\n\nVerify local ownership.');
+    const marker = join(s.target, '.git', 'MERGE_HEAD');
+    write(marker, s.initial + '\n');
+    assert.equal(cli(id + '.workspace.prepare').details.code, 'worktree_operation_in_progress');
+    unlinkSync(marker);
+    assert.equal(cli(id + '.workspace.prepare').code, 0);
+    for (const text of ['', '[broken']) {
+      write(task.contract_path, text);
+      for (const command of [id, id + '.steps', id + '.workspace.prepare']) {
+        const error = cli(command).details;
+        assert.equal(error.problem, 'contract_hash_mismatch');
+        assert.match(error.hint, /registered_contract_text/);
+      }
+      assert.equal(cli('task').tasks.find(row => row.task === id).state, 'invalid_contract');
+    }
+    write(task.contract_path, original);
+    s.native(['switch', '-c', 'elsewhere']);
+    for (const command of [id, id + '.steps']) {
+      const error = cli(command).details;
+      assert.equal(error.code, 'delivery_target_branch_mismatch');
+      assert.equal(error.actual_branch, 'elsewhere');
+    }
+    s.native(['switch', 'main']);
+    assert.equal(cli(id).code, 0);
+    write(task.contract_path, original + '\n# edited');
+    const failure = cli(id + '.cleanup');
+    assert.equal(failure.details.problem, 'contract_hash_mismatch');
+    assert.match(failure.details.hint, /registered_contract_text/);
+    write(task.contract_path, JSON.parse(readFileSync(join(task.directory, 'state.json'))).registered_contract_text);
+    assert.equal(readFileSync(task.contract_path, 'utf8'), original);
+    assert.equal((await s.invoke('workspace', [2])).status, 'success');
+    const ahead = s.advanceRemote();
+    await assert.rejects(s.invoke('workspace', [8]), /delivery_context_exists/);
+    assert.equal(s.native(['rev-parse', 'HEAD']), s.initial);
+    const preview = cli(id + '.cleanup');
+    assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).code, 0);
+    assert.equal((await s.invoke('workspace', [8])).status, 'success');
+    assert.equal(s.native(['rev-parse', 'HEAD']), ahead);
+  } finally { await s.dispose(); }
+});
+
+for (const action of ['merge', 'target-sync']) test(action + ' respects local ownership only for target updates', async t => {
+  const s = installation(t);
+  try {
+    const sync = action === 'target-sync';
+    const { workspace } = sync ? await s.delivery() : { workspace: await s.invoke('workspace', [2]) };
+    const path = workspace.workspace.path;
+    if (!sync) s.change(path);
+    const deliver = () => s.invoke(action, [sync ? '7' : '2'], path);
+    const cli = taskCli(s.target);
+    const acquire = () => {
+      const task = cli('task.new');
+      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+      contract.target.repository = s.target;
+      write(task.contract_path, stringify(contract));
+      write(task.issue_path, '# Local task\n\nKeep the main checkout stable.');
+      assert.equal(cli(task.task + '.workspace.prepare').code, 0);
+      return task.task;
+    };
+    const id = acquire();
+    await assert.rejects(deliver(), /delivery_context_exists/);
+    assert.equal(s.native(['rev-parse', 'HEAD']), s.initial);
+    const preview = cli(id + '.cleanup');
+    assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+    assert.equal((await deliver()).status, 'success');
+    const head = s.native(['rev-parse', 'HEAD']);
+    assert.notEqual(head, s.initial);
+    acquire();
+    const repeated = await deliver();
+    assert.equal(sync ? repeated.updated : repeated.already_merged, !sync);
+    assert.equal(s.native(['rev-parse', 'HEAD']), head);
+  } finally { await s.dispose(); }
+});
+
+test('local workspace cleanup archives reference preferences and notes', async t => {
+  const s = installation(t);
+  try {
+    s.native(['remote', 'remove', 'origin']);
+    const cli = taskCli(s.target);
+    const archive = join(s.target + '.gidd', 'archive');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    const text = stringify(contract);
+    for (const reference of ['include', 'exclude']) {
+      const task = cli('task.new'), id = task.task;
+      write(task.contract_path, text);
+      write(task.issue_path, '# Local task\n\nVerify the archive.');
+      assert.equal(cli(id + '.workspace.prepare').code, 0);
+      assert.equal(cli(id + '.ref', reference).code, 0);
+      assert.equal(cli(id + '.note', reference).code, 0);
+      const notes = readFileSync(join(task.directory, 'notes.json'), 'utf8');
+      const preview = cli(id + '.cleanup');
+      assert.equal(preview.status, 'confirmation_required');
+      assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+      assert.equal(existsSync(task.directory), false);
+      const entries = fs.readdirSync(archive).filter(name => name.startsWith(id + '-'));
+      assert.equal(entries.length, 1);
+      const archived = join(archive, entries[0]);
+      assert.deepEqual(fs.readdirSync(archived).sort(), ['contract.toml', 'notes.json', 'state.json']);
+      assert.equal(readFileSync(join(archived, 'contract.toml'), 'utf8'), text);
+      assert.equal(readFileSync(join(archived, 'notes.json'), 'utf8'), notes);
+      assert.deepEqual(JSON.parse(readFileSync(join(archived, 'state.json'))), {
+        reference, contract_sha256: createHash('sha256').update(text).digest('hex'),
+      });
+      const matches = cli('task.new.helper').recent.filter(row => row.task === id);
+      assert.deepEqual(matches, reference === 'include' ? [{ task: id, source: 'archive', path: join(archived, 'contract.toml') }] : []);
+    }
+  } finally { await s.dispose(); }
+});
+
 test('cleanup removes only reviewed local task files', async t => {
   const s = installation(t);
   try {
@@ -533,6 +691,15 @@ test('numbered commands recover a lost Issue response and allow the next task to
     assert.ok(existsSync(first.directory));
     await assert.rejects(s.invoke('issue.push', [first.task]), /issue_creation_unconfirmed/);
     await assert.rejects(s.invoke('issue.push', [second.task]), /issue_creation_pending/);
+    const journal = join(s.target + '.gidd', 'create-pending.json');
+    const pending = JSON.parse(readFileSync(journal, 'utf8'));
+    pending.source = pending.source.replace('repo with spaces', 'REPO WITH SPACES');
+    assert.notEqual(pending.source, first.contract_path);
+    write(journal, JSON.stringify(pending));
+    const local = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-commit.local.toml'), 'utf8'));
+    local.target.repository = s.target;
+    write(first.contract_path, stringify(local));
+    await assert.rejects(s.invoke('workspace.prepare', [first.task]), /issue_binding_mismatch/);
     write(first.contract_path, source.replace('# issue.number = 123', 'issue.number = 11'));
     assert.equal((await s.invoke('workspace.prepare', [first.task])).issue.number, 11);
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
