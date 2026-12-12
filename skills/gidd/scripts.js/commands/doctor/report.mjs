@@ -14,7 +14,7 @@ function describeCheck(item, context) {
   const { id, status, reason } = item, { catalog, lang } = context;
   const declaration = catalog.checks.get(id);
   item.severity = status === 'ready' || skippedReasons.includes(reason) ? 'info' :
-    ['unborn_branch', 'ssh_probe_unsupported', 'online_incomplete'].includes(reason) ? 'warning' : 'error';
+    ['remote_not_configured', 'unborn_branch', 'ssh_probe_unsupported', 'online_incomplete'].includes(reason) ? 'warning' : 'error';
   if (status === 'ready') return;
   let schedulerReason = skippedReasons.includes(reason) ? reason : null;
   if (!schedulerReason && status === 'not_checked' && (item.blocked_by || blockers[reason])) {

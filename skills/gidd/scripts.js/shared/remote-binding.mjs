@@ -42,7 +42,11 @@ export async function remoteSelection(git, path, branch) {
 }
 
 export async function resolveRemoteBinding(git, path, targetBranch) {
-  const { config, remotes, branch, dedicated, fetchName, pushName } = await remoteSelection(git, path, targetBranch);
+  return resolveSelectedRemote(git, path, await remoteSelection(git, path, targetBranch));
+}
+
+export async function resolveSelectedRemote(git, path, selection) {
+  const { config, remotes, branch, dedicated, fetchName, pushName } = selection;
   const merges = branch ? config.get(`branch.${branch}.merge`) ?? [] : [];
   if (merges.length > 1 || (merges.length && !merges[0].startsWith('refs/heads/'))) fail('remote_upstream_branch_unsupported');
   const fetch = await endpoint(git, path, fetchName, false, remotes);

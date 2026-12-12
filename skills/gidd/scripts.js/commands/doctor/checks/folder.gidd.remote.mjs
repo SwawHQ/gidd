@@ -2,16 +2,19 @@ import { readRecords } from '../../worktree/index.mjs';
 import { verifyRemoteBinding } from '../../../shared/remote-binding.mjs';
 import { safeReason } from '../shared/result.mjs';
 import { storageLocation, registryLocation } from '../../../shared/managed-storage.mjs';
+import { activeTaskIds, taskState } from '../../../shared/task-directory.mjs';
+import { join } from 'node:path';
 import { readTasks } from '../../../shared/task-records.mjs';
 
 export const id = 'folder.gidd.remote';
 export async function run(context) {
   const data = await context.run('folder.gidd');
   if (data.status === 'ready' && !data.details.initialized) return { id, status: 'ready' };
-  for (const dependency of ['folder.gidd', 'folder.git.remote']) {
-    if ((await context.run(dependency)).status !== 'ready')
-      return { id, status: 'not_checked', reason: 'dependency_unavailable', blocked_by: dependency };
-  }
+  if (data.status !== 'ready')
+    return { id, status: 'not_checked', reason: 'dependency_unavailable', blocked_by: data.id };
+  const remote = await context.run('folder.git.remote');
+  if (remote.status !== 'ready' && remote.reason !== 'remote_not_configured')
+    return { id, status: 'not_checked', reason: 'dependency_unavailable', blocked_by: remote.id };
   try {
     const git = async (path, args) => {
       const result = await context.invoke(['-C', path, ...args]);
@@ -20,6 +23,12 @@ export async function run(context) {
     };
     const issues = [];
     const storage = await storageLocation(context.configRoot, git);
+    if (remote.reason === 'remote_not_configured') {
+      for (const task of activeTaskIds(storage)) {
+        if (taskState(join(storage.path, 'tasks', task)).local_workspace?.push)
+          issues.push({ task, code: 'remote_name_unavailable' });
+      }
+    }
     const tasks = readTasks(storage);
     const taskIssues = new Set(tasks.map(task => task.issue));
     const records = readRecords(registryLocation(storage), storage.path).filter(record => !record.ready_head && record.delivery.remote);
