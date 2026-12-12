@@ -159,6 +159,9 @@
     },
     {
       "$ref": "direct-push.local.json"
+    },
+    {
+      "$ref": "direct-merge.local.json"
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { localMergeRecord } from './local-merge.mjs';
 import { resolveLanguage } from './language.mjs';
 import { deliverLocalPush } from './local-push.mjs';
 import { cleanupLocalTask } from './local-task-cleanup.mjs';
@@ -149,10 +150,148 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const warnings = prepareTaskStorage(storage);
     return report({ ...newLocalTask(storage, options.replaces), ...(warnings.length && { archive_warnings: warnings }) });
   }
+  const worktree = action => worktreeCommand(repository, action, { execute, signal, storageLease: lease });
+  const inspect = row => inspectWorkspace(row, { git, common, same });
+  const checkReference = async reference => {
+    const result = await invoke(bindings.git.path, ['-C', repository, 'symbolic-ref', '--quiet', reference], { env, signal });
+    if (result.ok) fail('delivery_target_changed');
+    if (result.reason !== 'command_failed') fail(result.reason);
+  };
+  const refHead = async branch => {
+    if (!branchName(branch)) fail('delivery_context_invalid');
+    await git(repository, ['check-ref-format', 'refs/heads/' + branch]);
+    await checkReference('refs/heads/' + branch);
+    return git(repository, ['rev-parse', '--verify', 'refs/heads/' + branch + '^{commit}']);
+  };
+  const ancestor = async (from, to) => (await invoke(bindings.git.path,
+    ['-C', repository, 'merge-base', '--is-ancestor', from, to], { env, signal })).ok;
+  async function mergeIntoTarget(current, source, method, message, saveMerge, mergedReport) {
+    const defaultMessage = current.delivery.task ? 'chore: merge task ' + current.delivery.task : 'chore: merge issue #' + current.issue;
+    const previous = await refHead(current.target_branch);
+    if (!await ancestor(current.start_commit, previous)) fail('delivery_history_changed');
+    let planned = current.local_merge;
+    const checkouts = (await rows()).filter(row => row.branch === current.target_branch);
+    if (checkouts.length > 1) fail('delivery_target_ambiguous');
+    if (await ancestor(source, previous) && (!planned || planned.commit)) {
+      saveMerge({ head: source, commit: previous });
+      return mergedReport({ merged: true, target_head: previous, already_merged: true });
+    }
+    if (planned && !planned.commit && (planned.head !== source ||
+        method && method !== 'squash' || message !== undefined && message !== planned.message))
+      fail('delivery_merge_changed');
+    if (planned?.head === source) {
+      const commit = await localMergeCommit(planned, previous, args => git(repository, args));
+      if (commit && await ancestor(commit, previous)) {
+        saveMerge({ head: source, commit });
+        return mergedReport({ merged: true, target_head: previous, merge_commit: commit, already_merged: true });
+      }
+    }
+    if (localWorkspaceOwner(storage, { branch: current.target_branch }) ||
+        (current.delivery.task && readTasks(storage).some(other => other.target_branch === current.target_branch &&
+          (other.workspace === 'target' || other.preparation && other.delivery.mode === 'direct-commit'))))
+      fail('delivery_context_exists');
+    if (current.delivery.task && (!checkouts.length || !same(checkouts[0].path, repository)))
+      fail('delivery_target_checkout_required');
+    if (method === 'squash' || planned && !planned.commit) {
+      if (!checkouts.length) fail('delivery_target_checkout_required');
+      const checkout = checkouts[0];
+      const connection = current.delivery.task ? { git } : await repositoryConnection(repository, { execute, signal, record: current });
+      await cleanTarget(checkout, planned && !planned.commit ? planned.tree : undefined);
+      if (checkout.head !== previous || await refHead(current.branch) !== source) fail('delivery_target_changed');
+      try {
+        if (!planned || planned.commit) {
+          const tree = await connection.git(checkout.path, ['merge-tree', '--write-tree', '--no-messages', previous, source]);
+          if (!oid(tree)) fail('delivery_merge_unconfirmed');
+          planned = { head: source, before: previous, tree, message: message ?? defaultMessage };
+          saveMerge(planned);
+        }
+        const before = (await rows()).find(row => same(row.path, checkout.path));
+        if (before?.branch !== current.target_branch || before.head !== previous || previous !== planned.before ||
+            await refHead(current.target_branch) !== previous || await refHead(current.branch) !== source) fail('delivery_target_changed');
+        if (await git(checkout.path, ['write-tree']) !== planned.tree) {
+          await cleanTarget(checkout);
+          // Use the same ort plan as merge-tree, independent of branch merge options.
+          await connection.git(checkout.path, ['-c', 'submodule.recurse=false',
+            '-c', 'branch.' + current.target_branch + '.mergeOptions=', 'merge', '--squash', '--ff', '-s', 'ort',
+            '--no-edit', '--no-autostash', '--no-overwrite-ignore', source]);
+        }
+        await cleanTarget(checkout, planned.tree);
+        const staged = (await rows()).find(row => same(row.path, checkout.path));
+        if (staged?.branch !== current.target_branch || staged.head !== previous ||
+            await git(checkout.path, ['write-tree']) !== planned.tree || await refHead(current.target_branch) !== previous ||
+            await refHead(current.branch) !== source) fail('delivery_target_changed');
+        await connection.git(checkout.path, ['-c', 'submodule.recurse=false', 'commit', '--allow-empty', '-m', planned.message]);
+      } catch (error) {
+        if (['delivery_remote_failed', 'delivery_git_failed'].includes(error.message)) fail('delivery_merge_failed');
+        throw error;
+      }
+      const merged = await refHead(current.target_branch);
+      const commit = await localMergeCommit(planned, merged, args => git(repository, args));
+      if (!commit || commit !== merged || await refHead(current.branch) !== source) fail('delivery_merge_unconfirmed');
+      saveMerge({ head: source, commit });
+      return mergedReport({ merged: true, target_head: merged, merge_commit: commit, already_merged: false });
+    }
+    if (!checkouts.length) {
+      if (!await ancestor(previous, source)) fail('delivery_target_checkout_required');
+      if ((await rows()).some(row => row.branch === current.target_branch)) fail('delivery_target_changed');
+      await git(repository, ['update-ref', '--no-deref', 'refs/heads/' + current.target_branch, source, previous]);
+    } else {
+      const checkout = checkouts[0];
+      const connection = current.delivery.task ? { git } : await repositoryConnection(repository, { execute, signal, record: current });
+      await cleanTarget(checkout);
+      const before = (await rows()).find(row => same(row.path, checkout.path));
+      if (before?.branch !== current.target_branch || before.head !== previous || await refHead(current.branch) !== source)
+        fail('delivery_target_changed');
+      try {
+        await connection.git(checkout.path, ['-c', 'submodule.recurse=false', 'merge', '--ff', '--no-squash',
+          '--no-edit', '--no-autostash', '--no-overwrite-ignore', '-m', message ?? defaultMessage, source]);
+      } catch (error) {
+        // Preserve conflicts for the direct_merge_error stage; never abort or reset them automatically.
+        if (['delivery_remote_failed', 'delivery_git_failed'].includes(error.message)) fail('delivery_merge_failed');
+        throw error;
+      }
+    }
+    const merged = await refHead(current.target_branch);
+    if (!await ancestor(source, merged)) fail('delivery_merge_unconfirmed');
+    saveMerge({ head: source, commit: merged });
+    return mergedReport({ merged: true, target_head: merged, already_merged: false });
+  }
   if (options.taskId || ['ref', 'note'].includes(options.action)) {
     const directory = localDirectory || taskDirectory(storage, options.issue);
     plainPath(directory);
     if (!existsSync(directory)) fail('task_required');
+    const dedicated = localState?.local_workspace?.work_branch;
+    const record = dedicated && localMergeRecord(storage, localId, localState.local_workspace);
+    if (dedicated && ['merge', 'cleanup'].includes(options.action)) {
+      const { contract, mode } = readTaskContract(join(directory, 'contract.toml'), localState.local_workspace);
+      if (mode !== 'direct-merge.local' || !same(contract.target.repository, repository)) fail('task_invalid');
+      const row = record && (await rows()).find(item => same(item.path, record.path));
+      if (record && !record.preparation && !record.ready_head) {
+        const reason = await inspect(row);
+        if (reason) fail(reason);
+        if (!record.cleanup && row.branch !== record.branch) fail('worktree_branch_mismatch');
+      }
+      if (options.action === 'merge') {
+        if (!record || record.preparation) fail('worktree_preparation_pending');
+        if (record.cleanup) fail('worktree_cleanup_pending');
+        const source = await refHead(record.branch);
+        if (source !== row.head || !await ancestor(record.start_commit, source)) fail('delivery_history_changed');
+        const save = local_merge => updateRegistry(registryLocation(storage), record.id, { ...record, local_merge });
+        return await mergeIntoTarget(record, source, contract.git?.merge_method ?? 'merge', options.message, save,
+          fields => report({ ...fields, path: record.path, branch: record.branch, target_branch: record.target_branch, delivery: record.delivery }));
+      }
+      if (record && !record.preparation && !record.ready_head)
+        await localDeliveryCommit(record, row.head, await refHead(record.target_branch), args => git(repository, args));
+      const version = { entries: [record?.id, row?.head], files: [] };
+      const preview = cleanupLocalTask(storage, localId, options.confirm, version, true);
+      if (preview.status !== 'confirmed') return { schema, ...preview };
+      if (record && !record.ready_head) {
+        const result = await worktree({ action: record.preparation ? 'abort' : 'cleanup', path: record.path, taskId: localId });
+        if (result.status !== 'ready') return { ...result, schema, task: localId };
+      }
+      return { schema, ...cleanupLocalTask(storage, localId, options.confirm, version) };
+    }
+    if (dedicated && options.action === 'push') fail('delivery_not_applicable');
     if (options.action === 'cleanup' || options.action === 'push' && localState?.local_workspace) {
       let checkout;
       if (localState?.local_workspace) {
@@ -198,18 +337,27 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (mode.endsWith('.local')) fail('delivery_not_applicable');
       return report(await issueCheck(directory, contract));
     }
-    if (localState?.local_workspace) {
+    if (dedicated) {
+      if (!record || record.preparation || !localState.local_workspace.id) fail('worktree_preparation_pending');
+      if (record.cleanup) fail('task_cleanup_pending');
+      const checkout = (await rows()).find(row => same(row.path, record.path));
+      const reason = await inspect(checkout);
+      if (reason && reason !== 'worktree_dirty')
+        throw Object.assign(new Error(reason), { details: { path: record.path } });
+      requireWorkingBranch(record, checkout);
+    } else if (localState?.local_workspace) {
       const checkout = (await rows()).find(row => same(row.path, repository));
       if (checkout?.branch !== localState.local_workspace.branch)
         throw Object.assign(new Error('delivery_target_branch_mismatch'), { details: {
           expected_branch: localState.local_workspace.branch, actual_branch: checkout?.branch ?? null,
         } });
     }
-    if (options.action === 'steps') return report({ task: options.taskId, ...(mode.endsWith('.local') ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
+    if (options.action === 'steps') return report({ task: options.taskId, ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }), ...(mode.endsWith('.local') ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: contract.steps_prompt,
       steps: contract.steps.map(step => {
-        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(mode.endsWith('.local') && { cleanup: 'cleanup', push: 'push' }) }[step.action];
+        const command = { issue_push: 'issue.push', workspace_prepare: 'workspace.prepare', ...(mode.endsWith('.local') && { cleanup: 'cleanup', push: 'push', direct_merge: 'merge' }) }[step.action];
         return command ? { ...step, command: 'gidd ' + localId + '.' + command } : step;
       }) });
+    if (dedicated) return report({ directory, contract, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
     return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
   }
   if (options.action === 'list') {
@@ -248,7 +396,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
             error.details?.problem !== 'contract_hash_mismatch') throw error;
         return [{ ...identity, state: 'invalid_contract', details: { code: error.message, ...error.details, path } }];
       }
-      if (!issue) return [{ ...identity, state: state.local_workspace ? 'assigned' : 'local', ...(state.local_workspace && { delivery_mode: state.local_workspace.push ? 'direct-push.local' : 'direct-commit.local', target_branch: state.local_workspace.branch }) }];
+      if (!issue) {
+        const workspace = state.local_workspace;
+        if (!workspace) return [{ ...identity, state: 'local' }];
+        const mode = workspace.work_branch ? 'direct-merge.local' : workspace.push ? 'direct-push.local' : 'direct-commit.local';
+        return [{ ...identity, state: workspace.work_branch && !workspace.id ? 'preparing' : 'assigned',
+          delivery_mode: mode, target_branch: workspace.branch, work_branch: workspace.work_branch }];
+      }
       return [{ task: id, issue, ...(pr ? { pr } : {}), delivery_mode: record.delivery.mode, target_branch: record.target_branch,
         ...(state.cleanup_pending ? { state: 'cleanup_pending', next: 'gidd ' + id + '.cleanup' } : {}) }];
     });
@@ -279,21 +433,6 @@ export async function executeTaskOperation(repository, options, { execute, signa
     });
     return report({ ...checked, issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: task.contract.steps_prompt, steps });
   }
-  const worktree = action => worktreeCommand(repository, action, { execute, signal, storageLease: lease });
-  const inspect = row => inspectWorkspace(row, { git, common, same });
-  const checkReference = async reference => {
-    const result = await invoke(bindings.git.path, ['-C', repository, 'symbolic-ref', '--quiet', reference], { env, signal });
-    if (result.ok) fail('delivery_target_changed');
-    if (result.reason !== 'command_failed') fail(result.reason);
-  };
-  const refHead = async branch => {
-    if (!branchName(branch)) fail('delivery_context_invalid');
-    await git(repository, ['check-ref-format', 'refs/heads/' + branch]);
-    await checkReference('refs/heads/' + branch);
-    return git(repository, ['rev-parse', '--verify', 'refs/heads/' + branch + '^{commit}']);
-  };
-  const ancestor = async (from, to) => (await invoke(bindings.git.path,
-    ['-C', repository, 'merge-base', '--is-ancestor', from, to], { env, signal })).ok;
   const matchRemote = record => verifyRemoteBinding(git, repository, record);
   const taskReport = task => report({ issue: task.issue, target_branch: task.target_branch, delivery: task.delivery, contract: task.contract, github_account: task.github_account });
   // A numbered workspace retry can read its own binding. A first registration
@@ -320,7 +459,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (issue.state !== 'open') fail('issue_closed');
       if (task.delivery.mode === 'direct-commit' && registration.tasks.some(item => item.workspace === 'target'))
         fail('delivery_context_exists');
-      await checkWorkspaceBranches(repository, task, registration.tasks, git, connection);
+      await checkWorkspaceBranches(repository, task, registration.tasks, git, connection, storage);
       if (storage.registrationId) registrationIssueSync = compareIssueCopy(taskDirectory(storage, task.issue), issue,
         connection.target.repository + '/issues/' + task.issue, true);
       task = completeTaskRegistration(storage, task, '# ' + issue.title + '\n\n' + issue.body, options.contractText);
@@ -583,7 +722,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const issue = await readIssue(issueConnection, options.issue, { document: missingCopy });
       if (issue.state !== 'open') fail('issue_closed');
       if (missingCopy) saveIssue(storage, task.issue, '# ' + issue.title + '\n\n' + issue.body);
-      await checkWorkspaceBranches(repository, task, tasks, git, issueConnection);
+      await checkWorkspaceBranches(repository, task, tasks, git, issueConnection, storage);
       const entryHead = async () => {
         const row = (await rows()).find(row => same(row.path, repository));
         if (row?.branch !== base) fail('delivery_target_branch_mismatch');
@@ -685,89 +824,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         registerPr(result.number);
         return mergedReport({ merged: true, pr: result.number, merge_commit: result.merge, already_merged: result.already_merged });
       }
-      const previous = await refHead(current.target_branch);
-      if (!await ancestor(current.start_commit, previous)) fail('delivery_history_changed');
-      let planned = current.local_merge;
-      const checkouts = (await rows()).filter(row => row.branch === current.target_branch);
-      if (checkouts.length > 1) fail('delivery_target_ambiguous');
-      if (await ancestor(source, previous) && (!planned || planned.commit)) {
-        saveMerge({ head: source, commit: previous });
-        return mergedReport({ merged: true, target_head: previous, already_merged: true });
-      }
-      if (planned && !planned.commit && (planned.head !== source ||
-          method && method !== 'squash' || message !== undefined && message !== planned.message))
-        fail('delivery_merge_changed');
-      if (planned?.head === source) {
-        const commit = await localMergeCommit(planned, previous, args => git(repository, args));
-        if (commit && await ancestor(commit, previous)) {
-          saveMerge({ head: source, commit });
-          return mergedReport({ merged: true, target_head: previous, merge_commit: commit, already_merged: true });
-        }
-      }
-      if (localWorkspaceOwner(storage, { branch: current.target_branch })) fail('delivery_context_exists');
-      if (method === 'squash' || planned && !planned.commit) {
-        if (!checkouts.length) fail('delivery_target_checkout_required');
-        const checkout = checkouts[0];
-        const connection = await repositoryConnection(repository, { execute, signal, record: current });
-        await cleanTarget(checkout, planned && !planned.commit ? planned.tree : undefined);
-        if (checkout.head !== previous || await refHead(current.branch) !== source) fail('delivery_target_changed');
-        try {
-          if (!planned || planned.commit) {
-            const tree = await connection.git(checkout.path, ['merge-tree', '--write-tree', '--no-messages', previous, source]);
-            if (!oid(tree)) fail('delivery_merge_unconfirmed');
-            planned = { head: source, before: previous, tree, message: message ?? 'chore: merge issue #' + current.issue };
-            saveMerge(planned);
-          }
-          const before = (await rows()).find(row => same(row.path, checkout.path));
-          if (before?.branch !== current.target_branch || before.head !== previous || previous !== planned.before ||
-              await refHead(current.target_branch) !== previous || await refHead(current.branch) !== source) fail('delivery_target_changed');
-          if (await git(checkout.path, ['write-tree']) !== planned.tree) {
-            await cleanTarget(checkout);
-            // Use the same ort plan as merge-tree, independent of branch merge options.
-            await connection.git(checkout.path, ['-c', 'submodule.recurse=false',
-              '-c', 'branch.' + current.target_branch + '.mergeOptions=', 'merge', '--squash', '--ff', '-s', 'ort',
-              '--no-edit', '--no-autostash', '--no-overwrite-ignore', source]);
-          }
-          await cleanTarget(checkout, planned.tree);
-          const staged = (await rows()).find(row => same(row.path, checkout.path));
-          if (staged?.branch !== current.target_branch || staged.head !== previous ||
-              await git(checkout.path, ['write-tree']) !== planned.tree || await refHead(current.target_branch) !== previous ||
-              await refHead(current.branch) !== source) fail('delivery_target_changed');
-          await connection.git(checkout.path, ['-c', 'submodule.recurse=false', 'commit', '--allow-empty', '-m', planned.message]);
-        } catch (error) {
-          if (error.message === 'delivery_remote_failed') fail('delivery_merge_failed');
-          throw error;
-        }
-        const merged = await refHead(current.target_branch);
-        const commit = await localMergeCommit(planned, merged, args => git(repository, args));
-        if (!commit || commit !== merged || await refHead(current.branch) !== source) fail('delivery_merge_unconfirmed');
-        saveMerge({ head: source, commit });
-        return mergedReport({ merged: true, target_head: merged, merge_commit: commit, already_merged: false });
-      }
-      if (!checkouts.length) {
-        if (!await ancestor(previous, source)) fail('delivery_target_checkout_required');
-        if ((await rows()).some(row => row.branch === current.target_branch)) fail('delivery_target_changed');
-        await git(repository, ['update-ref', '--no-deref', 'refs/heads/' + current.target_branch, source, previous]);
-      } else {
-        const checkout = checkouts[0];
-        const connection = await repositoryConnection(repository, { execute, signal, record: current });
-        await cleanTarget(checkout);
-        const before = (await rows()).find(row => same(row.path, checkout.path));
-        if (before?.branch !== current.target_branch || before.head !== previous || await refHead(current.branch) !== source)
-          fail('delivery_target_changed');
-        try {
-          await connection.git(checkout.path, ['-c', 'submodule.recurse=false', 'merge', '--ff', '--no-squash',
-            '--no-edit', '--no-autostash', '--no-overwrite-ignore', '-m', message ?? 'chore: merge issue #' + current.issue, source]);
-        } catch (error) {
-          // Preserve conflicts for the direct_merge_error stage; never abort or reset them automatically.
-          if (error.message === 'delivery_remote_failed') fail('delivery_merge_failed');
-          throw error;
-        }
-      }
-      const merged = await refHead(current.target_branch);
-      if (!await ancestor(source, merged)) fail('delivery_merge_unconfirmed');
-      saveMerge({ head: source, commit: merged });
-      return mergedReport({ merged: true, target_head: merged, already_merged: false });
+      return await mergeIntoTarget(current, source, method, message, saveMerge, mergedReport);
     }
     if (options.action === 'push') {
       if (options.confirm && current.delivery.mode !== 'pr-merge') fail('delivery_push_confirmation_invalid');

@@ -27,6 +27,138 @@ function writeFixtureTask(storage, issue, { contract, ...state }) {
   write(taskPath(storage, issue), JSON.stringify(state));
 }
 
+test('direct-merge.local respects main workspace ownership and reuses released worktrees', async t => {
+  const s = installation(t);
+  try {
+    s.native(['remote', 'remove', 'origin']);
+    const cli = taskCli(s.target);
+    function create(mode, branch) {
+      const task = cli('task.new');
+      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
+      contract.target.repository = s.target;
+      if (branch) contract.git.work_branch = branch;
+      write(task.contract_path, stringify(contract));
+      write(task.issue_path, '# Local task\n\nVerify ownership.');
+      return task;
+    }
+    function cleanup(id) {
+      const preview = cli(id + '.cleanup');
+      assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+      assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+    }
+    const first = create('direct-merge.local', 'main/feature');
+    assert.equal(cli(first.task + '.workspace.prepare').details.code, 'worktree_branch_exists');
+    const contract = parse(readFileSync(first.contract_path, 'utf8'));
+    contract.git.work_branch = 'feature';
+    write(first.contract_path, stringify(contract));
+    const prepared = cli(first.task + '.workspace.prepare');
+    assert.equal(prepared.status, 'success', JSON.stringify(prepared));
+    const path = prepared.workspace.path;
+    assert.equal(cli('worktree', path).task, first.task);
+    s.native(['switch', '-c', 'elsewhere'], path);
+    for (const command of [first.task, first.task + '.steps']) {
+      const response = cli(command);
+      assert.equal(response.details?.code, 'workspace_branch_changed', JSON.stringify(response));
+      assert.equal(response.details.expected_branch, 'feature');
+      assert.equal(response.details.actual_branch, 'elsewhere');
+    }
+    s.native(['switch', 'feature'], path);
+    assert.equal(cli(first.task).status, 'success');
+    const direct = create('direct-commit.local');
+    assert.equal(cli(direct.task + '.workspace.prepare').status, 'success');
+    write(join(path, 'uncommitted.txt'), 'keep');
+    const queries = [first.task, first.task + '.steps'];
+    for (const command of queries) assert.equal(cli(command).status, 'success');
+    const moved = join(s.root, 'moved-checkout');
+    renameSync(path, moved);
+    try {
+      for (const command of queries) {
+        const response = cli(command);
+        assert.equal(response.details?.code, 'worktree_missing', JSON.stringify(response));
+        assert.equal(response.details.path, path);
+      }
+    } finally { renameSync(moved, path); }
+    assert.equal(cli(first.task + '.cleanup').details.code, 'worktree_dirty');
+    unlinkSync(join(path, 'uncommitted.txt'));
+    s.change(path, 'dedicated');
+    assert.equal(cli(first.task + '.merge').details.code, 'delivery_context_exists');
+    cleanup(direct.task);
+    assert.equal(cli(first.task + '.merge').merged, true);
+    cleanup(first.task);
+    const second = create('direct-merge.local');
+    assert.equal(cli(second.task + '.workspace.prepare').workspace.path, path);
+    assert.equal(cli('worktree', path).task, second.task);
+    cleanup(second.task);
+  } finally { await s.dispose(); }
+});
+
+test('direct-merge.local cannot change a target owned by an Issue direct-commit task', async t => {
+  const s = installation(t);
+  try {
+    await s.prepareContract(s.contractFile('owner', { number: 1 }, 'direct-commit'));
+    const cli = taskCli(s.target), task = cli('task.new');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Local merge\n\nProtect the occupied target.');
+    const prepared = cli(task.task + '.workspace.prepare');
+    assert.equal(prepared.status, 'success', JSON.stringify(prepared));
+    s.change(prepared.workspace.path, 'dedicated');
+    const before = s.native(['rev-parse', 'HEAD']);
+    const result = cli(task.task + '.merge');
+    assert.equal(result.details?.code, 'delivery_context_exists', JSON.stringify(result));
+    assert.equal(s.native(['rev-parse', 'HEAD']), before);
+  } finally { await s.dispose(); }
+});
+
+for (const method of ['merge', 'squash']) test('direct-merge.local without remotes: ' + method, async t => {
+  const s = installation(t);
+  try {
+    s.native(['remote', 'remove', 'origin']);
+    const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
+    delete bindings.tools.gh;
+    write(s.binding, JSON.stringify(bindings));
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    if (method === 'squash') Object.assign(contract.git, { merge_method: method, work_branch: 'topic/local' });
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Local merge\n\nDeliver local work.');
+    const steps = cli(id + '.steps');
+    assert.equal(steps.steps?.at(-2).command, 'gidd ' + id + '.merge', JSON.stringify(steps));
+    const prepared = cli(id + '.workspace.prepare');
+    assert.equal(prepared.status, 'success', JSON.stringify(prepared));
+    const { path, branch } = prepared.workspace;
+    assert.equal(branch, contract.git.work_branch ?? 'gidd-task-' + id);
+    assert.equal(cli('task').tasks[0].delivery_mode, 'direct-merge.local');
+    assert.equal(cli(id + '.steps').workspace.path, path);
+    assert.equal(cli(id + '.push').details.code, 'delivery_not_applicable');
+    s.change(path, 'feature');
+    assert.equal(cli(id + '.workspace.prepare').workspace.path, path);
+    assert.equal(cli(id + '.cleanup').details.code, 'worktree_not_delivered');
+    write(join(s.target, 'pending.txt'), 'keep');
+    assert.equal(cli(id + '.merge').details.code, 'delivery_target_dirty');
+    unlinkSync(join(s.target, 'pending.txt'));
+    const merged = cli(id + '.merge', '--message', 'Deliver feature');
+    assert.equal(merged.merged, true, JSON.stringify(merged));
+    assert.equal(cli(id + '.merge').already_merged, true);
+    assert.equal(readFileSync(join(s.target, 'tracked.txt'), 'utf8').trim(), 'feature');
+    const preview = cli(id + '.cleanup');
+    assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+    if (method === 'merge') {
+      s.change(path, 'later');
+      assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).details.code, 'worktree_not_delivered');
+      assert.equal(cli(id + '.merge').merged, true);
+    }
+    const next = cli(id + '.cleanup').next;
+    const result = cli(id + '.cleanup', '--confirm', next.split(' ').at(-1));
+    assert.equal(result.status, 'success', JSON.stringify(result));
+    assert.equal(s.native(['branch', '--list', branch]), '');
+    assert.equal(cli('worktree', path).workspace.state, 'available');
+    assert.equal(cli('task.new.helper').recent[0].source, 'archive');
+  } finally { await s.dispose(); }
+});
+
 test('direct-push.local rejects a second URL rewrite before registration, push and cleanup', async t => {
   const s = installation(t);
   try {
@@ -1327,6 +1459,35 @@ test('an existing Issue can retry with a corrected local work branch', async t =
   } finally { await s.dispose(); }
 });
 
+test('interrupted local preparation blocks Issue branch conflicts before target fast-forward', async t => {
+  const s = installation(t);
+  try {
+    const before = s.native(['rev-parse', 'main']);
+    s.advanceRemote();
+    const local = taskCli(s.target)('task.new');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    contract.git.work_branch = 'feature/login';
+    write(local.contract_path, stringify(contract));
+    write(local.issue_path, '# Local task\n\nReserve a branch.');
+    s.control.intercept = (_, args) => {
+      if (args.includes('worktree') && args.includes('add')) throw new Error('interrupted_checkout');
+    };
+    await assert.rejects(s.invoke('workspace.prepare', [local.task]), /interrupted_checkout/);
+    s.control.intercept = undefined;
+    assert.equal(s.native(['branch', '--list', 'feature/login']), '');
+    for (const branch of ['feature/login', 'FEATURE', 'Feature/Login/sub']) {
+      const file = s.contractFile('conflict', { number: 2 }, 'direct-merge');
+      write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
+      await assert.rejects(s.prepareContract(file), /worktree_branch_exists/);
+      assert.equal(s.native(['rev-parse', 'main']), before);
+      assert.ok(!readTasks({ path: s.target + '.gidd' }).some(task => task.preparation));
+    }
+    const resumed = await s.invoke('workspace.prepare', [local.task]);
+    assert.equal(resumed.workspace.branch, 'feature/login');
+  } finally { await s.dispose(); }
+});
+
 test('an interrupted preparation reserves its local branch until the owner resumes', async t => {
   const s = installation(t);
   try {
@@ -1341,6 +1502,14 @@ test('an interrupted preparation reserves its local branch until the owner resum
     const storage = { path: s.target + '.gidd' };
     assert.ok(readTask(storage, 2).preparation);
     assert.equal(s.native(['branch', '--list', 'feature/login']), '');
+    const cli = taskCli(s.target);
+    const local = cli('task.new');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/direct-merge.local.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    contract.git.work_branch = 'FEATURE/Login/sub';
+    write(local.contract_path, stringify(contract));
+    write(local.issue_path, '# Local task\n\nCheck reserved branch.');
+    assert.equal(cli(local.task + '.workspace.prepare').details.code, 'worktree_branch_exists');
     const ownerPath = join(storage.path, 'tasks/001/contract.toml');
     const ownerContract = readFileSync(ownerPath, 'utf8');
     write(ownerPath, ownerContract.replace('feature/login', 'feature/logout'));

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "direct-merge.local",
+  "properties": {
+    "workspace": {
+      "const": "worktree"
+    },
+    "push_from": false,
+    "steps": {
+      "minItems": 9,
+      "maxItems": 9,
+      "prefixItems": [
+        {
+          "properties": {
+            "action": {
+              "const": "issue_write"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_confirm"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "workspace_prepare"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "development"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "internal_acceptance"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "add"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "commit"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "direct_merge"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "cleanup"
+            }
+          }
+        }
+      ]
+    },
+    "git": {
+      "properties": {
+        "merge_method": {
+          "enum": [
+            "merge",
+            "squash"
+          ]
+        },
+        "push_url": false,
+        "push_branch": false,
+        "fetch_url": false,
+        "fetch_branch": false,
+        "credential_provider": false
+      }
+    },
+    "github": false
+  }
+}

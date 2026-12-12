@@ -113,7 +113,6 @@ export async function inspectContractRepository(contract, git, mode) {
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !sameRepositoryPath(main.path, repository)) invalid('target.repository');
   if (main.branch !== branch) invalid('target.branch');
-  if (!contract.push_from) return;
   const options = contract.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
   const deviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
@@ -133,7 +132,7 @@ export async function inspectContractRepository(contract, git, mode) {
       catch { invalid('git.' + key); }
     }
   }
-  if (mode === 'direct-push.local') return;
+  if (!contract.push_from || mode === 'direct-push.local') return;
   const remote = await resolveRemoteBinding(git, repository, branch);
   checkCredentialHost(remote, options.credential_provider);
   for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {

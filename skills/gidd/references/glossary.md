@@ -16,6 +16,8 @@
 
 **交付模式**：任务合同约定的交付方式。`direct-commit` 在任务目标分支直接提交，`direct-merge` 在本地合并工作分支，`pr-merge` 通过 PR 合并。
 
+`direct-merge.local` 在专用工作区开发，使用 `gidd <任务编号>.merge` 将工作分支合入本地任务目标分支。默认工作分支为 `gidd-task-<任务编号>`，可用 `git.work_branch` 指定。默认使用普通合并，`git.merge_method = "squash"` 选择压缩合并。清理前须交付工作分支的最新提交。
+
 `direct-push.local` 在主工作区的任务目标分支提交后推送。需求保存在本地 `issue.md`，推送使用 Git 原生凭据。默认推送到远端同名分支，可用 `git.push_branch` 指定接收分支。
 
 `direct-commit.local` 使用主工作区，在任务目标分支直接提交。需求和验收项保存在任务目录的 `issue.md` 中，整个流程只需本地 Git。

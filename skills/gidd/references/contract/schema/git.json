@@ -51,7 +51,7 @@
     "work_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "可选，仅用于本地合并或 PR 模式；省略时在取得 Issue 编号后生成 gidd-issue-<Issue编号>。",
+      "description": "可选。direct-merge.local 默认使用 gidd-task-<任务编号>，direct-merge 和 pr-merge 默认使用 gidd-issue-<Issue编号>。",
       "examples": [
         "task/example"
       ]

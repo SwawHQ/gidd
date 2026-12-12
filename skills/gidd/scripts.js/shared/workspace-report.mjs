@@ -10,6 +10,7 @@ const workspaceDetails = (state, reason, facts) => state === 'needs_check' && re
 const contextFields = ({ target_repository, target_branch, target_head, path, branch, start_commit,
   state, delivery, issue, head, detached, bare, locked, prunable, release_commit, reason, details, ...fields }) => ({
   ...fields,
+  ...(delivery?.task && { task: delivery.task }),
   // A failed command reports its primary problem once, at the result root.
   ...(fields.status === 'error' && reason ? { details: diagnostic(reason, details) } : {}),
   ...(issue !== undefined ? { issue: { number: issue, ...(delivery ? { url: `${delivery.remote.push.repository}/issues/${issue}` } : {}) } } : {}),
@@ -23,6 +24,7 @@ const contextFields = ({ target_repository, target_branch, target_head, path, br
 
 // List is a locator and state summary. Omit missing values without guessing.
 const listFields = row => ({
+  ...(row.delivery?.task && { task: row.delivery.task }),
   ...(row.issue !== undefined ? { issue: { number: row.issue } } : {}),
   ...group('target', present({ branch: row.target_branch })),
   workspace: present({ path: row.path, state: row.state, delivery_mode: row.delivery?.mode,

@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { plainPath } from './storage.mjs';
-import { parseList } from '../commands/worktree/index.mjs';
+import { parseList, readRecords } from '../commands/worktree/index.mjs';
+import { registryLocation } from './managed-storage.mjs';
 import { sameRepositoryPath } from './repository-command.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { inspectContractRepository } from './task-contract.mjs';
@@ -127,18 +128,27 @@ function* branchPatternBatches(ref) {
   yield batch;
 }
 
-export async function checkWorkspaceBranches(repository, task, tasks, git, connection) {
+export function checkWorkBranchOwner(branch, tasks, issue) {
+  const name = branch.toLowerCase();
+  const owner = tasks.find(other => {
+    if (other.issue === issue || !(other.preparation || other.workspace)) return false;
+    const reserved = workBranch(other);
+    return reserved && conflictingNames(reserved.toLowerCase(), name);
+  });
+  if (owner) throw Object.assign(new Error('worktree_branch_exists'), {
+    details: { work_branch: branch, owner_issue: owner.issue },
+  });
+}
+
+export async function checkWorkspaceBranches(repository, task, tasks, git, connection, storage) {
   const branch = workBranch(task);
   if (branch) {
     const name = branch.toLowerCase();
-    const owner = tasks.find(other => {
-      if (other.issue === task.issue || !(other.preparation || other.workspace)) return false;
-      const reserved = workBranch(other);
-      return reserved && conflictingNames(reserved.toLowerCase(), name);
-    });
-    if (owner) throw Object.assign(new Error('worktree_branch_exists'), {
-      details: { work_branch: branch, owner_issue: owner.issue },
-    });
+    checkWorkBranchOwner(branch, tasks, task.issue);
+    // A local preparation reserves its branch before Git creates the ref or checkout.
+    const records = readRecords(registryLocation(storage), storage.path);
+    if (records.some(row => row.preparation && row.delivery.task && conflictingNames(row.branch.toLowerCase(), name)))
+      throw new Error('worktree_branch_exists');
     // An unborn branch is listed by its worktree before refs/heads contains it.
     const worktrees = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
     if (worktrees.some(row => row.branch && conflictingNames(row.branch.toLowerCase(), name)))

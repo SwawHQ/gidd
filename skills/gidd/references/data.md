@@ -60,9 +60,13 @@ squash 修改目标工作区前，先保存 `head`、合并前目标提交 `befo
 
 Before squash changes the target checkout, it stores `head`, the previous target commit (`before`), the expected result tree (`tree`) and the commit title (`message`). A retry checks Git against this plan. Once confirmed, the two commit hashes replace the plan.
 
-专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、任务目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd <任务编号>.workspace.prepare` 时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
+`direct-merge.local` 使用本地任务编号关联专用工作树。`state.json` 的 `local_workspace` 保存工作分支和工作树 ID。清理时，GIDD 核对本地合并结果，释放工作树并归档任务。
 
-Before Git changes, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. Repeating `gidd <task-id>.workspace.prepare` finds the same workspace by Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
+`direct-merge.local` associates the dedicated worktree with the local task ID. The task records the work branch and worktree ID in `local_workspace` in `state.json`. Cleanup checks the local merge, releases the worktree and archives the task.
+
+关联 Issue 的专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、任务目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd <任务编号>.workspace.prepare` 时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
+
+For tasks linked to an Issue, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. Repeating `gidd <task-id>.workspace.prepare` finds the same workspace by Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
 
 创建 Issue 前，`create-pending.json` 保存请求 ID、合同绝对路径、内容校验值和合同快照。阶段依次为 `planned`、`creating`、`created`、`ready`。收到 Issue 编号后，先保存编号，再登记任务；完成后保留最近一次请求。合同路径和内容相同的请求重试时，沿用已确认的编号，不再次创建 Issue。未完成的创建请求会阻止其他创建请求覆盖它。
 

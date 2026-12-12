@@ -1,3 +1,4 @@
+import { prepareLocalMerge } from '../../shared/local-merge.mjs';
 import { prepareLocalPush } from '../../shared/local-push.mjs';
 import { validTaskId, taskState, updateState, localWorkspaceOwner, changedLocalContract } from '../../shared/task-directory.mjs';
 import { issueDocument } from '../../shared/local-tasks.mjs';
@@ -52,13 +53,18 @@ export async function issueCommand(repository, options, { execute, signal, cwd =
     const state = taskState(dirname(source));
     if (state.local_workspace && state.local_workspace.contract_sha256 !== sha256) throw changedLocalContract(dirname(source));
     if (!publish && !state.local_workspace && state.workspace !== 'target' && contract.workspace === 'target' && localWorkspaceOwner(storage, { except: localId })) throw new Error('delivery_context_exists');
-    if (mode === 'direct-commit.local' || mode === 'direct-push.local') {
+    if (mode.endsWith('.local')) {
       const pending = readCreatePending(storage);
       if (state.issue || state.issue_sync || (pending && sameRepositoryPath(pending.source, source)))
         throw new Error('issue_binding_mismatch');
       if (issueDocument(dirname(source)).template) throw new Error('draft_issue_invalid');
       if (!sameRepositoryPath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository)) throw new Error('task_entry_required');
       await inspectContractRepository(contract, context.git, mode);
+      if (mode === 'direct-merge.local') {
+        const result = await prepareLocalMerge(repository, context, { execute, signal }, dirname(source),
+          { contract, contractText, sha256 }, state.local_workspace);
+        return { ...result, schema: 'gidd.task-command/v1', task: localId };
+      }
       let push;
       if (mode === 'direct-push.local') {
         const target = await prepareLocalPush(repository, contract, context, state.local_workspace, confirm);

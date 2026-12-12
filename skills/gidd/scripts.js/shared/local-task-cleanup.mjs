@@ -24,7 +24,7 @@ function snapshot(directory) {
   return files;
 }
 
-export function cleanupLocalTask(storage, task, confirm, checkout) {
+export function cleanupLocalTask(storage, task, confirm, checkout, preview = false) {
   if (!validTaskId(task)) throw new Error('invalid_arguments');
   const original = join(storage.path, 'tasks', task), retired = original + '-local-removing';
   plainPath(original); plainPath(retired);
@@ -54,6 +54,7 @@ export function cleanupLocalTask(storage, task, confirm, checkout) {
   if ((!pristine || confirm) && confirm !== token) return { task, status: 'confirmation_required', directory,
     ...(checkout?.files.length && { workspace_changes: checkout.files }), files: files.map(([name]) => name), next: command + ' --confirm ' + token,
     hint: (checkout?.files.length ? '主工作区有未提交修改，请核对 workspace_changes。' : '') + (archiveHash ? '请核对任务文件。执行 next 后归档合同、参考偏好和已有笔记，清除本地需求副本。' : '请核对本地任务文件。确认只删除这些登记文件后执行 next；仓库文件、提交、分支和远端 Issue、PR 均会保留。') };
+  if (preview) return { status: 'confirmed' };
   try {
     if (!retry) renameSync(original, retired);
     if (JSON.stringify(snapshot(retired)) !== JSON.stringify(files))

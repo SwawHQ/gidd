@@ -1,0 +1,24 @@
+#全部字段见 schema/contract.json
+schema = "gidd.task-contract/v1"
+description = "在专用工作区开发，合并到本地任务目标分支"
+workspace = "worktree" #target 使用主工作区；worktree 使用专用工作区。
+
+steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
+steps = [
+  { action = "issue_write",         authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
+  { action = "issue_confirm",       authorization = "ask", description = "请用户确认本地需求文件 issue.md" },
+  { action = "workspace_prepare",   authorization = "ask", description = "按合同准备工作区" },
+  { action = "development",         authorization = "ask", description = "开发" },
+  { action = "internal_acceptance", authorization = "ask", description = "开发者自验，按已确认的验收项逐项检查实现" },
+  { action = "add",                 authorization = "ask", description = "暂存" },
+  { action = "commit",              authorization = "ask", description = "提交" },
+  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "本地合并" },
+  { action = "cleanup",             authorization = "ask", description = "清理" },
+]
+
+[target]
+repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
+branch     = "main" #任务目标分支，填写登记时主工作区检出的分支。
+
+[git]
+# 默认工作分支为 gidd-task-<任务编号>。

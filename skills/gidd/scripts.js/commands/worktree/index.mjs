@@ -6,6 +6,7 @@ import { boundTools, boundExecutor } from '../../shared/bindings.mjs';
 import { plainPath, toolsRoot } from '../../shared/storage.mjs';
 import { noninteractiveEnvironment } from '../../shared/noninteractive.mjs';
 import { withSignals } from '../../shared/signals.mjs';
+import { validTaskId } from '../../shared/task-directory.mjs';
 import { validRemoteBinding } from '../../shared/remote-binding.mjs';
 import { cleanupWorktree, validCleanupRecord } from './cleanup.mjs';
 import { validLocalMerge } from '../../shared/local-delivery.mjs';
@@ -28,6 +29,7 @@ const fail = reason => { throw new Error(reason); };
 const argument = value => typeof value === 'string' && value.length > 0 && !value.startsWith('-') && !/[\x00-\x20\x7f]/.test(value);
 
 export function validDeliveryContext(value) {
+  if (value?.mode === 'direct-merge.local') return Object.keys(value).length === 2 && typeof value.task === 'string' && validTaskId(value.task);
   return value && ['direct-commit', 'direct-merge', 'pr-merge'].includes(value.mode) &&
     Object.keys(value).every(field => ['mode', 'remote'].includes(field)) && validRemoteBinding(value.remote);
 }
@@ -48,13 +50,18 @@ export function readRecords(file, pool) {
   return Object.keys(registry.worktrees).sort().map(id => readRecord(file, id, pool, registry));
 }
 
+function validOwner({ issue, delivery }) {
+  if (delivery?.mode === 'direct-merge.local') return issue === undefined && validTaskId(delivery.task);
+  return Number.isSafeInteger(issue) && issue > 0;
+}
+
 function validRecord(record, name, previous = false) {
   if (!record || record.schema !== schema || !idPattern.test(record.id) || name !== record.id ||
       Object.keys(record).some(field => !['schema', 'id', 'issue', 'ready_head', 'branch', 'target_branch', 'start_commit', 'cleanup', 'delivery', 'preparation', 'local_merge'].includes(field)) ||
-      (!Number.isSafeInteger(record.issue) || record.issue <= 0) ||
+      !validOwner(record) ||
       (!validDeliveryContext(record.delivery) || record.delivery.mode === 'direct-commit') ||
       (record.cleanup !== undefined && !validCleanupRecord(record.cleanup)) ||
-      (record.local_merge !== undefined && (record.delivery.mode !== 'direct-merge' || record.preparation || !validLocalMerge(record.local_merge))) ||
+      (record.local_merge !== undefined && (!['direct-merge', 'direct-merge.local'].includes(record.delivery.mode) || record.preparation || !validLocalMerge(record.local_merge))) ||
       (record.ready_head !== undefined && record.cleanup?.head !== record.ready_head) ||
       ['branch', 'target_branch', 'start_commit'].some(field => record[field] === undefined) ||
       (record.cleanup !== undefined && record.start_commit === undefined) ||
@@ -102,7 +109,7 @@ export async function worktreeCommand(repository, options, { execute, signal, st
   let lease;
   try {
   if (options.action === 'acquire') {
-    if (!Number.isSafeInteger(options.issue) || options.issue <= 0) fail('invalid_arguments');
+    if (!validOwner(options)) fail('invalid_arguments');
     if (options.defer_commit !== undefined && typeof options.defer_commit !== 'boolean') fail('invalid_arguments');
     if (!validDeliveryContext(options.delivery) || options.delivery.mode === 'direct-commit') fail('delivery_context_invalid');
     if (options.base === undefined) fail('worktree_base_required');
@@ -221,9 +228,10 @@ export async function worktreeCommand(repository, options, { execute, signal, st
         if (!argument(name) || name.startsWith('refs/')) fail('worktree_branch_invalid');
         await git(repository, ['check-ref-format', 'refs/heads/' + name]);
       }
-      const pending = records.filter(item => item.preparation && item.issue === options.issue);
+      const owns = item => item.issue === options.issue && item.delivery.task === options.delivery.task;
+      const pending = records.filter(item => item.preparation && owns(item));
       if (pending.length > 1) fail('worktree_selector_ambiguous');
-      let record = pending[0] ?? records.find(item => !item.ready_head && !item.cleanup && item.issue === options.issue && item.branch === options.branch);
+      let record = pending[0] ?? records.find(item => !item.ready_head && !item.cleanup && owns(item) && item.branch === options.branch);
       let start;
       if (record) {
         if (record.branch !== options.branch || record.target_branch !== base || !isDeepStrictEqual(record.delivery, options.delivery) ||
@@ -231,9 +239,13 @@ export async function worktreeCommand(repository, options, { execute, signal, st
         start = record.start_commit;
       } else {
         const candidate = ('refs/heads/' + options.branch).toLowerCase(), baseRef = 'refs/heads/' + base;
+        const overlaps = existing => existing === candidate || existing.startsWith(candidate + '/') || candidate.startsWith(existing + '/');
+        if (records.some(item => item.preparation && overlaps('refs/heads/' + item.branch.toLowerCase())) ||
+            current.some(row => row.branch && overlaps('refs/heads/' + row.branch.toLowerCase()))) fail('worktree_branch_exists');
         let occupied = false, baseExists = false;
         await git(repository, ['for-each-ref', '--format=%(refname)', 'refs/heads/'], ref => {
-          if (ref.toLowerCase() === candidate) occupied = true;
+          const existing = ref.toLowerCase();
+          if (overlaps(existing)) occupied = true;
           if (ref === baseRef) baseExists = true;
         });
         if (occupied) fail('worktree_branch_exists');
@@ -247,7 +259,8 @@ export async function worktreeCommand(repository, options, { execute, signal, st
         const referenced = new Set(readTasks(storage).map(task => task.workspace));
         const checkouts = new Map(current.map(row => [key(row.path), row]));
         for (const candidate of records) {
-          if (referenced.has(candidate.id)) continue;
+          if (referenced.has(candidate.id) || candidate.delivery.task &&
+              existsSync(join(storage.path, 'tasks', candidate.delivery.task))) continue;
           const row = checkouts.get(key(candidate.path));
           if (!await readyReason(candidate, row)) { record = candidate; break; }
         }
@@ -359,7 +372,8 @@ export async function worktreeCommand(repository, options, { execute, signal, st
       if (reason) throw Object.assign(new Error(reason), reason === 'worktree_state_changed' && row?.branch ? {
         details: { path: record.path, ...branchDetails(null, row.branch) },
       } : {});
-      if (readTasks(storage).some(task => task.workspace === record.id)) fail('task_cleanup_pending');
+      if (record.delivery.task && existsSync(join(storage.path, 'tasks', record.delivery.task)) ||
+          readTasks(storage).some(task => task.workspace === record.id)) fail('task_cleanup_pending');
       // Exact managed path, common repository, release HEAD and files were
       // checked above. Let Git enforce its own removal constraints; never force.
       await git(repository, ['worktree', 'remove', '--', record.path]);

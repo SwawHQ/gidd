@@ -31,7 +31,7 @@ export function localWorkspaceOwner(storage, { except, branch } = {}) {
   return activeTaskIds(storage).find(id => {
     if (id === except) return false;
     const workspace = taskState(join(storage.path, 'tasks', id)).local_workspace;
-    return workspace && (branch === undefined || workspace.branch === branch);
+    return workspace && !workspace.work_branch && (branch === undefined || workspace.branch === branch);
   });
 }
 
