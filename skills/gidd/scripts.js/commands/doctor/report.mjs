@@ -13,7 +13,7 @@ const skippedReasons = [...selectionReasons, 'offline'];
 function describeCheck(item, context) {
   const { id, status, reason } = item, { catalog, lang } = context;
   const declaration = catalog.checks.get(id);
-  item.severity = status === 'ready' || skippedReasons.includes(reason) ? 'info' :
+  item.severity = status === 'ready' || status === 'not_applicable' || skippedReasons.includes(reason) ? 'info' :
     ['remote_not_configured', 'unborn_branch', 'ssh_probe_unsupported', 'online_incomplete'].includes(reason) ? 'warning' : 'error';
   if (status === 'ready') return;
   let schedulerReason = skippedReasons.includes(reason) ? reason : null;
@@ -53,7 +53,7 @@ export function report(context, results) {
   const hasErrors = checks.some(item => item.severity === 'error');
   const selectionIncomplete = checks.some(item => selectionReasons.includes(item.reason));
   const localIncomplete = checks.some(item => !item.id.endsWith('..online') && item.status === 'not_checked');
-  const onlineIncomplete = checks.some(item => item.id.endsWith('..online') && item.status !== 'ready');
+  const onlineIncomplete = checks.some(item => item.id.endsWith('..online') && !['ready', 'not_applicable'].includes(item.status));
   const incomplete = selectionIncomplete || localIncomplete || (!offline && onlineIncomplete);
   const status = hasErrors ? 'needs_attention' : incomplete ? 'checks_incomplete' : offline ? 'local_ready' : 'checks_passed';
   const message = status === 'checks_incomplete' && !selectionIncomplete && !localIncomplete ? 'online_incomplete' : status;
@@ -63,6 +63,11 @@ export function report(context, results) {
   hints.push(catalog.report['push.' + lang]);
   return { schema: 'gidd.doctor/v1', mode: offline ? 'offline' : 'online', status,
     hint: hints.join(' '), folder: target, checks: checks.map(item => {
+      // Only normalized repository URLs are safe to include in a public report.
+      if (item.id === 'folder.git.remote' && item.status === 'ready') {
+        for (const endpoint of [item.details.fetch, item.details.push])
+          if (endpoint.transport) delete endpoint.url;
+      }
       // Remote probes are observations too; retain their status and blockers.
       const details = item.details && { ...item.details };
       for (const key of ['git_fetch_read', 'git_push_read', 'gh_remote_read'])

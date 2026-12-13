@@ -32,6 +32,8 @@ export function createContext(target, { offline, fixedRepository, execute, catal
   };
   const context = {
     target, configRoot, targetExists, targetError, offline, fixedRepository, execute, catalog, lang,
+    // Populated only by folder.gidd. Account checks reuse validated registrations.
+    githubHosts: new Set(),
     configuration: () => memo('configuration', () => {
       const result = skipped('config.toml');
       return result ? { result } : inspectConfiguration(configRoot);
@@ -47,7 +49,7 @@ export function createContext(target, { offline, fixedRepository, execute, catal
     }),
     apiTarget: () => memo('apiTarget', async () => {
       const remote = await context.run('folder.git.remote');
-      return remote.status === 'ready' ? remoteTarget(remote.details) : null;
+      return remote.status === 'ready' && remote.details.push.repository ? remoteTarget(remote.details) : null;
     }),
     environment: () => memo('environment', async () => {
       const bindings = context.bindings().bindings;

@@ -15,7 +15,7 @@ const key = path => resolve(path).toLowerCase();
 // Read-only and independent of config validity. Keep inspecting Git entries
 // even when the data manifest or individual records cannot be read. Prefixes
 // reserve the current GIDD namespace; other worktrees are outside this check.
-export async function inspectData(storage, git, { initializing = false } = {}) {
+export async function inspectData(storage, git, { initializing = false, onTask } = {}) {
   const issues = [], entries = new Map(), records = new Map();
   const issue = (code, path, fields = {}) => issues.push({ code, path, ...fields });
   const entry = path => {
@@ -59,6 +59,7 @@ export async function inspectData(storage, git, { initializing = false } = {}) {
           }
           owners.set(state.issue, path);
           const task = registeredTask(dir, state);
+          onTask?.(task);
           if (task.registration?.complete === false) issue('task_registration_pending', path, { issue: task.issue });
           if (task.preparation) issue('worktree_preparation_pending', path, { issue: task.issue });
         }

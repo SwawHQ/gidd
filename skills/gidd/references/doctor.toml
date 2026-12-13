@@ -162,6 +162,16 @@ hint.zh-CN = "请运行 gidd gh.auth，选择本仓库的账号。"
 hint.en = "Run gidd gh.auth to authorize this repository’s account."
 hint.zh-CN = "请运行 gidd gh.auth，为本仓库的账号授权。"
 
+[checks."tool.gh.account..online".reasons."git_only_remote"]
+hint.en = "This Git remote has no GitHub repository identity. Git access is checked separately."
+hint.zh-CN = "此 Git 远端没有可识别的 GitHub 仓库身份。Git 访问权限单独检查。"
+commands = []
+
+[checks."tool.gh.account..online".reasons."github_account_not_configured"]
+hint.en = "This host has no configured GitHub account. For GitHub Enterprise tasks, run gidd gh.auth first."
+hint.zh-CN = "此主机未配置 GitHub 账号。若使用 GitHub Enterprise 任务，请先运行 gidd gh.auth。"
+commands = []
+
 [checks."folder.git.remote..online"]
 enabled = true
 hint.en = "Inspect details.gh_remote_read and details.git_fetch_read and details.git_push_read. Skipped checks remain unverified; Git reading and API reading do not prove write permission."

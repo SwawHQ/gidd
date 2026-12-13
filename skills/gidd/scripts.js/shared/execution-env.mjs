@@ -34,12 +34,14 @@ export function gitConfigurationEnvironment(env, pairs) {
   return result;
 }
 
+export const isGitHubCloud = hostname => hostname === 'github.com' || hostname.endsWith('.ghe.com');
+
 // Never return the token in a diagnostic report; only the caller's private env.
 export async function selectGitHubAccount({ gh, hostname, account, repository },
   { env = process.env, cwd, signal, execute = runCommand } = {}) {
   hostname = hostname.toLowerCase();
   const clean = githubEnvironment({ hostname, repository }, env);
-  const key = hostname === 'github.com' || hostname.endsWith('.ghe.com') ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN';
+  const key = isGitHubCloud(hostname) ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN';
   const source = Object.fromEntries(Object.entries(env).map(([name, value]) => [name.toUpperCase(), value]));
   const inherited = source[key] || source[key === 'GH_TOKEN' ? 'GITHUB_TOKEN' : 'GITHUB_ENTERPRISE_TOKEN'];
   // Initial discovery follows native credentials. A recorded account selects its

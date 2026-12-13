@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import { copyFileSync, statSync, symlinkSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { doctor as diagnose } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
+import { saveTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
+import { fixtureContract } from './support/task-contract.mjs';
 import { parseCatalog } from '../skills/gidd/scripts.js/commands/doctor/catalog.mjs';
 import { configure } from '../skills/gidd/scripts.js/shared/config.mjs';
 import { parseConfiguration } from '../skills/gidd/scripts.js/shared/storage.mjs';
@@ -248,6 +250,7 @@ test('doctor combines independent checks once; offline never invokes network or 
     const scenario = (overrides = {}) => {
       const calls = [];
       return { calls, execute: async (exe, args, options) => {
+        if (args.includes('--get-url')) return success(args.at(-1));
         const key = args.includes('--git-common-dir') ? 'common' : args.includes('worktree') && args.includes('list') ? 'worktrees' : args[0] === '--version' ? exe === git ? 'git' : 'gh' :
           exe === gh && args[0] === 'config' ? 'account' : args[0] === 'auth' ? 'token' : args[0] === 'api' ? 'api' : args[0] === 'repo' ? 'gh_repo' : args.includes('--is-inside-work-tree') ? 'inside' :
           args.includes('--show-toplevel') ? 'root' : args.includes('--verify') ? 'head' :
@@ -432,7 +435,43 @@ test('doctor combines independent checks once; offline never invokes network or 
       assert.equal(byId(r,urlId).details.git_fetch_read.details.code,'ssh_probe_unsupported');
       assert.ok(!sc.calls.some(c=>c.key==='read'));
     }
-    for(const url of ['https://u:PRIVATE_TOKEN@github.com/owner/repo','https://github.com/owner/repo?PRIVATE_TOKEN','../local',
+    for (const url of ['../local', 'https://git.example.test/team/subgroup/repo.git', 'https://git.example.test:443/team/repo.git']) {
+      const sc = scenario({ url: success(url) });
+      const r = await doctor(f.root, sc);
+      assert.equal(byId(r, 'folder.git.remote').status, 'ready');
+      assert.equal(byId(r, accountId).status, 'not_applicable');
+      assert.equal(byId(r, urlId).details.git_push_read.status, 'ready');
+      assert.equal(r.status, 'checks_passed');
+      assert.ok(!sc.calls.some(call => ['account', 'token', 'api', 'gh_repo'].includes(call.key)));
+      assert.ok(!JSON.stringify(r).includes(url));
+    }
+    const nativeSsh = await doctor(f.root, scenario({ url: success('git@git.example.test:team/subgroup/repo.git') }));
+    assert.equal(byId(nativeSsh, 'folder.git.remote').details.push.transport, 'ssh');
+    for (const hostname of ['sample.ghe.com', 'github.com']) {
+      for (const url of [
+        `https://${hostname}:443/team/repo.git`,
+        `git@${hostname.toUpperCase()}:team/subgroup/repo.git`,
+        `ssh://git@${hostname}./team/subgroup/repo.git`,
+      ]) {
+        const sc = scenario({ url: success(url) });
+        const invalid = await doctor(f.root, sc);
+        assert.equal(invalid.status, 'needs_attention', url);
+        assert.equal(byId(invalid, 'folder.git.remote').details.code, 'remote_address_unsupported');
+        assert.equal(byId(invalid, urlId).blocked_by, 'folder.git.remote');
+        assert.ok(!sc.calls.some(call => ['account', 'token', 'api', 'gh_repo', 'read'].includes(call.key)));
+      }
+      const cloud = scenario({ url: success('https://' + hostname + '/team/repo.git'), account: failed });
+      const missing = await doctor(f.root, cloud);
+      assert.equal(missing.status, 'needs_attention');
+      assert.equal(byId(missing, accountId).details.code, 'gh_auth_required');
+      assert.equal(byId(missing, urlId).details.gh_remote_read.blocked_by, accountId);
+    }
+    const native = scenario({ url: success('https://git.example.test/team/repo.git'), account: failed });
+    const nativeReport = await doctor(f.root, native);
+    assert.equal(byId(nativeReport, accountId).details.code, 'github_account_not_configured');
+    assert.equal(byId(nativeReport, urlId).details.git_fetch_read.status, 'ready');
+    assert.ok(!native.calls.some(call => ['token', 'api', 'gh_repo'].includes(call.key)));
+    for(const url of ['https://u:PRIVATE_TOKEN@github.com/owner/repo','https://github.com/owner/repo?PRIVATE_TOKEN','https://u:PRIVATE_TOKEN@host/team/group/repo',
       'https://github.com/owner/repo\nhttps://github.com/other/repo']) {
       const r=await doctor(f.root,scenario({url:success(url)}));
       assert.equal(byId(r,'folder.git.remote').status,'invalid');assert.ok(!JSON.stringify(r).includes('PRIVATE_TOKEN'));
@@ -465,6 +504,18 @@ test('doctor combines independent checks once; offline never invokes network or 
     assert.equal(byId(missing,'config.toml').status,'ready');
     assert.equal(byId(missing,'config.ui.language').details.source,'system');
     await assert.rejects(doctor('.'),/repository_must_be_absolute/);
+
+    // An active GitHub task identifies a self-hosted GitHub Enterprise server.
+    const repository = 'https://github.example.test/owner/repo';
+    const remote = { fetch: { branch: 'main', repository }, push: { repository } };
+    const mode = 'github-issue.commit-push';
+    saveTask({ path: f.root + '.gidd', initialized: true }, {
+      schema: 'gidd.task/v1', target_branch: 'main', issue: 1, github_account: 'Octocat',
+      contract: fixtureContract(f.root, mode, { number: 1 }), delivery: { mode, remote },
+    });
+    const registered = await doctor(f.root, scenario({ url: success(repository), account: failed }));
+    assert.equal(byId(registered, 'folder.gidd.remote').status, 'ready');
+    assert.equal(byId(registered, accountId).details.code, 'gh_auth_required');
   } finally {f.dispose();}
 });
 
@@ -565,7 +616,33 @@ test('doctor offline validates real worktrees, config, authors and selected remo
     assert.equal(brokenRemote.details.code, 'remote_name_unavailable');
     assert.equal(brokenRemote.severity, 'error');
     invoke(['config','--unset','remote.pushDefault']);
-    invoke(['remote','add','origin','https://github.com/SwawHQ/gidd.git']);
+    const gitOnly = join(f.root, 'local remote 中文.git');
+    ok(run(git, ['init', '--bare', '--quiet', gitOnly]));
+    invoke(['remote', 'add', 'origin', gitOnly]);
+    const relative = ['remotes/origin.git', '../C# project.git'];
+    for (const url of relative) invoke(['init', '--bare', '--quiet', url]);
+    for (const [url, transport] of [[gitOnly, 'path'], [pathToFileURL(gitOnly).href, 'file'],
+      ['../local remote 中文.git', 'path'], ...relative.map(url => [url, 'path'])]) {
+      invoke(['remote', 'set-url', 'origin', url]);
+      const offline = diagnose();
+      assert.equal(offline.status, 'local_ready');
+      assert.equal(byId(offline, 'folder.git.remote').details.push.transport, transport);
+      const online = await doctor(repository);
+      assert.equal(byId(online, 'tool.gh.account..online').status, 'not_applicable');
+      assert.equal(byId(online, 'folder.git.remote..online').details.git_push_read.status, 'ready');
+    }
+    const missing = join(f.root, 'missing.git').replaceAll('\\', '/');
+    const alias = 'url.' + missing + '.insteadOf', second = 'url.' + gitOnly.replaceAll('\\', '/') + '.insteadOf';
+    invoke(['remote', 'set-url', 'origin', 'alias:test']);
+    invoke(['config', alias, 'alias:test']);
+    invoke(['config', second, missing]);
+    assert.equal(invoke(['remote', 'get-url', 'origin']).stdout.trim(), missing);
+    const rewritten = byId(await doctor(repository), 'folder.git.remote..online');
+    for (const key of ['git_fetch_read', 'git_push_read'])
+      assert.equal(rewritten.details[key].details.code, 'delivery_remote_changed');
+    invoke(['config', '--unset', alias]);
+    invoke(['config', '--unset', second]);
+    invoke(['remote','set-url','origin','https://github.com/SwawHQ/gidd.git']);
     invoke(['remote','add','unrelated','https://u:PRIVATE_TOKEN@elsewhere.test/private']);
     assert.equal(diagnose().status,'local_ready');
     // Read and delivery repositories are reported separately.

@@ -13,7 +13,9 @@ export async function run(context) {
       return result.text;
     };
     const storage = await storageLocation(context.configRoot, git);
-    const details = await inspectData(storage, git);
+    const details = await inspectData(storage, git, {
+      onTask: task => context.githubHosts.add(new URL(task.delivery.remote.push.repository).hostname),
+    });
     if (!details.issues.length) return { id, status: 'ready', details };
     const missing = details.issues.length === 1 && details.issues[0].code === 'data_missing';
     return { id, status: missing ? 'ready' : 'invalid', reason: missing ? 'data_missing' : 'data_needs_attention', details };

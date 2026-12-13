@@ -22,9 +22,7 @@ async function endpoint(git, path, name, push, remotes) {
   if (!remotes.includes(name)) fail('remote_name_unavailable');
   const urls = (await git(path, ['remote', 'get-url', ...(push ? ['--push'] : []), '--all', name])).split('\n');
   if (push && urls.length !== 1) fail('remote_multiple_push_urls');
-  const url = urls[0], address = remoteAddress(url);
-  if (!address) fail('remote_address_unsupported');
-  return { name, url, repository: address.identity };
+  return { name, url: urls[0] };
 }
 
 export async function remoteSelection(git, path, branch) {
@@ -42,10 +40,17 @@ export async function remoteSelection(git, path, branch) {
 }
 
 export async function resolveRemoteBinding(git, path, targetBranch) {
-  return resolveSelectedRemote(git, path, await remoteSelection(git, path, targetBranch));
+  const binding = await resolveGitRemote(git, path, await remoteSelection(git, path, targetBranch));
+  for (const endpoint of [binding.fetch, binding.push]) {
+    const address = remoteAddress(endpoint.url);
+    if (!address) fail('remote_address_unsupported');
+    endpoint.repository = address.identity;
+  }
+  return binding;
 }
 
-export async function resolveSelectedRemote(git, path, selection) {
+// Transport URLs are private until validated. Git-only remotes need no GitHub identity.
+export async function resolveGitRemote(git, path, selection) {
   const { config, remotes, branch, dedicated, fetchName, pushName } = selection;
   const merges = branch ? config.get(`branch.${branch}.merge`) ?? [] : [];
   if (merges.length > 1 || (merges.length && !merges[0].startsWith('refs/heads/'))) fail('remote_upstream_branch_unsupported');
