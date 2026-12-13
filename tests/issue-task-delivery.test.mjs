@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { realpathSync, unlinkSync } from 'node:fs';
-import { worktreeCommand } from '../skills/gidd/scripts.js/commands/worktree/index.mjs';
+import { executeWorktreeOperation as worktreeCommand } from '../skills/gidd/scripts.js/operations/worktree/index.mjs';
 import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
 import { assert, existsSync, join, readFileSync, run, write } from './support/helpers.mjs';
 import { installation } from './support/issue-task.mjs';

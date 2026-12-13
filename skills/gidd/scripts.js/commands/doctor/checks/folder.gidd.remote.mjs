@@ -1,4 +1,5 @@
-import { readRecords } from '../../worktree/index.mjs';
+import { resolveLocalPushRemote } from '../../../shared/local-push.mjs';
+import { readRecords } from '../../../shared/workspace/records.mjs';
 import { verifyRemoteBinding } from '../../../shared/remote-binding.mjs';
 import { safeReason } from '../shared/result.mjs';
 import { storageLocation, registryLocation } from '../../../shared/managed-storage.mjs';
@@ -23,11 +24,13 @@ export async function run(context) {
     };
     const issues = [];
     const storage = await storageLocation(context.configRoot, git);
-    if (remote.reason === 'remote_not_configured') {
-      for (const task of activeTaskIds(storage)) {
-        if (taskState(join(storage.path, 'tasks', task)).local_workspace?.push)
-          issues.push({ task, code: 'remote_name_unavailable' });
-      }
+    for (const task of activeTaskIds(storage)) {
+      const workspace = taskState(join(storage.path, 'tasks', task)).local_workspace;
+      if (!workspace?.push) continue;
+      try {
+        const { digest } = await resolveLocalPushRemote(git, context.configRoot, workspace.branch);
+        if (digest !== workspace.push.digest) issues.push({ task, code: 'delivery_remote_changed' });
+      } catch (error) { issues.push({ task, code: safeReason(error, 'remote_unavailable') }); }
     }
     const tasks = readTasks(storage);
     const taskIssues = new Set(tasks.map(task => task.issue));

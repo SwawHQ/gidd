@@ -4,9 +4,9 @@ import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { plainPath } from './storage.mjs';
-import { parseList, readRecords } from '../commands/worktree/index.mjs';
-import { registryLocation } from './managed-storage.mjs';
-import { sameRepositoryPath } from './repository-command.mjs';
+import { parseList } from './git-worktrees.mjs';
+import { readRecords } from './workspace/records.mjs';
+import { registryLocation, samePath } from './managed-storage.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { inspectContractRepository } from './task-contract.mjs';
 import { remoteIdentity, sameRemoteBinding } from './remote-binding.mjs';
@@ -90,12 +90,13 @@ export function editedBranchWarning(task, id, owner, edited) {
 }
 
 // Called under the repository lease. A saved preparation reserves the branch through retries.
-export function checkPushBranchOwner(task, tasks, storage) {
+export function checkPushBranchOwner(task, tasks, storage, digest) {
   const branch = receivingBranch(task);
   if (storage && branch) {
     for (const id of activeTaskIds(storage)) {
       const push = taskState(join(storage.path, 'tasks', id)).local_workspace?.push;
-      if (push?.repository && push.repository === task.delivery.remote.push.repository &&
+      if (push && ((digest && push.digest === digest) ||
+          (push.repository && push.repository === task.delivery.remote.push.repository)) &&
           receivingBranchesConflict(branch, push.branch, task.delivery.mode === 'github-issue.pr-merge'))
         throw Object.assign(new Error('delivery_push_branch_in_use'), {
           details: { push_branch: branch, owner_task: id },
@@ -187,7 +188,7 @@ export async function prepareTaskRegistration(repository, options, { storage, gi
   const { contract, mode } = options;
   const remote = await inspectContractRepository(contract, git);
   const rows = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
-  const base = rows.find(row => sameRepositoryPath(row.path, repository))?.branch;
+  const base = rows.find(row => samePath(row.path, repository))?.branch;
   if (!base) throw new Error('delivery_target_branch_required');
   if (/^[-/.]|[\x00-\x20\x7f\\:]/.test(base) || base.startsWith('refs/')) throw new Error('delivery_context_invalid');
   await git(repository, ['check-ref-format', 'refs/heads/' + base]);

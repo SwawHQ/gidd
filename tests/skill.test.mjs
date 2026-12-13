@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { posix } from 'node:path';
 import { readContractSchema, validateTaskContract } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
@@ -13,6 +15,28 @@ test('GIDD skill metadata and local Markdown links are valid', () => {
   assert.deepEqual(errors, [], errors.join('\n'));
 });
 
+test('GIDD modules keep shared capabilities independent of operations and command entries', () => {
+  const root = join(repo, 'skills/gidd/scripts.js');
+  const checked = new Set();
+  const visit = (file, chain = []) => {
+    if (checked.has(file) || file.startsWith('vendor/')) return;
+    assert.ok(!chain.includes(file), 'Import cycle: ' + [...chain, file].join(' -> '));
+    const source = readFileSync(join(root, file), 'utf8');
+    // Follow relative imports and re-exports in the shipped ES modules.
+    const imports = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)['"](\.[^'"]+\.mjs)['"]/g;
+    for (const [, specifier] of source.matchAll(imports)) {
+      const child = posix.join(posix.dirname(file), specifier);
+      if (file.startsWith('shared/')) assert.ok(child.startsWith('shared/') || child.startsWith('vendor/'), file + ' -> ' + child);
+      if (file.startsWith('operations/')) assert.ok(!child.startsWith('commands/'), file + ' -> ' + child);
+      visit(child, [...chain, file]);
+    }
+    checked.add(file);
+  };
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (file.endsWith('.mjs')) visit(file.replaceAll('\\', '/'));
+  }
+});
+
 test('task contracts keep the existing delivery and authorization rules', () => {
   const directory = join(repo, 'skills/gidd/references/contract');
   const read = name => parse(readFileSync(join(directory, name + '.toml'), 'utf8'));
@@ -25,7 +49,7 @@ test('task contracts keep the existing delivery and authorization rules', () => 
   for (const key of ['workspace', 'steps']) assert.ok(schema.required.includes(key), key);
   assert.equal(schema.properties.steps.type, 'array');
   assert.equal(schema.properties.steps.items.$ref, '#/$defs/step');
-  assert.equal(schema.oneOf.length, deliveryModeNames.length + 3);
+  assert.equal(schema.oneOf.length, deliveryModeNames.length + 4);
   const stepSchema = schema.$defs.step, grants = schema.$defs.authorization.enum;
   assert.deepEqual(grants, ['auto', 'ask']);
   assert.deepEqual(stepSchema.required, ['action', 'authorization']);

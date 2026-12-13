@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { taskState } from '../../skills/gidd/scripts.js/shared/task-directory.mjs';
 import { readTaskContract } from '../../skills/gidd/scripts.js/shared/task-contract.mjs';
@@ -5,11 +6,20 @@ import { stringify } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
 import { fixtureContract } from './task-contract.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../../skills/gidd/scripts.js/commands/issue-task/index.mjs';
 import { parseIssueArguments, issueCommand } from '../../skills/gidd/scripts.js/commands/issue/index.mjs';
-import { worktreeCommand } from '../../skills/gidd/scripts.js/commands/worktree/index.mjs';
+import { executeWorktreeOperation as worktreeCommand } from '../../skills/gidd/scripts.js/operations/worktree/index.mjs';
 import { runCommand } from '../../skills/gidd/scripts.js/shared/process.mjs';
 import { workspaceReport } from '../../skills/gidd/scripts.js/shared/workspace-report.mjs';
 import { readTasks } from '../../skills/gidd/scripts.js/shared/task-records.mjs';
-import { assert, bindFixture, existsSync, findGit, fixture, initializeDataFixture, join, mkdirSync, ok, readFileSync, run, write } from './helpers.mjs';
+import { assert, bindFixture, existsSync, findGit, fixture, initializeDataFixture, join, mkdirSync, ok, readFileSync, repo, run, write } from './helpers.mjs';
+
+export function taskCli(cwd) {
+  const entry = pathToFileURL(join(repo, 'skills/gidd/scripts.js/gidd.mjs')).href;
+  return (...args) => {
+    const script = 'import {main} from ' + JSON.stringify(entry) + '; process.exitCode=await main(process.argv.slice(1));';
+    const result = run(process.execPath, ['--input-type=module', '-e', script, ...args], { cwd });
+    return { code: result.status, ...JSON.parse(result.stdout) };
+  };
+}
 
 export function installation(t) {
   const f = fixture(), git = findGit(), target = join(f.root, 'repo with spaces'), bare = join(f.root, 'remote.git');

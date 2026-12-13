@@ -1,15 +1,9 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
 import { boundExecutor, boundTools } from './bindings.mjs';
 import { executionScope } from './execution-scope.mjs';
 import { inspectData } from './data-inspection.mjs';
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { plainPath, toolsRoot } from './storage.mjs';
 import { acquireStorageLock, initializeStorage, locateStorage } from './managed-storage.mjs';
-
-const canonical = path => existsSync(path) ? realpathSync.native(path) :
-  dirname(resolve(path)) === resolve(path) ? resolve(path) : join(canonical(dirname(resolve(path))), basename(path));
-export const sameRepositoryPath = (a, b) => canonical(a).toLowerCase() === canonical(b).toLowerCase();
 
 export async function repositoryCommandContext(repository, { execute, signal, cwd = process.cwd(), required = true } = {}) {
   const bindings = boundTools(toolsRoot(), ['git']), invoke = boundExecutor(bindings, execute);

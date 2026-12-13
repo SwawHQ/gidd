@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { parse } from '../vendor/toml.mjs';
 import { plainPath } from './storage.mjs';
 import { parseList } from './git-worktrees.mjs';
-import { sameRepositoryPath } from './repository-command.mjs';
+import { samePath } from './managed-storage.mjs';
 import { resolveRemoteBinding, checkCredentialHost } from './remote-binding.mjs';
 
 let schema;
@@ -81,11 +81,12 @@ export function validateTaskContract(contract) {
   const { git = {}, steps, workspace, push_from } = contract;
   const candidates = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
   if (!candidates.length) invalid('push_from');
-  // The two target push plans have different Issue steps and lengths.
   const sameLength = candidates.filter(({ properties }) => properties.steps.minItems === steps.length);
-  const plan = sameLength.find(({ properties }) =>
-    properties.steps.prefixItems.every((rule, i) => rule.properties.action.const === steps[i]?.action))
-    ?? sameLength[0] ?? candidates[0];
+  const matches = sameLength.filter(({ properties }) =>
+    properties.steps.prefixItems.every((rule, i) => rule.properties.action.const === steps[i]?.action));
+  if (matches.length > 1) throw new Error('task_contract_schema_invalid');
+  // Use a near match only to report the offending field or step index below.
+  const plan = matches[0] ?? sameLength[0] ?? candidates[0];
   for (const [key, rule] of Object.entries(plan.properties)) {
     if (rule === false && Object.hasOwn(contract, key)) invalid(key);
   }
@@ -105,13 +106,14 @@ export function validateTaskContract(contract) {
   const workBranch = git.work_branch ?? (contract.github?.issue?.number ? 'gidd-issue-' + contract.github.issue.number : undefined);
   if (workspace === 'worktree' && workBranch === contract.target.branch) invalid('git.work_branch');
   if (push_from === 'work' && (git.push_branch ?? workBranch) === contract.target.branch) invalid('git.push_branch');
+  if (!matches.length) invalid('steps');
   return plan.title;
 }
 
 export async function inspectContractRepository(contract, git, mode) {
   const { repository, branch } = contract.target;
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
-  if (!main?.path || main.bare || !sameRepositoryPath(main.path, repository)) invalid('target.repository');
+  if (!main?.path || main.bare || !samePath(main.path, repository)) invalid('target.repository');
   if (main.branch !== branch) invalid('target.branch');
   const options = contract.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
@@ -132,7 +134,7 @@ export async function inspectContractRepository(contract, git, mode) {
       catch { invalid('git.' + key); }
     }
   }
-  if (!contract.push_from || mode === 'local-issue.commit-push') return;
+  if (!contract.push_from || mode?.startsWith('local-issue.')) return;
   const remote = await resolveRemoteBinding(git, repository, branch);
   checkCredentialHost(remote, options.credential_provider);
   for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {

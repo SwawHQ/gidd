@@ -4,20 +4,24 @@ import { remoteAddress } from './config.mjs';
 import { checkPushBranchOwner, checkReceivingBranch } from './task-registration.mjs';
 import { readTasks } from './task-records.mjs';
 
-async function localPushTarget(repository, contract, context, saved, id) {
-  const { git, storage } = context;
-  const branch = contract.target.branch;
+export async function resolveLocalPushRemote(git, repository, branch) {
   const { remotes, pushName } = await remoteSelection(git, repository, branch);
   if (!remotes.includes(pushName) || pushName.startsWith('-')) throw new Error('remote_name_unavailable');
   const url = await git(repository, ['remote', 'get-url', '--push', '--all', pushName]);
   if (!url || /[\r\n]/.test(url)) throw new Error('remote_multiple_push_urls');
+  return { url, pushName, digest: createHash('sha256').update(url).digest('hex') };
+}
+
+async function localPushTarget(repository, contract, context, saved, id) {
+  const { git, storage } = context;
+  const branch = contract.target.branch;
+  const { url, pushName, digest } = await resolveLocalPushRemote(git, repository, branch);
   // Git expands the remote name for push, but resolves the resulting URL again for reads.
   const verificationUrl = await git(repository, ['ls-remote', '--get-url', '--', url]);
   if (verificationUrl !== url) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { remote: pushName, hint: 'Git 再次解析推送地址时指向了其他地址。请检查 url.*.insteadOf 规则，确保推送与核验使用同一地址。' },
   });
   const destination = contract.git?.push_branch ?? branch;
-  const digest = createHash('sha256').update(url).digest('hex');
   if (contract.git?.push_url !== undefined && contract.git.push_url !== url)
     throw Object.assign(new Error('delivery_remote_changed'), { details: { hint: '请检查 Git 推送地址，使其与合同 git.push_url 一致。' } });
   if (saved && (saved.digest !== digest || saved.branch !== destination))
@@ -25,10 +29,9 @@ async function localPushTarget(repository, contract, context, saved, id) {
       hint: '请恢复已登记的推送地址，或运行 gidd ' + id + '.workspace.prepare 核对新地址。'
     } });
   const identity = remoteAddress(url)?.identity;
-  if (identity) {
-    const delivery = { mode: 'local-issue.commit-push', remote: { push: { repository: identity } } };
-    checkPushBranchOwner({ delivery, contract, target_branch: branch }, readTasks(storage));
-  }
+  const mode = contract.workspace === 'worktree' ? 'local-issue.merge-push' : 'local-issue.commit-push';
+  const delivery = { mode, remote: { push: { repository: identity } } };
+  checkPushBranchOwner({ delivery, contract, target_branch: branch }, identity ? readTasks(storage) : [], storage, digest);
   return { url, record: { name: pushName, digest, branch: destination, repository: identity } };
 }
 
@@ -79,5 +82,5 @@ export async function deliverLocalPush(repository, contract, context, workspace,
     await git(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--', url, ref]);
     if (await git(repository, ['merge-base', head, tip]) !== head) throw undelivered();
   }
-  if (await git(repository, ['rev-parse', 'HEAD']) !== head) throw new Error('delivery_history_changed');
+  if (!workspace.work_branch && await git(repository, ['rev-parse', 'HEAD']) !== head) throw new Error('delivery_history_changed');
 }

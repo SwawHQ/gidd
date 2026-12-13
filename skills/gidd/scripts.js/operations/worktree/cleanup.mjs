@@ -1,19 +1,11 @@
-import { remoteAddress } from '../../shared/config.mjs';
 import { prConnection } from '../../shared/pull-requests.mjs';
 import { branchDetails } from '../../shared/workspace-branch.mjs';
 import { localDeliveryCommit } from '../../shared/local-delivery.mjs';
 
 const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const fail = reason => { throw new Error(reason); };
-export function validCleanupRecord(value) {
-  return value && oid(value.head) && ['github-issue.merge-push', 'local-issue.merge', 'github-issue.pr-merge'].includes(value.mode) &&
-    Object.keys(value).every(name => ['head', 'mode', 'pr', 'identity'].includes(name)) &&
-    (value.mode !== 'github-issue.pr-merge' ? Object.keys(value).length === 2 :
-      Number.isSafeInteger(value.pr) && value.pr > 0 &&
-      typeof value.identity === 'string' && remoteAddress(value.identity)?.identity === value.identity);
-}
 
-export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract, publishedHead, pr, taskId }) {
+export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract, publishedHead, pr, taskId, expectedHead }) {
   const mode = record.delivery.mode;
   if (!record.branch || !record.target_branch || !record.start_commit || record.branch === record.target_branch) fail('worktree_delivery_metadata_missing');
   if (record.cleanup && record.cleanup.mode !== mode) fail('worktree_cleanup_mode_mismatch');
@@ -29,6 +21,7 @@ export async function cleanupWorktree({ repository, record, git, rows, inspect, 
     return head;
   };
   const original = (await rows()).find(item => key(item.path) === key(record.path));
+  if (expectedHead !== undefined && original?.head !== expectedHead) fail('worktree_branch_changed');
   const reason = await inspect(original);
   if (reason) fail(reason);
   if (record.ready_head && original.branch)

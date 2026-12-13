@@ -1,8 +1,10 @@
 import { test } from 'node:test';
+import { executeTaskOperation } from '../skills/gidd/scripts.js/operations/task.mjs';
+import { parse, stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
-import { validLocalMerge } from '../skills/gidd/scripts.js/shared/local-delivery.mjs';
-import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
-import { installation } from './support/issue-task.mjs';
+import { localMergeCommit, mergedTargetCommit, validLocalMerge } from '../skills/gidd/scripts.js/shared/local-delivery.mjs';
+import { assert, existsSync, join, readFileSync, repo, write } from './support/helpers.mjs';
+import { installation, taskCli } from './support/issue-task.mjs';
 
 test('local merge preserves dirty targets and conflicts, and uses the requested message for a merge commit', async (t) => {
   const s = installation(t);
@@ -331,5 +333,161 @@ test('local merge rejects rebase before changing branches or creating a replay c
     await s.command('merge', ['2']);
     assert.throws(() => s.command('merge', ['2', '--rebase']), /invalid_arguments/);
     assert.equal(s.native(['rev-parse', 'main']), source);
+  } finally { await s.dispose(); }
+});
+
+function prepareMergePush(s, method = 'merge') {
+  s.native(['remote', 'set-url', 'origin', s.bare]);
+  const cli = taskCli(s.target), task = cli('task.new');
+  const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge-push.toml'), 'utf8'));
+  contract.target.repository = s.target;
+  contract.git.merge_method = method;
+  write(task.contract_path, stringify(contract));
+  write(task.issue_path, '# Deliver merged result\n\nInclude both contributions.');
+  const call = (action, ...args) => cli(task.task + '.' + action, ...args);
+  const prepared = call('workspace.prepare');
+  assert.equal(prepared.status, 'success', JSON.stringify(prepared));
+  return { call, taskId: task.task, ...prepared.workspace };
+}
+
+test('merge-push requires the conflict resolution on the remote, even without a saved merge result', async t => {
+  const s = installation(t);
+  try {
+    const { call, path, branch } = prepareMergePush(s);
+    const source = s.change(path, 'source change'), target = s.change(s.target, 'target change');
+    s.native(['push', s.bare, 'refs/heads/' + branch + ':refs/heads/main']);
+    assert.equal(call('merge').details.code, 'delivery_merge_failed');
+    assert.equal(s.native(['rev-parse', 'MERGE_HEAD']), source);
+    const resolved = s.change(s.target, 'resolved conflict');
+    assert.equal(s.native(['show', '-s', '--format=%P', resolved]), target + ' ' + source);
+    const blocked = call('cleanup');
+    assert.equal(blocked.details.code, 'delivery_remote_not_delivered');
+    assert.equal(blocked.details.commit, resolved);
+    assert.equal(call('push').pushed_commit, resolved);
+    s.change(s.target, 'later unrelated work');
+    assert.equal(call('merge').already_merged, true);
+    const preview = call('cleanup');
+    assert.equal(preview.status, 'confirmation_required');
+    assert.equal(call('cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), resolved);
+  } finally { await s.dispose(); }
+});
+
+for (const via of ['gidd', 'git'])
+test('merge-push verifies an indirect merge when main advances after push via ' + via, async t => {
+  const s = installation(t);
+  try {
+    const { call, path, branch } = prepareMergePush(s);
+    const source = s.change(path, 'source change');
+    s.native(['switch', '-c', 'integration']);
+    s.native(['merge', '--no-ff', '-m', 'integrate task', branch]);
+    s.native(['switch', 'main']);
+    s.native(['merge', '--no-ff', '-m', 'deliver integration', 'integration']);
+    const delivered = s.native(['rev-parse', 'main']);
+    if (via === 'gidd') assert.equal(call('push').pushed_commit, delivered);
+    else s.native(['push', 'origin', 'main']);
+    const later = s.change(s.target, 'unrelated local change');
+    const preview = call('cleanup');
+    assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+    assert.deepEqual((await s.show(path)).record.local_merge,
+      via === 'gidd' ? { head: source, commit: delivered } : undefined);
+    assert.equal(call('cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+    assert.equal(s.native(['rev-parse', 'main']), later);
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), delivered);
+  } finally { await s.dispose(); }
+});
+
+test('merge recovery handles first-parent histories larger than the command output limit', async t => {
+  const s = installation(t);
+  try {
+    const before = s.initial, source = s.change(s.target, 'first change');
+    const tree = s.native(['rev-parse', 'main^{tree}']);
+    // 26,000 SHA-1 lines alone exceed 1 MiB. Build them in one Git process.
+    const entry = 'commit refs/heads/later\ncommitter Fixture <fixture@example.test> 1700000000 +0000\ndata 0\n';
+    const input = entry + 'from ' + source + '\n\n' + (entry + '\n').repeat(26000) + 'done\n';
+    const imported = await runCommand(s.git, ['-C', s.target, 'fast-import', '--quiet'], { input, timeoutMs: 60000 });
+    assert.ok(imported.ok, imported.reason);
+    const target = s.native(['rev-parse', 'later']);
+    const git = async args => {
+      const result = await runCommand(s.git, ['-C', s.target, ...args]);
+      assert.ok(result.ok, result.reason);
+      return result.text;
+    };
+    assert.equal(await mergedTargetCommit(source, target, git), source);
+    assert.equal(await localMergeCommit({ before, tree }, target, git), source);
+  } finally { await s.dispose(); }
+});
+
+test('merge-push rejects a two-parent merge in place of an interrupted squash', async t => {
+  const s = installation(t);
+  try {
+    const { call, taskId, path, branch } = prepareMergePush(s, 'squash');
+    const source = s.change(path, 'source change');
+    const execute = async (exe, args, opts) => {
+      if (args.includes('merge') && args.includes('--squash')) throw new Error('interrupted_before_stage');
+      return runCommand(exe, args, opts);
+    };
+    await assert.rejects(executeTaskOperation(s.target, { action: 'merge', taskId }, { execute, cwd: s.target }),
+      /interrupted_before_stage/);
+    const planned = (await s.show(path)).record.local_merge;
+    assert.equal(planned.head, source);
+    s.native(['merge', '--no-ff', '-m', 'manual merge', branch]);
+    assert.equal(s.native(['rev-parse', 'main^{tree}']), planned.tree);
+    assert.equal(s.native(['show', '-s', '--format=%P', 'main']), planned.before + ' ' + source);
+    for (const action of ['merge', 'push']) {
+      const result = call(action);
+      assert.equal(result.details?.code, 'delivery_merge_changed', JSON.stringify(result));
+    }
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), s.initial);
+    s.native(['push', s.bare, 'main']);
+    assert.equal(call('cleanup').details?.code, 'delivery_merge_changed');
+    assert.deepEqual((await s.show(path)).record.local_merge, planned);
+    assert.equal(s.native(['rev-parse', branch]), source);
+  } finally { await s.dispose(); }
+});
+
+test('merge-push saves the recovered squash result on push before more work starts', async t => {
+  const s = installation(t);
+  try {
+    const { call, taskId, path } = prepareMergePush(s, 'squash');
+    s.change(path, 'one');
+    const execute = async (exe, args, opts) => {
+      const result = await runCommand(exe, args, opts);
+      if (args.includes('commit') && args.includes('--allow-empty') && result.ok) throw new Error('interrupted_after_commit');
+      return result;
+    };
+    await assert.rejects(executeTaskOperation(s.target, { action: 'merge', taskId }, { execute, cwd: s.target }), /interrupted_after_commit/);
+    assert.equal(call('push').pushed_commit, s.native(['rev-parse', 'main']));
+    write(join(path, 'second.txt'), 'two\n');
+    s.native(['add', 'second.txt'], path);
+    s.native(['commit', '-m', 'second change'], path);
+    const next = call('merge');
+    assert.equal(next.already_merged, false, JSON.stringify(next));
+    assert.equal(readFileSync(join(s.target, 'second.txt'), 'utf8'), 'two\n');
+  } finally { await s.dispose(); }
+});
+
+test('merge-push preserves a source that advanced during remote cleanup verification', async t => {
+  const s = installation(t);
+  try {
+    const { call, taskId, path, branch } = prepareMergePush(s);
+    const source = s.change(path, 'source change');
+    assert.equal(call('merge').merged, true);
+    assert.equal(call('push').pushed_commit, source);
+    const later = s.change(s.target, 'independent main change');
+    const preview = call('cleanup');
+    assert.equal(preview.status, 'confirmation_required');
+    const execute = async (exe, args, opts) => {
+      const result = await runCommand(exe, args, opts);
+      if (args.includes('ls-remote') && args.includes('--refs') && result.ok)
+        s.native(['merge', '--ff-only', 'main'], path);
+      return result;
+    };
+    const options = { action: 'cleanup', taskId, confirm: preview.next.split(' ').at(-1) };
+    await assert.rejects(executeTaskOperation(s.target, options, { execute, cwd: s.target }), /worktree_branch_changed/);
+    assert.equal(s.native(['rev-parse', branch]), later);
+    assert.equal(s.native(['branch', '--show-current'], path), branch);
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), source);
+    assert.equal(call('cleanup').details.code, 'delivery_remote_not_delivered');
   } finally { await s.dispose(); }
 });

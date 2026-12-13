@@ -60,9 +60,9 @@ squash 修改目标工作区前，先保存 `head`、合并前目标提交 `befo
 
 Before squash changes the target checkout, it stores `head`, the previous target commit (`before`), the expected result tree (`tree`) and the commit title (`message`). A retry checks Git against this plan. Once confirmed, the two commit hashes replace the plan.
 
-`local-issue.merge` 使用本地任务编号关联专用工作树。`state.json` 的 `local_workspace` 保存工作分支和工作树 ID。清理时，GIDD 核对本地合并结果，释放工作树并归档任务。
+`local-issue.merge` 和 `local-issue.merge-push` 使用本地任务编号关联专用工作树。`state.json` 的 `local_workspace` 保存工作分支和工作树 ID。清理时，GIDD 核对本地合并结果，释放工作树并归档任务。`local-issue.merge-push` 还会将推送地址摘要和接收分支保存到 `local_workspace.push`，清理前核验远端合并结果。
 
-`local-issue.merge` associates the dedicated worktree with the local task ID. The task records the work branch and worktree ID in `local_workspace` in `state.json`. Cleanup checks the local merge, releases the worktree and archives the task.
+`local-issue.merge` and `local-issue.merge-push` associate the dedicated worktree with the local task ID. The task records the work branch and worktree ID in `local_workspace` in `state.json`. Cleanup checks the local merge, releases the worktree and archives the task. `local-issue.merge-push` also records the push URL digest and destination branch in `local_workspace.push` and verifies remote delivery before cleanup.
 
 关联 Issue 的专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、任务目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd <任务编号>.workspace.prepare` 时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
 

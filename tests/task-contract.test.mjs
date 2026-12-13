@@ -1,12 +1,47 @@
 import { test } from 'node:test';
-import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
+import { pathToFileURL } from 'node:url';
+import { assert, copySkill, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { readTaskContract, validateTaskContract, inspectContractRepository } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
 
+import { deliveryOperations, stepsWithCommands } from '../skills/gidd/scripts.js/shared/contract/steps.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 
 const templates = join(repo, 'skills/gidd/references/contract');
 
-for (const mode of ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge', 'local-issue.commit', 'local-issue.commit-push', 'local-issue.merge']) test(mode + ' requires the template action order when reading TOML', () => {
+const cases = {
+  'local-issue.commit': [undefined, undefined],
+  'local-issue.commit-push': [undefined, 'target'],
+  'local-issue.merge': ['local', undefined],
+  'local-issue.merge-push': ['local', 'merged-target'],
+  'github-issue.commit-push': [undefined, 'target'],
+  'github-issue.merge-push': ['local', 'merged-target'],
+  'github-issue.pr-merge': ['pr', 'pr-source'],
+};
+
+test('delivery operations and command hints agree for all supported contracts', () => {
+  for (const [mode, [merge, push]] of Object.entries(cases)) {
+    const { contract } = readTaskContract(join(templates, mode + '.toml'));
+    assert.deepEqual(deliveryOperations(contract), { merge, push }, mode);
+    const steps = stepsWithCommands(contract, '021', { showDelivery: true, showCleanup: true });
+    assert.equal(steps.filter(s => s.command === 'gidd 021.merge').length, Number(Boolean(merge)), mode);
+    assert.equal(steps.filter(s => s.command === 'gidd 021.push').length, Number(Boolean(push)), mode);
+    assert.equal(steps.find(s => s.action === 'development').command, undefined);
+    assert.equal(steps.at(-1).command, 'gidd 021.cleanup');
+    assert.deepEqual(steps.map(({ command, ...step }) => step), contract.steps.map(step => ({ ...step })));
+    assert.ok(contract.steps.every(step => !Object.hasOwn(step, 'command')));
+  }
+});
+
+test('GitHub setup hints remain available before the delivery commands', () => {
+  const { contract } = readTaskContract(join(templates, 'github-issue.pr-merge.toml'));
+  const names = showCleanup => stepsWithCommands(contract, '007', { showDelivery: false, showCleanup })
+    .map(step => step.command).filter(Boolean);
+  const setup = ['gidd 007.issue.push', 'gidd 007.workspace.prepare'];
+  assert.deepEqual(names(false), setup);
+  assert.deepEqual(names(true), [...setup, 'gidd 007.cleanup']);
+});
+
+for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
   const f = fixture();
   try {
     const file = join(f.root, 'contract.toml');
@@ -34,6 +69,22 @@ for (const mode of ['github-issue.commit-push', 'github-issue.merge-push', 'gith
   } finally { f.dispose(); }
 });
 
+test('a contract matching two installed delivery plans cannot select an operation', async () => {
+  const f = fixture();
+  try {
+    const skill = join(f.root, 'gidd');
+    copySkill(skill);
+    const directory = join(skill, 'references/contract');
+    const file = join(directory, 'schema/contract.json');
+    const schema = JSON.parse(readFileSync(file, 'utf8'));
+    schema.oneOf.push({ $ref: 'local-issue.merge.json' });
+    write(file, JSON.stringify(schema));
+    const installed = await import(pathToFileURL(join(skill, 'scripts.js/shared/task-contract.mjs')).href);
+    assert.throws(() => installed.readTaskContract(join(directory, 'local-issue.merge.toml')),
+      { message: 'task_contract_schema_invalid' });
+  } finally { f.dispose(); }
+});
+
 test('GitHub Issue bindings require a positive number under github.issue', () => {
   const { contract } = readTaskContract(join(templates, 'github-issue.commit-push.toml'));
   for (const number of [0, -1, '123']) {
@@ -44,6 +95,18 @@ test('GitHub Issue bindings require a positive number under github.issue', () =>
   assert.equal(validateTaskContract(contract), 'github-issue.commit-push');
   contract.issue = { number: 123 };
   assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
+});
+
+test('local-issue.merge-push requires target push and local requirements', () => {
+  const { contract } = readTaskContract(join(templates, 'local-issue.merge-push.toml'));
+  for (const change of [{ push_from: 'work' }, { github: { issue: { number: 1 } } },
+    { git: { credential_provider: 'gh' } }, { git: { merge_method: 'rebase' } }, { git: { fetch_branch: 'main' } }])
+    assert.throws(() => validateTaskContract({ ...contract, ...change }), /task_contract_invalid/);
+  for (const step of contract.steps.filter(item => ['direct_merge', 'push'].includes(item.action))) {
+    const copy = structuredClone(contract);
+    delete copy.steps.find(item => item.action === step.action).error_authorization;
+    assert.throws(() => validateTaskContract(copy), /task_contract_invalid/);
+  }
 });
 
 test('a saved contract can be checked after the source file changes', () => {

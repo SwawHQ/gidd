@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { boundExecutor } from './bindings.mjs';
 import { plainPath, repositoryRoot } from './storage.mjs';
-import { readRecords } from '../commands/worktree/index.mjs';
+import { readRecords } from './workspace/records.mjs';
 import { locateStorage, registryLocation } from './managed-storage.mjs';
 import { worktreePaths } from './git-worktrees.mjs';
 

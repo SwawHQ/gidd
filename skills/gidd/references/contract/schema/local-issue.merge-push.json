@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "local-issue.merge-push",
+  "properties": {
+    "workspace": {
+      "const": "worktree"
+    },
+    "push_from": {
+      "const": "target"
+    },
+    "steps": {
+      "minItems": 10,
+      "maxItems": 10,
+      "prefixItems": [
+        {
+          "properties": {
+            "action": {
+              "const": "issue_write"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "issue_confirm"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "workspace_prepare"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "development"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "internal_acceptance"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "add"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "commit"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "direct_merge"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "push"
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "cleanup"
+            }
+          }
+        }
+      ]
+    },
+    "git": {
+      "properties": {
+        "merge_method": {
+          "enum": [
+            "merge",
+            "squash"
+          ]
+        },
+        "fetch_url": false,
+        "fetch_branch": false,
+        "credential_provider": {
+          "const": "native"
+        }
+      }
+    },
+    "github": false
+  },
+  "required": [
+    "push_from"
+  ]
+}

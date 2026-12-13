@@ -24,6 +24,8 @@
 
 `local-issue.merge` 在专用工作区开发，使用 `gidd <任务编号>.merge` 将工作分支合入本地任务目标分支，不推送。默认工作分支为 `gidd-task-<任务编号>`，可用 `git.work_branch` 指定。默认使用普通合并，`git.merge_method = "squash"` 选择压缩合并。清理前须交付工作分支的最新提交。
 
+`local-issue.merge-push` 按 `local-issue.merge` 的方式在本地合并，再运行 `gidd <任务编号>.push` 推送任务目标分支。默认推送到远端同名分支，可用 `git.push_branch` 指定接收分支。清理前检查远端接收分支是否包含本次合并结果。
+
 **`github-issue`**：需求关联 GitHub Issue。以下模式都包含推送步骤。
 
 `github-issue.commit-push` 在主工作区的任务目标分支提交后推送。

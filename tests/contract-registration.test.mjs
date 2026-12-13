@@ -8,17 +8,8 @@ import { dirname } from 'node:path';
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write, run, ok, nodeExecutable, shell } from './support/helpers.mjs';
 import { discardReplacement, pendingReplacements, recoverReplacements } from '../skills/gidd/scripts.js/shared/task-replacements.mjs';
-import { installation } from './support/issue-task.mjs';
+import { installation, taskCli } from './support/issue-task.mjs';
 import { readTask, readTasks, taskPath } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-
-function taskCli(cwd) {
-  const entry = pathToFileURL(join(repo, 'skills/gidd/scripts.js/gidd.mjs')).href;
-  return (...args) => {
-    const script = 'import {main} from ' + JSON.stringify(entry) + '; process.exitCode=await main(process.argv.slice(1));';
-    const result = run(process.execPath, ['--input-type=module', '-e', script, ...args], { cwd });
-    return { code: result.status, ...JSON.parse(result.stdout) };
-  };
-}
 
 function writeFixtureTask(storage, issue, { contract, ...state }) {
   const text = stringify(contract);
@@ -159,6 +150,74 @@ for (const method of ['merge', 'squash']) test('local-issue.merge without remote
   } finally { await s.dispose(); }
 });
 
+for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers the target: ' + method, async t => {
+  const s = installation(t);
+  try {
+    const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
+    delete bindings.tools.gh;
+    write(s.binding, JSON.stringify(bindings));
+    s.native(['remote', 'remove', 'origin']);
+    const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
+    const mode = 'local-issue.merge-push';
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    if (method === 'squash') Object.assign(contract.git, { merge_method: method, push_branch: 'review/local', credential_provider: 'native' });
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Local requirements\n\nPublish the merged target.');
+    const steps = cli(id + '.steps').steps;
+    assert.deepEqual(steps.slice(-3).map(step => step.command), ['merge', 'push', 'cleanup'].map(action => 'gidd ' + id + '.' + action));
+    assert.equal(cli(id + '.workspace.prepare').details.code, 'remote_name_unavailable');
+    s.native(['remote', 'add', 'origin', s.bare]);
+    const prepared = cli(id + '.workspace.prepare');
+    assert.equal(prepared.status, 'success', JSON.stringify(prepared));
+    const { path, branch } = prepared.workspace;
+    assert.equal(prepared.workspace.delivery_mode, mode);
+    assert.equal(cli('task').tasks[0].delivery_mode, mode);
+    assert.equal(cli(id + '.issue.push').details.code, 'delivery_not_applicable');
+    if (method === 'squash') {
+      const other = cli('task.new');
+      const conflicting = { ...contract, git: { push_branch: 'review' } };
+      write(other.contract_path, stringify(conflicting));
+      write(other.issue_path, '# Another task\n\nCheck branch ownership.');
+      const collision = cli(other.task + '.workspace.prepare');
+      assert.equal(collision.details?.code, 'delivery_push_branch_in_use', JSON.stringify(collision));
+      assert.equal(collision.details.owner_task, id);
+    }
+    const source = s.change(path, 'feature');
+    assert.equal(cli(id + '.push').details.code, 'worktree_not_delivered');
+    write(join(s.target, 'independent.txt'), 'another change');
+    s.native(['add', 'independent.txt']);
+    s.native(['commit', '-m', 'non-fast-forward target']);
+    const merged = cli(id + '.merge');
+    assert.equal(merged.merged, true, JSON.stringify(merged));
+    const head = s.native(['rev-parse', 'main']);
+    assert.notEqual(head, source);
+    assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_not_delivered');
+    const result = cli(id + '.push');
+    assert.equal(result.pushed_commit, head, JSON.stringify(result));
+    const destination = contract.git.push_branch ?? 'main';
+    assert.equal(result.pushed_branch, destination);
+    assert.equal(s.native(['rev-parse', destination], s.bare), head);
+    assert.equal(s.native(['branch', '--list', branch], s.bare), '');
+    if (method === 'merge') {
+      s.change(path, 'additional work');
+      assert.equal(cli(id + '.cleanup').details.code, 'worktree_not_delivered');
+      assert.equal(cli(id + '.merge').merged, true);
+      assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_not_delivered');
+      assert.equal(cli(id + '.push').pushed_commit, s.native(['rev-parse', 'main']));
+    }
+    s.change(s.target, 'later local change');
+    assert.equal(cli(id + '.merge').already_merged, true);
+    const preview = cli(id + '.cleanup');
+    assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
+    const done = cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1));
+    assert.equal(done.status, 'success', JSON.stringify(done));
+    assert.equal(cli('worktree', path).workspace.state, 'available');
+    assert.equal(s.native(['branch', '--list', branch]), '');
+    assert.notEqual(s.native(['rev-parse', destination], s.bare), s.native(['rev-parse', 'main']));
+  } finally { await s.dispose(); }
+});
+
 test('local-issue.commit-push rejects a second URL rewrite before registration, push and cleanup', async t => {
   const s = installation(t);
   try {
@@ -196,12 +255,13 @@ test('local-issue.commit-push rejects a second URL rewrite before registration, 
   } finally { await s.dispose(); }
 });
 
-test('local-issue.commit-push validates the receiving branch before registration and confirms endpoint changes', async t => {
+for (const mode of ['local-issue.commit-push', 'local-issue.merge-push'])
+test(mode + ' validates the receiving branch before registration and confirms endpoint changes', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
     const prepare = (...args) => cli(id + '.workspace.prepare', ...args);
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
     contract.target.repository = s.target;
     write(task.issue_path, '# Publish locally\n\nCheck remote registration.');
     write(task.contract_path, stringify(contract));
@@ -230,6 +290,11 @@ test('local-issue.commit-push validates the receiving branch before registration
     const replacement = join(s.root, 'new remote.git');
     s.native(['init', '--bare', replacement]);
     setPush(replacement);
+    const diagnosis = () => cli('doctor', '--offline').checks.find(item => item.id === 'folder.gidd.remote');
+    const changed = diagnosis();
+    assert.equal(changed.status, 'invalid');
+    assert.deepEqual(changed.details.issues, [{ task: id, code: 'delivery_remote_changed' }]);
+    assert.ok(!JSON.stringify(changed).includes('new remote.git'));
     const updated = prepare('--confirm', token);
     assert.equal(updated.status, 'confirmation_required');
     assert.notEqual(updated.next, preview.next);
@@ -237,6 +302,7 @@ test('local-issue.commit-push validates the receiving branch before registration
     assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_changed');
     assert.equal(readFileSync(join(task.directory, 'state.json'), 'utf8'), original);
     assert.equal(prepare('--confirm', updated.next.split(' ').at(-1)).status, 'success');
+    assert.equal(diagnosis().status, 'ready');
     assert.equal(s.native(['ls-remote', '--heads', replacement]), '');
     assert.equal(cli(id + '.push').pushed_commit, s.initial);
     assert.equal(s.native(['rev-parse', 'main'], replacement), s.initial);

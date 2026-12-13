@@ -5,9 +5,11 @@ import { plainPath } from './storage.mjs';
 import { parseList } from './git-worktrees.mjs';
 
 const fail = reason => { throw new Error(reason); };
+// Git expands Windows 8.3 paths. Normalize existing ancestors for new paths too.
 const canonical = path => existsSync(path) ? realpathSync.native(path) :
   dirname(resolve(path)) === resolve(path) ? resolve(path) : join(canonical(dirname(resolve(path))), basename(path));
-export const samePath = (a, b) => canonical(a).toLowerCase() === canonical(b).toLowerCase();
+export const pathKey = path => canonical(path).toLowerCase();
+export const samePath = (a, b) => pathKey(a) === pathKey(b);
 const inside = (parent, child) => {
   const value = relative(canonical(parent), canonical(child));
   return value === '' || !isAbsolute(value) && value !== '..' && !value.startsWith('..' + sep);

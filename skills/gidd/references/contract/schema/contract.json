@@ -162,6 +162,9 @@
     },
     {
       "$ref": "local-issue.merge.json"
+    },
+    {
+      "$ref": "local-issue.merge-push.json"
     }
   ]
 }

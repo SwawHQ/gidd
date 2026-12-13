@@ -7,7 +7,7 @@ import { initializeRepository } from '../skills/gidd/scripts.js/shared/repositor
 import { inspectData } from '../skills/gidd/scripts.js/shared/data-inspection.mjs';
 import { locateStorage } from '../skills/gidd/scripts.js/shared/managed-storage.mjs';
 import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
-import { worktreeCommand } from '../skills/gidd/scripts.js/commands/worktree/index.mjs';
+import { executeWorktreeOperation as worktreeCommand } from '../skills/gidd/scripts.js/operations/worktree/index.mjs';
 import { main } from '../skills/gidd/scripts.js/gidd.mjs';
 import { parseConfiguration } from '../skills/gidd/scripts.js/shared/storage.mjs';
 import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';

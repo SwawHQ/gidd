@@ -1,0 +1,56 @@
+# GIDD 操作清单
+
+以下路径相对 `skills/gidd/scripts.js/`。合同模板和 Schema 在 [references/contract/](../skills/gidd/references/contract/)。
+
+## 模块归属
+
+- `commands/` 是 CLI 入口，解析参数、调用操作、返回命令结果。
+- `operations/` 组织具体操作，决定执行哪些检查、何时写入、如何核验结果及恢复中断的操作。
+- `shared/` 提供共用能力，包括合同校验、工作树记录、分支占用检查、Git 和 GitHub 调用。
+
+`shared/` 不能导入 `operations/` 或命令入口。`operations/` 不能导入命令入口。一个操作需要复用另一个操作时，直接调用函数，传入当前命令持有的仓库锁。取得锁的调用方负责释放锁。
+
+## 合同选择操作
+
+[task-contract.mjs](../skills/gidd/scripts.js/shared/task-contract.mjs) 校验 `workspace`、`push_from` 和完整的步骤顺序。模板文件名不参与判断。登记后须核对合同和登记记录，不能因用户改写合同而改用另一种操作。
+
+| 步骤 | 执行方式 |
+|---|---|
+| `issue_write`、`issue_confirm` | 执行者编写、核对本地需求文件并取得约定的确认 |
+| `issue_push` | `.issue.push` 根据已有绑定和创建记录决定新建、更新或恢复原请求 |
+| `workspace_prepare` | `.workspace.prepare` 根据 `workspace` 准备主工作区或专用工作区 |
+| `development`、`internal_acceptance`、`add`、`commit` | 执行者开发、按验收项自检、暂存和提交 |
+| `direct_merge`、`pr_merge`、`push` | `.merge`、`.push` 的具体操作见下表 |
+| `pr_create`、`target_sync`、`close_issue` | 分别使用 `.pr-create`、`.target-sync`、`.close-issue` |
+| `cleanup` | `.cleanup` 根据实际占用和交付结果清理 |
+
+查询任务、记录笔记、设置参考偏好、核对需求和放弃待接替任务等命令可以独立使用。无需为每个命令增加合同步骤。
+
+[steps.mjs](../skills/gidd/scripts.js/shared/contract/steps.mjs) 中的 `deliveryOperations` 根据已校验的合同选择合并和推送操作。选定操作后，检查失败即停止。禁止改用其他操作重试。
+
+| 合同中的约定 | 操作 | 关键检查 |
+|---|---|---|
+| `direct_merge` | [mergeLocal](../skills/gidd/scripts.js/operations/merge.mjs) | 实际修改任务目标分支前核对占用。压缩合并中断后核对原提交和结果树 |
+| `pr_merge` | [mergePr](../skills/gidd/scripts.js/operations/merge.mjs) | 工作分支最新提交须与已发布提交一致，核对 PR 归属和合并结果 |
+| `push` 从 `target` 推送，主工作区直接提交 | [pushTarget](../skills/gidd/scripts.js/operations/push.mjs) | 核对推送地址及接收分支，禁止强制推送 |
+| `direct_merge` 后从 `target` 推送 | [pushMergedTarget](../skills/gidd/scripts.js/operations/push.mjs) | 先核对工作分支最新提交的合并结果，再调用 `pushTarget` |
+| `push` 从 `work` 推送 PR 源分支 | [pushPrSource](../skills/gidd/scripts.js/operations/push.mjs) | 核对远端旧提交，写入前记录 `pending_push`。中断后只能确认原请求中的提交 |
+
+`stepsWithCommands` 只为步骤补充命令提示。`.steps` 首次核对关联 Issue 时，仍可能同步本地需求文件和登记记录。展示命令不代表步骤已授权、可立即执行或已完成。执行者负责 `before`、`authorization` 和 `error_authorization`。
+
+`push_from` 选择本地推送来源。`git.push_branch` 选择远端接收分支。例如，工作分支合入 `main` 后将 `main` 推送至远端的 `release` 分支，合同使用 `push_from = "target"` 和 `git.push_branch = "release"`。
+
+## 清理和恢复
+
+1. 先识别未准备、准备中和清理中断的登记。远端创建结果不明时，先核对原请求。
+2. 主工作区保留用户文件和暂存内容。专用工作区须核对实际工作分支、工作区状态和交付结果。
+3. `local-issue.merge-push` 核对远端接收分支是否包含本次合并结果。`github-issue.merge-push` 还要求远端包含当前任务目标分支的最新提交。
+4. PR 已合并且本地任务目标分支包含合并结果后，才可清理对应工作分支。删除远端源分支时须再次核对提交。
+5. [工作树清理](../skills/gidd/scripts.js/operations/worktree/cleanup.mjs) 在分离工作树前保存 `cleanup`。工作树释放后，若活动任务仍引用该工作树，禁止复用。
+
+## 新增合同模板
+
+1. 列出需求来源、工作区、交付终点和清理时须保留的资源。选择已有步骤。只有需要新的行为时才增加操作。
+2. 更新模板和 Schema。若两种方案有相同的工作区、推送来源和步骤顺序，先为合同校验增加明确的区分条件。
+3. 核对登记、步骤提示、执行、交付核验和清理是否使用一致的约定。区分用户填写的 Issue 编号与创建请求恢复时确认的编号。
+4. 在 [合同测试](../tests/task-contract.test.mjs) 中登记预期操作。用临时仓库验证正常交付、拒绝错误操作、中断重试和清理。

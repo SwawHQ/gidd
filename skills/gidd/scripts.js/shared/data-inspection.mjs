@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { plainPath } from './storage.mjs';
 import { inspectStorage, registryLocation, samePath, readRegistry } from './managed-storage.mjs';
-import { idPattern, readRecord } from '../commands/worktree/index.mjs';
+import { idPattern, readRecord } from './workspace/records.mjs';
 import { worktreePaths } from './git-worktrees.mjs';
 import { branchDetails } from './workspace-branch.mjs';
 import { registeredTask } from './task-records.mjs';

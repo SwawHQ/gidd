@@ -1,7 +1,7 @@
 import { validTaskId } from '../../shared/task-directory.mjs';
 import { issueNumber } from '../../shared/issues.mjs';
 import { withSignals } from '../../shared/signals.mjs';
-import { executeTaskOperation } from '../../shared/task-operations.mjs';
+import { executeTaskOperation } from '../../operations/task.mjs';
 
 const fail = reason => { throw new Error(reason); };
 
