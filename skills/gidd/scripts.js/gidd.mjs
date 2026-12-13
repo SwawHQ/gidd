@@ -93,7 +93,7 @@ export async function main(args, { boundRepository } = {}) {
       replacement_pending: 'Finish the handoff using the old task cleanup command. The replacement becomes available after cleanup.',
       issue_binding_required: 'Publish the task with gidd <task-id>.issue.push or set github.issue.number to an existing Issue.',
       issue_pull_required: 'The Issue copy is missing, unverified or changed. Follow the issue_pull authorization and run gidd <task-id>.issue.pull. Review the requirements and acceptance criteria before preparing the workspace.',
-      issue_body_required: 'The Issue body is empty. Add the requirements and acceptance criteria on GitHub, then follow the issue_pull authorization and run gidd <task-id>.issue.pull.',
+      issue_body_required: 'The Issue body is empty. Run gidd <task-id>.issue.check for the recovery steps allowed by this task.',
       task_registration_pending: 'Registration is incomplete. Repeat gidd <task-id>.workspace.prepare to continue.',
       account_token_unavailable: 'Run gidd gh.auth to authorize the delivery account for this repository.',
       gh_auth_required: 'Run gidd gh.auth to choose and authorize the delivery account for this repository.',

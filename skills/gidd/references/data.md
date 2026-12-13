@@ -60,7 +60,9 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 请在登记前选择发布或拉取。若在登记前改为拉取，即使两端内容相同，也须先运行 `.issue.pull`。若修改已登记的合同后收到 `contract_hash_mismatch`，请用 `state.json` 中的 `registered_contract_text` 原文恢复 `contract.toml`，再重试。
 
-首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。若 GitHub Issue 正文为空，请先在 GitHub 补充需求和验收清单，再拉取。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
+GitHub Issue 正文为空时，GIDD 不会用空正文覆盖 `issue.md` 或更新同步基准。运行 `.issue.check` 查看处理提示。使用发布合同时，可核对本地需求和验收清单，按 `issue_push` 的授权约定运行 `.issue.push` 补回正文。使用拉取合同时，请先在 GitHub 补全正文，再按 `issue_pull` 的授权约定运行 `.issue.pull`。
+
+拉取合同首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
 
 `.steps` reads local data only. Read the top-level `hint` first. For an empty or missing contract, `next` gives the command you can run immediately, `gidd task.new.helper`. For an invalid contract, `helper` offers an optional reference. Correct and save the contract before running `.steps` again.
 
@@ -82,7 +84,9 @@ Complete any `before` check before `issue_pull`. With `ask`, get user approval f
 
 Choose whether to publish or pull before registration. If you switch to a pull contract before registration, run `.issue.pull` even if the copies match. If you get `contract_hash_mismatch` after editing a registered contract, restore `contract.toml` from the exact text in `state.json` under `registered_contract_text` and retry.
 
-The first successful pull records `issue_sync.pulled = true` in `state.json`. If the Issue body is empty, add the requirements and acceptance criteria on GitHub before pulling. Resuming interrupted preparation checks the remote Issue again. Once preparation is complete, you can run `.workspace.prepare` offline to inspect the workspace.
+GIDD does not overwrite `issue.md` or update the sync baseline with an empty GitHub Issue body. Run `.issue.check` for guidance. For a publish contract, review the local requirements and acceptance criteria, then follow the `issue_push` authorization to restore the body with `.issue.push`. For a pull contract, complete the body on GitHub first, then follow the `issue_pull` authorization to run `.issue.pull`.
+
+For a pull contract, the first successful pull records `issue_sync.pulled = true` in `state.json`. Resuming interrupted preparation checks the remote Issue again. Once preparation is complete, you can run `.workspace.prepare` offline to inspect the workspace.
 
 `contract.toml` 保存任务合同。登记时，`state.json` 的 `registered_contract_text` 保存合同原文，`contract_sha256` 保存校验值，`delivery` 保存实际交付模式和远端仓库。其他任务依据已登记的约定和实际 Git 资源检查占用。准备工作区时，如果另一个任务编辑后的合同提出相冲突的分支，返回 `contract_warnings`。该编辑不会改变已登记的占用。
 

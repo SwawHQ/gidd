@@ -50,13 +50,27 @@ function issueBodyRequired(url) {
   throw Object.assign(new Error('issue_body_required'), { details: { url } });
 }
 
+export function requireIssueBody(issue, url) {
+  if (!issue.body.trim()) issueBodyRequired(url);
+}
+
+function emptyBodyHint(directory, pullOnly) {
+  const command = 'gidd ' + basename(directory) + (pullOnly ? '.issue.pull' : '.issue.push');
+  if (resolveLanguage() === 'en') return pullOnly
+    ? 'The GitHub Issue body is empty. Add the requirements and acceptance criteria on GitHub, then follow the issue_pull authorization to run ' + command + '.'
+    : 'The GitHub Issue body is empty. Complete and review issue.md, then follow the issue_push authorization to run ' + command + '.';
+  return pullOnly
+    ? 'GitHub Issue 正文为空。请先在 GitHub 补充需求和验收清单，再按 issue_pull 的授权约定运行 ' + command + '。'
+    : 'GitHub Issue 正文为空。请补全并核对 issue.md 中的需求和验收清单，再按 issue_push 的授权约定运行 ' + command + '。';
+}
+
 // Preparation verifies the copy selected by the executor. Only an explicit sync can replace it.
 export function requirePulledIssue(directory, issue, url) {
   const saved = taskState(directory).issue_sync;
   if (!hasPulledIssue(saved)) pullRequired(directory);
   if (issue) {
     verifyIssueBinding(saved, issue.number, url);
-    if (!issue.body.trim()) issueBodyRequired(url);
+    requireIssueBody(issue, url);
   }
   const path = join(directory, 'issue.md'), local = readLocalIssue(path);
   if (local === null || documentHash(local) !== saved.sha256 ||
@@ -102,15 +116,11 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
   const url = connection.target.repository + '/issues/' + number;
   verifyIssueBinding(saved, number, url);
   const issue = await readIssue(connection, number, { document: true });
-  if (pullOnly && !issue.body.trim()) {
-    if (transfer || sync) issueBodyRequired(url);
-    return { ...checkIssueCopy(directory, issue, url),
-      hint: 'GitHub Issue 正文为空。请先在 GitHub 补充需求和验收清单，再按 issue_pull 的授权约定运行 gidd ' + basename(directory) + '.issue.pull。' };
-  }
+  if (transfer === 'pull') requireIssueBody(issue, url);
+  if (!transfer && !sync && !issue.body.trim())
+    return { ...checkIssueCopy(directory, issue, url), hint: emptyBodyHint(directory, pullOnly) };
   const result = transfer ? await transferIssue(directory, connection, issue, url, transfer, confirm, pullOnly)
     : checkIssueCopy(directory, issue, url, { sync, pullOnly });
-  if (pullOnly && result.status === 'confirmation_required')
-    result.hint = '请核对本地和远端内容，确认可以覆盖本地修改后再执行 next。';
   if (pullOnly && ['local_changed', 'remote_changed', 'conflict'].includes(result.status))
     result.hint = '请先保存需要保留的本地修改，按 issue_pull 步骤的授权约定运行 gidd ' + basename(directory) + '.issue.pull。';
   return result;
@@ -133,6 +143,7 @@ function equalCopyHint(prefix, saved, remoteHash, pullOnly) {
 export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, local = readLocalIssue(join(directory, 'issue.md')) } = {}) {
   const { number } = issue, saved = taskState(directory).issue_sync;
   verifyIssueBinding(saved, number, url);
+  if (sync) requireIssueBody(issue, url);
   const remote = issueText(issue);
   const remoteHash = documentHash(remote);
   const path = join(directory, 'issue.md');
@@ -172,6 +183,9 @@ async function transferIssue(directory, connection, issue, url, transfer, confir
   const version = (copy, upstream) => createHash('sha256')
     .update(JSON.stringify([directory, url, transfer, copy, upstream])).digest('hex');
   const preview = (copy, upstream) => ({ ...result, status: 'confirmation_required', local: copy, remote: upstream,
+    hint: resolveLanguage() === 'en'
+      ? 'Compare local and remote. Run next only after confirming that you can replace ' + (pulling ? 'issue.md.' : 'the GitHub Issue.')
+      : '请核对 local 和 remote，确认可以覆盖' + (pulling ? '本地 issue.md' : ' GitHub Issue') + ' 后再执行 next。',
     next: 'gidd ' + basename(directory) + '.issue.' + transfer + ' --confirm ' + version(copy, upstream) });
   const token = version(local, remote);
   if ((confirm || result.status !== (pulling ? 'remote_changed' : 'local_changed')) && confirm !== token)

@@ -2218,6 +2218,57 @@ test('issue_pull lists steps locally and requires a current baseline to prepare 
   } finally { await s.dispose(); }
 });
 
+test('publish protects the last good Issue copy and allows confirmed repair of an empty remote body', async t => {
+  const s = installation(t);
+  try {
+    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
+    const remote = s.control.issues.get(1), original = remote.body;
+    const missingBody = { message: 'issue_body_required', details: { url: remote.html_url } };
+    const snapshot = () => fs.readdirSync(draft.directory).map(name => [name, readFileSync(join(draft.directory, name))]);
+    const template = snapshot();
+    remote.body = '';
+    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    await assert.rejects(invoke('workspace.prepare'), missingBody);
+    assert.deepEqual(snapshot(), template);
+
+    remote.body = original;
+    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    const valid = snapshot();
+    remote.body = null;
+    const check = (await invoke('issue.check')).issue_sync;
+    assert.equal(check.status, 'remote_changed');
+    assert.deepEqual(snapshot(), valid);
+    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    assert.match(check.hint, /issue_push.*gidd 001\.issue\.push/);
+    assert.doesNotMatch(check.hint, /issue_pull|\.issue\.pull/);
+    remote.body = '';
+    await assert.rejects(invoke('issue.pull'), missingBody);
+    remote.body = ' \t\r\n ';
+    await assert.rejects(invoke('workspace.prepare'), missingBody);
+    assert.deepEqual(snapshot(), valid);
+
+    const preview = (await invoke('issue.push')).issue_sync;
+    assert.equal(preview.status, 'confirmation_required');
+    assert.match(preview.hint, /GitHub Issue/);
+    assert.doesNotMatch(preview.hint, /\.issue\.pull/);
+    assert.equal(remote.body, ' \t\r\n ');
+    assert.equal((await invoke('issue.push', '--confirm', preview.next.split(' ').at(-1))).issue_sync.status, 'pushed');
+    assert.equal(remote.body, original);
+
+    s.control.fetchFailure = true;
+    await assert.rejects(invoke('workspace.prepare'), /delivery_remote_failed/);
+    s.control.fetchFailure = false;
+    unlinkSync(draft.issue_path);
+    remote.body = null;
+    await assert.rejects(invoke('workspace.prepare'), missingBody);
+    assert.equal(existsSync(draft.issue_path), false);
+    remote.body = original;
+    assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), '# ' + remote.title + '\n\n' + original);
+  } finally { await s.dispose(); }
+});
+
 test('issue_pull keeps the template and the last good copy when the remote body is empty', async t => {
   const s = installation(t);
   try {
@@ -2229,7 +2280,8 @@ test('issue_pull keeps the template and the last good copy when the remote body 
     remote.body = null;
     const check = (await invoke('issue.check')).issue_sync;
     assert.equal(check.status, 'remote_changed');
-    assert.match(check.hint, /GitHub Issue 正文为空/);
+    assert.match(check.hint, /GitHub Issue (?:正文为空|body is empty).*issue_pull.*gidd 001\.issue\.pull/);
+    assert.doesNotMatch(check.hint, /\.issue\.push/);
     await assert.rejects(invoke('issue.pull'), missingBody);
     await assert.rejects(invoke('workspace.prepare'), /issue_pull_required/);
     assert.deepEqual(snapshot(), initial);

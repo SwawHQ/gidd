@@ -51,7 +51,9 @@
 
 同步方向由合同中的步骤顺序决定。发布流程使用 `issue_write → issue_confirm → issue_push`，包括指定已有编号的更新和创建恢复。拉取流程使用 `issue_pull → issue_confirm`，必须填写 `github.issue.number`，禁止 `.issue.push`。首次拉取必须执行 `.issue.pull`。
 
-拉取合同下，`.issue.pull` 成功后写入 `issue_sync.pulled = true`，包括本地和远端内容已相同的情况。后续 `.issue.check --sync` 保留该标记。发布合同生成的同步基准只记录内容和绑定，切换到拉取合同时仍须显式拉取。远端正文为空时，拉取和安全同步会返回 `issue_body_required`，保留本地副本和同步基准。
+拉取合同下，`.issue.pull` 成功后写入 `issue_sync.pulled = true`，包括本地和远端内容已相同的情况。后续 `.issue.check --sync` 保留该标记。发布合同生成的同步基准只记录内容和绑定，切换到拉取合同时仍须显式拉取。
+
+远端正文为空时，两类合同都保留本地副本和同步基准。`.issue.check` 只提示处理方式。`.issue.pull`、`.issue.check --sync` 和准备工作区时从 GitHub 写入本地副本的操作会返回 `issue_body_required`。发布合同仍可按原有差异确认规则执行 `.issue.push`，用有效的本地需求恢复远端正文。
 
 首次准备工作区和恢复未完成的准备时，GIDD 核对本地副本、远端 Issue 和同步基准。若需求有变，返回 `issue_pull_required`，保留 `preparation` 供重试。工作树已分配时，`.cleanup` 可以释放准备时的临时 Git 引用。若清理失败，拉取任务仍保留 `preparation`，恢复时须重新核对 Issue。工作区准备完成后，重复运行 `.workspace.prepare` 只核对本地信息。
 
