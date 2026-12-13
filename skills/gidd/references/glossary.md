@@ -12,6 +12,13 @@
 
 **合同模板**：编写任务合同时可采用的底稿。`gidd task.new.helper` 给出内置模板目录，也列出可供参考的近期任务合同。
 
+四份 `local-issue.*` 模板在本地维护需求。三种 GitHub 交付模式各有两份模板，文件名中的 `publish` 和 `pull` 指明需求的同步方向。
+
+- `publish` 从本地 `issue.md` 新建或更新 GitHub Issue。新建时省略编号。
+- `pull` 从已有 GitHub Issue 拉取需求到 `issue.md`。必须填写 `github.issue.number`。
+
+例如，`github-issue.publish.pr-merge.toml` 和 `github-issue.pull.pr-merge.toml` 都使用 `github-issue.pr-merge` 交付模式。两者都要推送工作分支。
+
 **任务合同**：本次任务目录中的 `contract.toml`。它约定任务目标分支、交付方式、步骤和授权。从近期任务借用合同内容时，应与用户核对哪些约定适用于本次任务。
 
 **交付模式**：模式名中，点号前表示如何管理需求，点号后表示如何交付代码。

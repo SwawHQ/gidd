@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write, run, ok, nodeExecutable, shell } from './support/helpers.mjs';
 import { discardReplacement, pendingReplacements, recoverReplacements } from '../skills/gidd/scripts.js/shared/task-replacements.mjs';
 import { installation, taskCli } from './support/issue-task.mjs';
+import { fixtureContract } from './support/task-contract.mjs';
 import { readTask, readTasks, taskPath } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 
 function writeFixtureTask(storage, issue, { contract, ...state }) {
@@ -558,6 +559,9 @@ test('first steps follows English language setting and first workspace reports c
     const cli = taskCli(s.target);
     assert.equal(cli('lang.set', 'en').code, 0);
     const draft = cli('task.new'), steps = cli(draft.task + '.steps');
+    const helper = cli('task.new.helper');
+    assert.match(helper.hint, /local-issue.*github-issue\.publish.*github-issue\.pull.*github\.issue\.number/);
+    assert.doesNotMatch(helper.hint, /[\u3400-\u9fff]/);
     assert.match(draft.hint, /exclude/);
     assert.match(steps.hint, /Run gidd task.new.helper/);
     assert.match(steps.issue_format.hint, /initial template/);
@@ -877,7 +881,7 @@ test('discard removes only the pending replacement at its reviewed directory ver
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    write(first.contract_path, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
+    write(first.contract_path, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/')));
     write(first.issue_path, '# Report\n\nOriginal requirements');
     await s.invoke('issue.push', [first.task]);
@@ -915,7 +919,7 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    const contract = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
+    const contract = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     write(first.contract_path, contract);
     write(first.issue_path, '# Report\n\nExport CSV.');
@@ -1007,7 +1011,7 @@ test('numbered commands recover a lost Issue response and allow the next task to
   const s = installation(t);
   try {
     const cli = taskCli(s.target);
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     const makeTask = title => {
       const draft = cli('task.new');
@@ -1154,7 +1158,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
   const s = installation(t);
   try {
     const cli = taskCli(s.target), draft = cli('task.new');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 2');
     write(draft.contract_path, source);
@@ -1257,7 +1261,7 @@ for (const existing of [true, false]) test('contract registration and retry: ' +
   const s = installation(t);
   try {
     const file = join(s.root, 'request.toml');
-    let source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.merge-push.toml'), 'utf8')
+    let source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.merge-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     source = source.replace('[git]', '[git]\npush_branch = "delivery"');
     if (existing) source = source.replace('# issue.number = 123', 'issue.number = 2');
@@ -1284,7 +1288,7 @@ test('PR verification and cleanup use the receiving branch', async t => {
   const s = installation(t);
   try {
     const file = join(s.root, 'pr.toml');
-    write(file, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.pr-merge.toml'), 'utf8')
+    write(file, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.pr-merge.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 7')
       .replace('[git]', '[git]\npush_branch = "review/task"')
@@ -1750,7 +1754,7 @@ test('direct commit keeps the main checkout and reads the saved contract', async
   const s = installation(t);
   try {
     const path = join(s.root, 'direct.toml');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 1');
     write(path, source);
@@ -1775,7 +1779,7 @@ test('task and numbered commands query local records through the CLI', async t =
     assert.deepEqual(helper.recent, []);
     assert.equal(helper.contract_template_directory, join(repo, 'skills/gidd/references/contract'));
     assert.equal(helper.templates, undefined);
-    const template = join(helper.contract_template_directory, 'github-issue.commit-push.toml');
+    const template = join(helper.contract_template_directory, 'github-issue.publish.commit-push.toml');
     const original = readFileSync(template, 'utf8');
     const custom = original.replace(/(action = "commit",\s+authorization = "ask")/, '$1, before = "Review the staged diff"');
     const file = join(s.root, 'task.toml');
@@ -1882,6 +1886,7 @@ test('task and numbered commands query local records through the CLI', async t =
     assert.equal(cli('task').tasks.at(-1).task, '003');
     assert.equal(readFileSync(draft.contract_path, 'utf8'), '');
     assert.equal(cli('lang.set', 'zh').code, 0);
+    assert.match(cli('task.new.helper').hint, /recent.*本地.*github-issue\.publish.*github-issue\.pull.*必填 github\.issue\.number/);
     const blank = cli('002.steps');
     assert.equal(blank.phase, 'configure_contract');
     assert.equal(blank.issue_format.valid, true);
@@ -1955,18 +1960,41 @@ test('task and numbered commands query local records through the CLI', async t =
 });
 
 async function issuePullDraft(s, mode = 'github-issue.commit-push', authorization = 'auto') {
-  const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, mode));
-  return switchToPull(draft, authorization);
-}
-
-function switchToPull(draft, authorization) {
-  const contract = parse(readFileSync(draft.contract_path, 'utf8'));
-  contract.steps.splice(0, 3, {
-    action: 'issue_pull', authorization, before: 'Check the Issue number', description: 'Read the linked Issue',
-  }, contract.steps[1]);
-  write(draft.contract_path, stringify(contract));
+  const contract = fixtureContract(s.target, mode, { number: 1 }, 'pull');
+  Object.assign(contract.steps[0], { authorization, before: 'Check the Issue number' });
+  const file = join(s.root, 'pull.toml');
+  write(file, stringify(contract));
+  const draft = await s.loadContract(file);
   return { ...draft, steps: contract.steps };
 }
+
+function switchToPull(draft) {
+  const { target, github } = parse(readFileSync(draft.contract_path, 'utf8'));
+  const contract = fixtureContract(target.repository, 'github-issue.commit-push', github.issue, 'pull');
+  write(draft.contract_path, stringify(contract));
+}
+
+test('issue_pull template guides the user to fill in the Issue number before the first pull', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target);
+    const draft = cli('task.new');
+    const template = join(cli('task.new.helper').contract_template_directory, 'github-issue.pull.pr-merge.toml');
+    const source = readFileSync(template, 'utf8').replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
+    write(draft.contract_path, source);
+    const unbound = cli(draft.task + '.steps');
+    assert.equal(unbound.phase, 'configure_contract');
+    assert.equal(unbound.field, 'contract.github.issue.number');
+    assert.match(unbound.hint, /github\.issue\.number/);
+    write(draft.contract_path, source.replace('# issue.number = 123', 'issue.number = 7'));
+    const bound = cli(draft.task + '.steps');
+    assert.deepEqual(bound.issue_sync, { status: 'unverified', number: 7 });
+    assert.equal(bound.steps[0].command, 'gidd ' + draft.task + '.issue.pull');
+    assert.equal(bound.steps[0].authorization, 'ask');
+    assert.equal(bound.steps[1].action, 'issue_confirm');
+    assert.ok(!bound.steps.some(step => step.action === 'issue_push'));
+  } finally { await s.dispose(); }
+});
 
 test('issue_pull checks a registered contract before suggesting a first pull', async t => {
   const s = installation(t);
@@ -1976,7 +2004,7 @@ test('issue_pull checks a registered contract before suggesting a first pull', a
     await invoke('workspace.prepare');
     const stateFile = join(draft.directory, 'state.json');
     const state = readFileSync(stateFile), copy = readFileSync(draft.issue_path);
-    switchToPull(draft, 'ask');
+    switchToPull(draft);
     s.control.calls.length = 0;
     for (const action of ['workspace.prepare', 'issue.pull']) {
       await assert.rejects(invoke(action), error => {
@@ -2002,7 +2030,7 @@ test('issue_pull requires an explicit first pull after a publish contract synchr
     const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
     assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
     const published = baseline(), copy = readFileSync(draft.issue_path);
-    switchToPull(draft, 'ask');
+    switchToPull(draft);
     assert.equal((await invoke('steps')).issue_sync.status, 'unverified');
     assert.equal((await invoke('issue.check')).issue_sync.status, 'equal');
     for (const [action, ...args] of [['workspace.prepare'], ['issue.check', '--sync']])

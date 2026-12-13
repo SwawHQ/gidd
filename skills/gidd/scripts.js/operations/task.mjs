@@ -66,13 +66,22 @@ function issueFormat(directory, english, contract) {
   }
 }
 
+function templateGuidance(hasRecent, english) {
+  if (english) {
+    const recent = hasRecent ? 'Check recent[].path first. Verify the Issue number and authorizations for this task. ' : '';
+    return recent + 'In contract_template_directory, choose local-issue for local requirements, github-issue.publish to create or update an Issue from issue.md, or github-issue.pull to read an existing Issue (github.issue.number required). Then choose the delivery method.';
+  }
+  const recent = hasRecent ? '优先参考 recent[].path 中的合同，核对本次任务的 Issue 编号和授权。' : '';
+  return recent + '在 contract_template_directory 中，需求只保存在本地选 local-issue，从 issue.md 新建或更新 Issue 选 github-issue.publish，从已有 Issue 拉取需求选 github-issue.pull（必填 github.issue.number）。再按交付方式选择模板。';
+}
+
 function contractGuidance(error, repository, next, english) {
   const field = error.details?.field;
   const problem = error.details?.problem;
   if (english) {
     let instruction;
     if (problem === 'empty' || problem === 'missing')
-      instruction = 'Run gidd task.new.helper to choose a reference contract. Fill in contract.toml with the target repository and target branch. Check the steps for the delivery mode and agree with the user on each authorization (ask or auto).';
+      instruction = 'Run gidd task.new.helper to choose a contract by requirements source and delivery method. Set the target repository and target branch in contract.toml. Confirm each step’s authorization (ask or auto) with the user.';
     else if (problem === 'toml') instruction = 'Check the UTF-8 encoding and TOML syntax of contract.toml.';
     else if (problem === 'unreadable') instruction = 'Check that contract_path points to a readable regular file of at most 1 MiB.';
     else if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository')) instruction = 'Set target.repository to ' + repository + '.';
@@ -84,7 +93,7 @@ function contractGuidance(error, repository, next, english) {
     return instruction + ' Save the contract and run ' + next + '.';
   }
   if (problem === 'empty' || problem === 'missing')
-    return '运行 gidd task.new.helper，按其提示选择与本次需求相近的合同。填写本任务的 contract.toml：设置目标仓库和任务目标分支，按交付模式核对步骤，与用户确定各步授权（ask 或 auto）。保存后运行 ' + next + '。';
+    return '运行 gidd task.new.helper，按需求来源和交付方式选择合同。在 contract.toml 中填写目标仓库和任务目标分支，与用户确定各步授权（ask 或 auto）。保存后运行 ' + next + '。';
   if (problem === 'toml') return '请检查 contract.toml 的 UTF-8 编码和 TOML 语法，修正后运行 ' + next + '。';
   if (problem === 'unreadable') return '请确认 contract_path 指向可读取的普通文件，大小不超过 1 MiB，再运行 ' + next + '。';
   if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository'))
@@ -359,7 +368,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
     return report({ tasks, ...(stateWarnings.length ? { state_warnings: stateWarnings } : {}), ...(replacements.length ? { pending_replacements: replacements } : {}),
       ...(discards.length ? { interrupted_discards: discards } : {}) });
   }
-  if (options.action === 'new-helper') return report(taskReferences(storage));
+  if (options.action === 'new-helper') {
+    const references = taskReferences(storage);
+    return report({ ...references, hint: templateGuidance(references.recent.length > 0, resolveLanguage() === 'en') });
+  }
   if (['steps', 'issue.check'].includes(options.action)) {
     const directory = localDirectory || taskDirectory(storage, options.issue);
     const task = registeredTask(directory, localState ?? taskState(directory));

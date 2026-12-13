@@ -3,10 +3,21 @@ import { posix } from 'node:path';
 import { readContractSchema, validateTaskContract } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
+import { templateName } from './support/task-contract.mjs';
 import { validateFrontmatter, validateLocalLinks, validateSkill } from '../dev/validate-skill.mjs';
-const deliveryModeNames = ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'];
 import { parse } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { remoteAddress } from '../skills/gidd/scripts.js/shared/config.mjs';
+
+const directory = join(repo, 'skills/gidd/references/contract');
+const deliveryActions = {
+  'github-issue.commit-push': ['push'],
+  'github-issue.merge-push': ['direct_merge', 'push'],
+  'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'],
+  'local-issue.commit': [],
+  'local-issue.commit-push': ['push'],
+  'local-issue.merge': ['direct_merge'],
+  'local-issue.merge-push': ['direct_merge', 'push'],
+};
 
 const skill = (header = 'name: example\ndescription: A useful skill.', body = '# Instructions\n') => `---\n${header}\n---\n${body}`;
 
@@ -37,9 +48,7 @@ test('GIDD modules keep shared capabilities independent of operations and comman
   }
 });
 
-test('task contracts keep the existing delivery and authorization rules', () => {
-  const directory = join(repo, 'skills/gidd/references/contract');
-  const read = name => parse(readFileSync(join(directory, name + '.toml'), 'utf8'));
+test('ten task templates keep the seven delivery plans and their authorization rules', () => {
   const schema = readContractSchema();
   assert.equal(schema.additionalProperties, false);
   for (const key of ['mode', 'authorization']) {
@@ -49,7 +58,7 @@ test('task contracts keep the existing delivery and authorization rules', () => 
   for (const key of ['workspace', 'steps']) assert.ok(schema.required.includes(key), key);
   assert.equal(schema.properties.steps.type, 'array');
   assert.equal(schema.properties.steps.items.$ref, '#/$defs/step');
-  assert.equal(schema.oneOf.length, deliveryModeNames.length + 4);
+  assert.deepEqual(schema.oneOf.map(rule => rule.title).sort(), Object.keys(deliveryActions).sort());
   const stepSchema = schema.$defs.step, grants = schema.$defs.authorization.enum;
   assert.deepEqual(grants, ['auto', 'ask']);
   assert.deepEqual(stepSchema.required, ['action', 'authorization']);
@@ -64,66 +73,71 @@ test('task contracts keep the existing delivery and authorization rules', () => 
   assert.deepEqual(schema.then.required, ['github']);
   assert.deepEqual(schema.then.properties.github.required, ['issue']);
   assert.deepEqual(schema.properties.github.properties.issue.required, ['number']);
-  const actions = new Set();
-  for (const [index, mode] of deliveryModeNames.entries()) {
-    const contract = read(mode);
-    const middle = { 'github-issue.commit-push': ['push'], 'github-issue.merge-push': ['direct_merge', 'push'],
-      'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
-    const delivery = ['workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
-    const expected = ['issue_write', 'issue_confirm', 'issue_push', ...delivery];
-    const pull = ['issue_pull', 'issue_confirm', ...delivery];
-    const rule = schema.oneOf[index];
-    assert.equal(contract.schema, schema.properties.schema.const);
-    assert.equal(contract.mode, undefined);
-    assert.equal(contract.authorization, undefined);
-    assert.equal(contract.workspace, mode === 'github-issue.commit-push' ? 'target' : 'worktree');
-    assert.equal(contract.push_from, mode === 'github-issue.pr-merge' ? 'work' : 'target');
-    assert.equal(rule.properties.workspace.const, contract.workspace);
-    assert.equal(rule.properties.push_from.const, contract.push_from);
-    assert.deepEqual(contract.steps.map(step => step.action), expected);
-    const sequences = rule.properties.steps.oneOf;
-    assert.equal(sequences.length, 2);
-    for (const [i, order] of [expected, pull].entries()) {
+  const actions = new Set(), files = [];
+  for (const { title: mode, properties } of schema.oneOf) {
+    const github = mode.startsWith('github-issue.');
+    const delivery = deliveryActions[mode];
+    const setup = github ? [['issue_write', 'issue_confirm', 'issue_push'], ['issue_pull', 'issue_confirm']]
+      : [['issue_write', 'issue_confirm']];
+    const sequences = properties.steps.oneOf ?? [properties.steps];
+    assert.equal(sequences.length, setup.length);
+    for (const [i, start] of setup.entries()) {
+      const file = templateName(mode, i === 1 ? 'pull' : 'publish') + '.toml';
+      files.push(file);
+      const text = readFileSync(join(directory, file), 'utf8');
+      const contract = parse(text);
+      assert.equal(contract.schema, schema.properties.schema.const);
+      assert.equal(contract.mode, undefined);
+      assert.equal(contract.authorization, undefined);
+      assert.equal(contract.workspace, mode.includes('.commit') ? 'target' : 'worktree');
+      const pushFrom = mode === 'github-issue.pr-merge' ? 'work' : 'target';
+      assert.equal(contract.push_from, delivery.includes('push') ? pushFrom : undefined);
+      assert.equal(properties.workspace.const, contract.workspace);
+      assert.deepEqual(properties.push_from, contract.push_from ? { const: contract.push_from } : false);
+      const order = [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit',
+        ...delivery, ...(github ? ['close_issue'] : []), 'cleanup'];
+      assert.deepEqual(contract.steps.map(step => step.action), order, file);
       assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
       assert.equal(sequences[i].minItems, order.length);
       assert.equal(sequences[i].maxItems, order.length);
       for (const action of order) actions.add(action);
-    }
-    for (const [key, field] of Object.entries(schema.properties.target.properties)) {
-      assert.match(contract.target[key], new RegExp(field.pattern));
-    }
-    assert.equal(contract.github.issue, undefined);
-    for (const step of contract.steps) {
-      assert.match(step.description, /\S/);
-      assert.equal(step.authorization, 'ask', mode + ':' + step.action);
-      const error = step.action + '_error', hasError = errorRule.if.properties.action.enum.includes(step.action);
-      assert.deepEqual(Object.keys(step).sort(), (hasError
-        ? ['action', 'authorization', 'description', 'error_authorization'] : ['action', 'authorization', 'description']).sort());
-      if (hasError) {
-        assert.equal(step.error_authorization, 'ask', mode + ':' + error);
+      for (const [key, field] of Object.entries(schema.properties.target.properties)) {
+        assert.match(contract.target[key], new RegExp(field.pattern));
+      }
+      if (github) {
+        assert.deepEqual(contract.github, {}, file);
+        assert.deepEqual(contract.git, {}, file);
+        const linked = parse(text.replace('# issue.number = 123', 'issue.number = 42'));
+        assert.equal(linked.github.issue?.number, 42, file);
+        assert.equal(validateTaskContract(linked), mode, file);
+      } else assert.equal(contract.github, undefined);
+      for (const step of contract.steps) {
+        assert.match(step.description, /\S/);
+        assert.equal(step.authorization, 'ask', file + ':' + step.action);
+        const hasError = errorRule.if.properties.action.enum.includes(step.action);
+        assert.deepEqual(Object.keys(step).sort(), hasError
+          ? ['action', 'authorization', 'description', 'error_authorization'] : ['action', 'authorization', 'description']);
+        if (hasError) assert.equal(step.error_authorization, 'ask', file + ':' + step.action);
       }
     }
   }
   assert.deepEqual(new Set(stepSchema.properties.action.enum), actions);
+  assert.deepEqual(readdirSync(directory).filter(file => file.endsWith('.toml')).sort(), files.sort());
 });
 
 test('optional contract Git examples preserve defaults and mode limits', () => {
-  const directory = join(repo, 'skills/gidd/references/contract');
   const schema = readContractSchema();
   assert.equal(schema.required.includes('git'), false);
   assert.equal(schema.required.includes('github'), false);
-  for (const [index, mode] of deliveryModeNames.entries()) {
-    const text = readFileSync(join(directory, mode + '.toml'), 'utf8');
-    const defaults = parse(text);
-    assert.deepEqual(defaults.git, {});
-    assert.deepEqual(defaults.github, {});
-    const filled = parse(text);
+  for (const rule of schema.oneOf) {
+    const mode = rule.title;
+    if (!mode.startsWith('github-issue.')) continue;
+    const filled = parse(readFileSync(join(directory, templateName(mode) + '.toml'), 'utf8'));
     for (const [key, field] of Object.entries(schema.properties.git.properties)) {
-      if (schema.oneOf[index].properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];
+      if (rule.properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];
     }
     filled.github.account = schema.properties.github.properties.account.examples[0];
     assert.equal(validateTaskContract(filled), mode);
-    const rule = schema.oneOf[index];
     for (const [key, value] of Object.entries(filled.git)) {
       const field = schema.properties.git.properties[key];
       const limit = rule.properties.git?.properties[key];

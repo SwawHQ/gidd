@@ -8,6 +8,8 @@
 
 ③ 让你指定或为你推荐交付模式
 
+运行 `gidd task.new.helper` 查看近期合同和[内置合同模板](skills/gidd/references/contract/)。先按需求来源选择模板，再按交付方式选择文件。例如，同样通过 PR 合并，从本地发布需求选 `github-issue.publish.pr-merge.toml`，领取已有 Issue 选 `github-issue.pull.pr-merge.toml` 并填写 Issue 编号。需求只保存在本地时选 `local-issue.*`。
+
 单 Agent 交付模式：
 ```
 直接提交
@@ -26,6 +28,10 @@
 
 Agent 接受在下面任何一个或多个环节前暂停，等你授意后，再继续（交付模式若不包含的则自然不适用）：
 ```
+编写本地需求或拉取已有 GitHub Issue
+确认需求和验收清单
+发布或更新 GitHub Issue
+准备工作区
 开始开发
 开发者按 Issue 验收清单逐项自验
 git add

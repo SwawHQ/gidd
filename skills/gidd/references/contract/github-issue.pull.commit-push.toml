@@ -1,14 +1,13 @@
 #全部字段见 schema/contract.json
 schema = "gidd.task-contract/v1"
-description = "关联 GitHub Issue，在任务目标分支提交并推送"
+description = "从已有 GitHub Issue 拉取需求，在任务目标分支提交并推送"
 workspace = "target"   #target 使用主工作区；worktree 使用专用工作区。
 push_from = "target"   #target 推送任务目标分支；work 推送专用工作分支。
 
 steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
 steps = [
-  { action = "issue_write",         authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
-  { action = "issue_confirm",       authorization = "ask", description = "请用户确认本地需求文件 issue.md" },
-  { action = "issue_push",          authorization = "ask", description = "首次发布需求；已关联 Issue 时按需同步" },
+  { action = "issue_pull",          authorization = "ask", description = "从 GitHub Issue 拉取需求和验收清单到 issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "请用户确认 issue.md 中的需求和验收清单" },
   { action = "workspace_prepare",   authorization = "ask", description = "按合同准备工作区" },
   { action = "development",         authorization = "ask", description = "开发" },
   { action = "internal_acceptance", authorization = "ask", description = "开发者自验，按已确认的验收项逐项检查实现" },
@@ -26,6 +25,4 @@ branch     = "main" #任务目标分支，填写登记时主工作区检出的�
 [git]
 
 [github]
-# issue.number = 123        # 关联已有 Issue 时填写。省略时从 issue.md 新建。
-# 从已有 Issue 拉取需求时，填写编号，用下行替换 issue_write，保留 issue_confirm，删除 issue_push。
-#   { action = "issue_pull",          authorization = "ask", description = "从 GitHub Issue 拉取需求和验收清单" },
+# issue.number = 123        # 必填。取消本行注释，将 123 改为已有 Issue 的编号。

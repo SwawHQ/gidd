@@ -250,10 +250,7 @@ export function taskReferences(storage) {
     recent.push({ task, source, path });
     if (recent.length === 3) break;
   }
-  const hint = recent.length
-    ? '优先读取 recent 中与本次需求相近的任务合同（path）。'
-    : '请在 contract_template_directory 中查看内置模板，选择适合本次任务的合同。';
-  return { recent, contract_template_directory, hint, ...(warnings.length && { archive_warnings: warnings }) };
+  return { recent, contract_template_directory, ...(warnings.length && { archive_warnings: warnings }) };
 }
 
 export function pendingRemovals(storage) {

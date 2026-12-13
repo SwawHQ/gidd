@@ -42,8 +42,11 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 查询 `.steps` 只读取本地信息。`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。
 
-- 发布本地需求时，按 `issue_write → issue_confirm → issue_push` 执行。`.issue.push` 在没有编号时新建 Issue，已有编号时核对并按需更新。
-- 从已有 Issue 拉取需求时，在 `[github]` 下填写 `issue.number`，将前三步改为 `issue_pull → issue_confirm`。首次拉取用 `gidd <任务编号>.issue.pull`。后续可用 `.issue.check --sync` 安全更新副本。两条命令都按 `issue_pull` 的约定执行。该流程不提供 `.issue.push`。
+运行 `gidd task.new.helper` 查看近期合同和模板目录。选定[模板](contract/)后，用它填写任务目录中的 `contract.toml`，核对仓库、任务目标分支和各步授权。参考旧合同时，先核对本次任务是否要关联同一个 Issue。
+
+- `local-issue.*` 只在本地 `issue.md` 中维护需求。是否推送代码取决于模板中的 `push` 步骤。
+- `github-issue.publish.*` 按 `issue_write → issue_confirm → issue_push` 发布本地需求。新建 Issue 时保留编号示例的注释。更新已有 Issue 时，在 `[github]` 下填写 `issue.number`。
+- `github-issue.pull.*` 按 `issue_pull → issue_confirm` 拉取并核对已有需求。在 `[github]` 下取消 `issue.number` 一行的注释，填入实际编号。首次拉取用 `gidd <任务编号>.issue.pull`。后续可用 `.issue.check --sync` 安全更新副本。两条命令都按 `issue_pull` 的约定执行。该流程不提供 `.issue.push`。
 
 执行 `issue_pull` 前先完成 `before` 检查。`ask` 要求执行者取得用户本次授权，`auto` 允许按约定直接执行。覆盖本地修改仍须核对差异并确认。需求有变时，重新核对需求和验收清单，再运行 `.workspace.prepare`。
 
@@ -53,8 +56,11 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 `.steps` reads local data only. The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue.
 
-- To publish local requirements, follow `issue_write → issue_confirm → issue_push`. The command creates an Issue if there is no number or checks the linked Issue before updating it.
-- To pull requirements, set `issue.number` under `[github]` and replace the first three steps with `issue_pull → issue_confirm`. Use `gidd <task-id>.issue.pull` for the initial pull. Later, `.issue.check --sync` can apply safe local updates. Both commands follow the `issue_pull` authorization. This sequence does not allow `.issue.push`.
+Run `gidd task.new.helper` to find recent contracts and the template directory. Use the selected [template](contract/) to fill in the task's `contract.toml`. Check the repository, target branch and step authorizations. If you reuse a contract, verify that the Issue number applies to this task.
+
+- `local-issue.*` keeps requirements in the local `issue.md`. A `push` step determines whether to push code.
+- `github-issue.publish.*` publishes local requirements with `issue_write → issue_confirm → issue_push`. Leave the example number commented out to create an Issue. To update an existing Issue, set `issue.number` under `[github]`.
+- `github-issue.pull.*` uses `issue_pull → issue_confirm` to retrieve and review existing requirements. Uncomment `issue.number` under `[github]` and enter the actual Issue number. Use `gidd <task-id>.issue.pull` for the initial pull. Later, `.issue.check --sync` can apply safe local updates. Both commands follow the `issue_pull` authorization. This sequence does not allow `.issue.push`.
 
 Complete any `before` check before `issue_pull`. With `ask`, get user approval for this invocation. With `auto`, proceed within the agreed scope. Overwriting local edits still requires confirmation. Review changed requirements and acceptance criteria before `.workspace.prepare`.
 

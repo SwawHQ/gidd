@@ -45,7 +45,9 @@
 
 [操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。
 
-三种 GitHub 交付模式按合同的步骤顺序选择同步方向。发布流程使用 `issue_write → issue_confirm → issue_push`，包括指定已有编号的更新和创建恢复。拉取流程使用 `issue_pull → issue_confirm`，必须填写 `github.issue.number`，禁止 `.issue.push`。首次拉取必须执行 `.issue.pull`。
+三种 GitHub 交付模式各有一份 `github-issue.publish.<交付方式>.toml` 和一份 `github-issue.pull.<交付方式>.toml`。两份模板共用 `schema/github-issue.<交付方式>.json`，登记时使用同一个 `delivery.mode`。例如两个 PR 模板都登记为 `github-issue.pr-merge`。
+
+同步方向由合同中的步骤顺序决定。发布流程使用 `issue_write → issue_confirm → issue_push`，包括指定已有编号的更新和创建恢复。拉取流程使用 `issue_pull → issue_confirm`，必须填写 `github.issue.number`，禁止 `.issue.push`。首次拉取必须执行 `.issue.pull`。
 
 拉取合同下，`.issue.pull` 成功后写入 `issue_sync.pulled = true`，包括本地和远端内容已相同的情况。后续 `.issue.check --sync` 保留该标记。发布合同生成的同步基准只记录内容和绑定，切换到拉取合同时仍须显式拉取。远端正文为空时，拉取和安全同步会返回 `issue_body_required`，保留本地副本和同步基准。
 

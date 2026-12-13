@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { assert, copySkill, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
+import { fixtureContract, templateName } from './support/task-contract.mjs';
 import { readTaskContract, validateTaskContract, inspectContractRepository } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
-
-import { deliveryOperations, stepsWithCommands } from '../skills/gidd/scripts.js/shared/contract/steps.mjs';
+import { deliveryOperations, stepsWithCommands, usesIssuePull } from '../skills/gidd/scripts.js/shared/contract/steps.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 
-const templates = join(repo, 'skills/gidd/references/contract');
+const templatePath = (mode, direction) => join(repo, 'skills/gidd/references/contract', templateName(mode, direction) + '.toml');
 
 const cases = {
   'local-issue.commit': [undefined, undefined],
@@ -18,36 +18,34 @@ const cases = {
   'github-issue.pr-merge': ['pr', 'pr-source'],
 };
 
-function pullContract(contract) {
-  return {
-    ...contract, github: { ...contract.github, issue: { number: 42 } },
-    steps: [{ action: 'issue_pull', authorization: 'ask' }, contract.steps[1], ...contract.steps.slice(3)],
-  };
-}
-
-test('delivery operations and command hints agree for all supported contracts', () => {
+test('delivery and command hints follow the template direction even with a linked Issue', () => {
   for (const [mode, [merge, push]] of Object.entries(cases)) {
-    const { contract } = readTaskContract(join(templates, mode + '.toml'));
-    assert.deepEqual(deliveryOperations(contract), { merge, push }, mode);
-    const steps = stepsWithCommands(contract, '021', { showDelivery: true, showCleanup: true });
-    assert.equal(steps.filter(s => s.command === 'gidd 021.merge').length, Number(Boolean(merge)), mode);
-    assert.equal(steps.filter(s => s.command === 'gidd 021.push').length, Number(Boolean(push)), mode);
-    assert.equal(steps.find(s => s.action === 'development').command, undefined);
-    assert.equal(steps.at(-1).command, 'gidd 021.cleanup');
-    assert.deepEqual(steps.map(({ command, ...step }) => step), contract.steps.map(step => ({ ...step })));
-    assert.ok(contract.steps.every(step => !Object.hasOwn(step, 'command')));
+    const github = mode.startsWith('github-issue.');
+    for (const direction of github ? ['publish', 'pull'] : ['local']) {
+      const name = templateName(mode, direction);
+      const contract = fixtureContract('D:/repo', mode, github ? { number: 42 } : {}, direction);
+      assert.equal(validateTaskContract(contract), mode, name);
+      assert.equal(usesIssuePull(contract), direction === 'pull', name);
+      assert.deepEqual(deliveryOperations(contract), { merge, push }, name);
+      const setup = ['gidd 021.workspace.prepare'];
+      if (github) setup.unshift(direction === 'pull' ? 'gidd 021.issue.pull' : 'gidd 021.issue.push');
+      const names = showCleanup => stepsWithCommands(contract, '021', { showDelivery: false, showCleanup })
+        .map(step => step.command).filter(Boolean);
+      assert.deepEqual(names(false), setup, name);
+      assert.deepEqual(names(true), [...setup, 'gidd 021.cleanup'], name);
+      const steps = stepsWithCommands(contract, '021', { showDelivery: true, showCleanup: true });
+      const commands = [...setup];
+      if (merge === 'local') commands.push('gidd 021.merge');
+      if (push) commands.push('gidd 021.push');
+      if (merge === 'pr') commands.push('gidd 021.pr-create', 'gidd 021.merge', 'gidd 021.target-sync');
+      if (github) commands.push('gidd 021.close-issue');
+      assert.deepEqual(steps.map(step => step.command).filter(Boolean), [...commands, 'gidd 021.cleanup'], name);
+      assert.equal(steps.find(s => s.action === 'development').command, undefined);
+      assert.equal(steps.at(-1).command, 'gidd 021.cleanup');
+      assert.deepEqual(steps.map(({ command, ...step }) => step), contract.steps.map(step => ({ ...step })));
+      assert.ok(contract.steps.every(step => !Object.hasOwn(step, 'command')));
+    }
   }
-});
-
-test('GitHub setup hints remain available before the delivery commands', () => {
-  const { contract } = readTaskContract(join(templates, 'github-issue.pr-merge.toml'));
-  const names = showCleanup => stepsWithCommands(contract, '007', { showDelivery: false, showCleanup })
-    .map(step => step.command).filter(Boolean);
-  const setup = ['gidd 007.issue.push', 'gidd 007.workspace.prepare'];
-  assert.deepEqual(names(false), setup);
-  assert.deepEqual(names(true), [...setup, 'gidd 007.cleanup']);
-  const pull = stepsWithCommands(pullContract(contract), '007', { showDelivery: false, showCleanup: false });
-  assert.deepEqual(pull.map(step => step.command).filter(Boolean), ['gidd 007.issue.pull', 'gidd 007.workspace.prepare']);
 });
 
 function checkStepOrder(mode, contract) {
@@ -78,25 +76,24 @@ function checkStepOrder(mode, contract) {
 }
 
 for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
-  const { contract } = readTaskContract(join(templates, mode + '.toml'));
+  const { contract } = readTaskContract(templatePath(mode));
   checkStepOrder(mode, contract);
   if (mode.startsWith('local-issue.')) {
     contract.steps[0].action = 'issue_pull';
     assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
     return;
   }
-  const pull = pullContract(contract);
+  assert.throws(() => readTaskContract(templatePath(mode, 'pull')),
+    { message: 'task_contract_invalid', details: { field: 'contract.github.issue.number' } });
+  const pull = fixtureContract(contract.target.repository, mode, { number: 42 }, 'pull');
   checkStepOrder(mode, pull);
-  assert.deepEqual(deliveryOperations(pull), deliveryOperations(contract));
-  assert.equal(validateTaskContract({ ...contract, github: pull.github }), mode);
   const mixed = [pull.steps[0], ...contract.steps.slice(1)];
   assert.throws(() => validateTaskContract({ ...pull, steps: mixed }),
     { message: 'task_contract_invalid', details: { field: 'steps' } });
 });
 
 test('issue_pull requires a linked Issue and its own authorization', () => {
-  const { contract } = readTaskContract(join(templates, 'github-issue.pr-merge.toml'));
-  const pull = pullContract(contract);
+  const pull = fixtureContract('D:/repo', 'github-issue.pr-merge', { number: 42 }, 'pull');
   const unbound = { ...pull };
   delete unbound.github;
   const invalid = (value, field) => assert.throws(() => validateTaskContract(value),
@@ -133,7 +130,7 @@ test('a contract matching two installed delivery plans cannot select an operatio
 });
 
 test('GitHub Issue bindings require a positive number under github.issue', () => {
-  const { contract } = readTaskContract(join(templates, 'github-issue.commit-push.toml'));
+  const { contract } = readTaskContract(templatePath('github-issue.commit-push'));
   for (const number of [0, -1, '123']) {
     contract.github.issue = { number };
     assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
@@ -145,7 +142,7 @@ test('GitHub Issue bindings require a positive number under github.issue', () =>
 });
 
 test('local-issue.merge-push requires target push and local requirements', () => {
-  const { contract } = readTaskContract(join(templates, 'local-issue.merge-push.toml'));
+  const { contract } = readTaskContract(templatePath('local-issue.merge-push'));
   for (const change of [{ push_from: 'work' }, { github: { issue: { number: 1 } } },
     { git: { credential_provider: 'gh' } }, { git: { merge_method: 'rebase' } }, { git: { fetch_branch: 'main' } }])
     assert.throws(() => validateTaskContract({ ...contract, ...change }), /task_contract_invalid/);
@@ -158,7 +155,7 @@ test('local-issue.merge-push requires target push and local requirements', () =>
 
 test('a saved contract can be checked after the source file changes', () => {
   const path = join(fixture().root, 'contract.toml');
-  const source = readFileSync(join(templates, 'github-issue.commit-push.toml'), 'utf8');
+  const source = readFileSync(templatePath('github-issue.commit-push'), 'utf8');
   write(path, source);
   const first = readTaskContract(path);
   const saved = JSON.parse(JSON.stringify(first.contract));
@@ -173,7 +170,7 @@ test('a saved contract can be checked after the source file changes', () => {
 test('contract contents select the plan and keep PR creation authorization independent', () => {
   const path = join(fixture().root, 'task.toml');
   for (const mode of ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge']) {
-    const source = readFileSync(join(templates, mode + '.toml'), 'utf8');
+    const source = readFileSync(templatePath(mode), 'utf8');
     write(path, source.replace(/(action = "pr_create",\s+authorization = )"ask"/, '$1"auto"'));
     const result = readTaskContract(path);
     assert.equal(result.mode, mode);
@@ -192,7 +189,7 @@ test('contract contents select the plan and keep PR creation authorization indep
 });
 
 test('repository checks resolve the push destination separately from the fetch source', async () => {
-  const { contract } = readTaskContract(join(templates, 'github-issue.commit-push.toml'));
+  const { contract } = readTaskContract(templatePath('github-issue.commit-push'));
   contract.target.repository = fixture().root;
   const url = 'https://github.com/team/';
   const git = async (path, args) => {
@@ -209,7 +206,7 @@ test('repository checks resolve the push destination separately from the fetch s
   assert.equal((await inspectContractRepository(contract, git)).push.url, contract.git.push_url);
   contract.git.push_url = url + 'source';
   await assert.rejects(inspectContractRepository(contract, git), e => e.details.field === 'git.push_url');
-  const { contract: worktree } = readTaskContract(join(templates, 'github-issue.merge-push.toml'));
+  const { contract: worktree } = readTaskContract(templatePath('github-issue.merge-push'));
   worktree.target.repository = contract.target.repository;
   worktree.git.work_branch = 'a'.repeat(255) + '/' + '😀'.repeat(125);
   await inspectContractRepository(worktree, git);

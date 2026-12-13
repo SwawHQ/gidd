@@ -1,9 +1,14 @@
-import { readTaskContract } from '../../skills/gidd/scripts.js/shared/task-contract.mjs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { parse } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
 
-export function fixtureContract(repository, mode = 'github-issue.commit-push', issue = { title: 'Fixture', body: 'Acceptance' }) {
-  const path = new URL('../../skills/gidd/references/contract/' + mode + '.toml', import.meta.url);
-  const { contract } = readTaskContract(fileURLToPath(path));
+export function templateName(mode, direction = 'publish') {
+  return mode.replace('github-issue.', 'github-issue.' + direction + '.');
+}
+
+export function fixtureContract(repository, mode = 'github-issue.commit-push', issue = {}, direction = 'publish') {
+  const path = new URL('../../skills/gidd/references/contract/' + templateName(mode, direction) + '.toml', import.meta.url);
+  // Fill the template before validation. Pull contracts require an explicit Issue number.
+  const contract = parse(readFileSync(path, 'utf8'));
   contract.target.repository = repository;
   if (issue.number !== undefined) contract.github.issue = { number: issue.number };
   return JSON.parse(JSON.stringify(contract));
