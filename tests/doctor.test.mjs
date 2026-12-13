@@ -11,7 +11,7 @@ import { bindFixture, copySkill, diagnosis, toolsRoot, assert, compile, dirname,
 
 const configText = 'schema_version = 1\n';
 const checkOrder = [
-  'tool.platform', 'tool.js_runtime', 'tool.git', 'tool.gh',
+  'tool.platform', 'tool.js_runtime', 'tool.forwarding_runtime', 'tool.git', 'tool.gh',
   'folder.git.worktree', 'folder.git.identity', 'folder.gidd',
   'config.toml', 'config.ui.language', 'folder.git.remote', 'folder.gidd.remote',
   'tool.gh.account..online', 'folder.git.remote..online',
@@ -237,6 +237,102 @@ test('doctor reports optional language independently and blocks it when configur
   } finally { f.dispose(); }
 });
 
+const nodeLauncher = (path = '%~dp0node\\node.exe') =>
+  '@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "GIDD_JS_EXEC=' + path + '"\r\n"%GIDD_JS_EXEC%" %*\r\nexit /b %ERRORLEVEL%\r\n';
+
+test('doctor checks only the prepared forwarding runtime without installing or executing launcher text', async () => {
+  const f = fixture();
+  try {
+    const root = toolsRoot(f.root), launcher = join(root, 'node.link.cmd'), node = join(root, 'node/node.exe');
+    const catalogPath = join(f.root, 'doctor.toml'), id = 'tool.forwarding_runtime';
+    const disabled = catalogText.replaceAll('enabled = true', 'enabled = false');
+    write(catalogPath, disabled.replace('[checks."tool.forwarding_runtime"]\nenabled = false',
+      '[checks."tool.forwarding_runtime"]\nenabled = true'));
+    const inspect = async execute => byId(await doctor(f.root, { offline: true, catalogPath, execute }), id);
+    const text = nodeLauncher();
+    write(launcher, text);
+    const fake = compile(f.root);
+    for (const state of ['missing executable', 'incompatible', 'failed', 'modified launcher', 'utf16le', 'utf8', 'ready']) {
+      if (state === 'incompatible') stub(fake, node, 'v18.0.0');
+      if (state === 'failed') write(node + '.mode', 'fail');
+      if (state === 'modified launcher') {
+        rmSync(node + '.mode');
+        write(launcher, text + 'rem unexpected content\r\n');
+      }
+      if (state === 'utf16le' || state === 'utf8') write(launcher, Buffer.from('\uFEFF' + text, state));
+      if (state === 'ready') write(launcher, text);
+      const before = snapshot(root), item = await inspect();
+      assert.deepEqual(snapshot(root), before);
+      if (state === 'ready') {
+        assert.deepEqual(item, { id, status: 'ready', severity: 'info', details: { name: 'node' } });
+      } else {
+        assert.equal(item.status, 'invalid', state);
+        assert.equal(item.severity, 'warning');
+        assert.equal(item.details.code, 'node_launcher_invalid');
+        assert.deepEqual(item.commands[0].args, ['node']);
+        assert.doesNotMatch(JSON.stringify(item), /private-test-secret/);
+      }
+    }
+    const failed = await inspect(() => ({ ok: false, reason: 'process_timeout' }));
+    assert.equal(failed.details.code, 'forwarding_probe_failed');
+    assert.equal(failed.severity, 'warning');
+    assert.equal(failed.commands, undefined);
+    for (const catalog of [disabled, disabled.slice(0, disabled.indexOf('[checks.'))]) {
+      write(catalogPath, catalog);
+      const item = await inspect(() => assert.fail('Skipped forwarding check ran a probe'));
+      assert.equal(item.status, 'not_checked');
+      assert.equal(item.commands, undefined);
+    }
+  } finally { f.dispose(); }
+});
+
+test('doctor skips network Node paths and distinguishes a broken runtime policy from an invalid launcher', async () => {
+  const f = fixture();
+  try {
+    const skill = join(f.root, 'installed'), launcher = join(toolsRoot(f.root), 'node.link.cmd');
+    const policy = join(skill, 'scripts.powershell/runtime-policy.json'), marker = join(f.root, 'node-probe');
+    copySkill(skill);
+    // Record attempted probes without ever running an executable on a network share.
+    write(join(skill, 'scripts.powershell/lib/_process.ps1'),
+      'function Invoke-GiddProcess {\n' +
+      '  [IO.File]::WriteAllText((Join-Path $env:USERPROFILE "node-probe"), "called")\n' +
+      '  return @{ok=$true; text="v24.24.0"}\n}');
+    const installed = await import(pathToFileURL(join(skill, 'scripts.js/commands/doctor/index.mjs')).href);
+    const inspect = async (offline = true) => byId(await installed.doctor(f.root, { offline, lang: 'en' }), 'tool.forwarding_runtime');
+    const expectSkipped = async offline => {
+      const item = await inspect(offline);
+      assert.equal(item.details.code, 'forwarding_path_unsupported');
+      assert.equal(item.severity, 'warning');
+      assert.equal(item.commands, undefined);
+      assert.equal(existsSync(marker), false);
+    };
+    write(launcher, nodeLauncher('\\\\fileserver\\tools\\node.exe'));
+    for (const offline of [true, false]) await expectSkipped(offline);
+
+    // A junction exercises the reparse-point guard without a network share or
+    // symlink privileges. The missing leaf must not be inspected through it.
+    const nodeDir = join(toolsRoot(f.root), 'node'), target = join(f.root, 'linked directory');
+    mkdirSync(target);
+    symlinkSync(target, nodeDir, 'junction');
+    write(launcher, nodeLauncher());
+    await expectSkipped(true);
+    rmSync(nodeDir);
+    write(join(nodeDir, 'node.exe'), 'local probe fixture');
+    assert.equal((await inspect()).status, 'ready');
+    assert.equal(existsSync(marker), true);
+    rmSync(marker);
+    for (const content of ['{}', '{', null]) {
+      if (content === null) rmSync(policy); else write(policy, content);
+      const item = await inspect();
+      assert.equal(item.details.code, 'forwarding_probe_failed');
+      assert.equal(item.severity, 'warning');
+      assert.match(item.hint, /runtime-policy\.json/);
+      assert.equal(item.commands, undefined);
+      assert.equal(existsSync(marker), false);
+    }
+  } finally { f.dispose(); }
+});
+
 test('doctor combines independent checks once; offline never invokes network or authentication', async () => {
   const f = fixture();
   try {
@@ -335,7 +431,12 @@ test('doctor combines independent checks once; offline never invokes network or 
     }
     assert.ok(report.checks.every(item => !item.id.startsWith('config.git.')));
     assert.equal(report.folder, f.root); assert.equal(Object.hasOwn(report, 'repository'), false);
-    assert.equal(report.hint, 'No errors found in local or online checks. Push permission is not checked.');
+    assert.equal(report.hint, 'No errors found in local or online checks. Review checks with severity "warning". Push permission is not checked.');
+    const forwarding = byId(report, 'tool.forwarding_runtime');
+    assert.equal(forwarding.status, 'missing');
+    assert.equal(forwarding.severity, 'warning');
+    assert.equal(forwarding.details.code, 'node_launcher_missing');
+    assert.deepEqual(forwarding.commands, [{ executable: join(repo, 'skills/gidd/tools.ensure.cmd'), args: ['node'] }]);
     assert.equal(byId(report,'folder.git.remote').details.push.repository,'https://github.com/owner/repo');
     assert.equal(byId(report,accountId).details.actual,'Octocat');
     const onlineUrl = byId(report,urlId);
@@ -348,6 +449,7 @@ test('doctor combines independent checks once; offline never invokes network or 
     assert.equal(ghRepo.options.cwd,f.root);assert.equal(ghRepo.options.timeoutMs,15000);
     const offline=scenario(), local=await doctor(f.root,{...offline,offline:true});
     assert.equal(local.status,'local_ready');assert.ok(!offline.calls.some(c=>['token','api','read','gh_repo'].includes(c.key)));
+    assert.deepEqual(byId(local, 'tool.forwarding_runtime'), forwarding);
     for(const id of [accountId,urlId]) assert.equal(byId(local,id).details.code,'offline');
     assert.deepEqual(snapshot(f.root),before);
     const catalogPath = join(f.root, 'doctor.toml');

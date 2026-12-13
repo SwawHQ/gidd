@@ -1,5 +1,6 @@
 import * as platform from './checks/tool.platform.mjs';
 import * as runtime from './checks/tool.js_runtime.mjs';
+import * as forwardingRuntime from './checks/tool.forwarding_runtime.mjs';
 import * as git from './checks/tool.git.mjs';
 import * as gh from './checks/tool.gh.mjs';
 import * as worktree from './checks/folder.git.worktree.mjs';
@@ -19,7 +20,7 @@ import * as onlineRemote from './checks/folder.git.remote..online.mjs';
 // preserves independent errors; a failed prerequisite is not a blanket skip.
 // Shared observations stay in the invocation context, never on a module singleton.
 export const registry = Object.freeze([
-  platform, runtime, git, gh,
+  platform, runtime, forwardingRuntime, git, gh,
   worktree, identity, storage,
   configuration, language, remote, taskRemote,
   onlineAccount, onlineRemote,

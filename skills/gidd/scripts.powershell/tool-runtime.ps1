@@ -1,4 +1,4 @@
-param([ValidateSet('','node','bun','js')][string]$Unavailable = '')
+param([ValidateSet('','node','bun','js')][string]$Unavailable = '', [switch]$CheckNode)
 $ErrorActionPreference = 'Stop'
 if ($Unavailable -eq 'js') {
     # Set the redirected stream encoding without changing the console code page.
@@ -18,13 +18,38 @@ foreach ($file in @('_process.ps1','_managed.ps1','_tools.ps1','_bootstrap.ps1')
     . (Join-Path $PSScriptRoot "lib/$file")
 }
 $runtimeRoot = Join-Path $env:USERPROFILE '.agents/skills.tools/gidd'
-function Test-PreparedRuntime([string]$Name) {
-    try {
-        $candidate = Get-GiddBoundRuntime $runtimeRoot -Runtime $Name
-        return $candidate -and (Invoke-GiddRuntimeCompatibility $candidate.details.path $Name).status -eq 'compatible'
-    } catch { return $false }
+function Get-PreparedRuntimeStatus([string]$Name, [switch]$LocalOnly) {
+    $candidate = Get-GiddBoundRuntime $runtimeRoot -Runtime $Name
+    if (-not $candidate) { return 'invalid' }
+    $path = $candidate.details.path
+    if ($LocalOnly) {
+        # Reject UNC paths before querying the drive or starting the executable.
+        if ($path -notmatch '^[A-Za-z]:[\\/]') { return 'nonlocal' }
+        $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path))
+        if ($drive.DriveType -notin @('Fixed','Removable','CDRom','Ram')) { return 'nonlocal' }
+        # Walk from the drive down. Looking up the leaf first could follow a
+        # directory link to a share. The executable itself can also be a link.
+        $prefix = $drive.Name
+        try {
+            foreach ($part in $path.Substring($prefix.Length).Split([char[]]'\/')) {
+                $prefix = [IO.Path]::Combine($prefix, $part)
+                if ([IO.File]::GetAttributes($prefix) -band [IO.FileAttributes]::ReparsePoint) { return 'nonlocal' }
+            }
+        } catch [IO.IOException], [UnauthorizedAccessException] { return 'invalid' }
+    }
+    if ((Invoke-GiddRuntimeCompatibility $path $Name).status -eq 'compatible') { return 'ready' }
+    return 'invalid'
 }
 
+if ($CheckNode) {
+    # Let doctor distinguish a broken runtime policy from an invalid launcher.
+    Get-PreparedRuntimeStatus 'node' -LocalOnly
+    exit 0
+}
+function Test-PreparedRuntime([string]$Name) {
+    try { return (Get-PreparedRuntimeStatus $Name) -eq 'ready' }
+    catch { return $false }
+}
 if (-not $Unavailable) {
     if (Test-PreparedRuntime 'node') { exit 0 }
     [Console]::Error.WriteLine('GIDD: runtime_unavailable. Run tools.ensure.cmd node to repair Node.js for tool forwarding.')

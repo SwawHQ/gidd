@@ -81,15 +81,14 @@ function Get-GiddLauncherGit {
 function Test-GiddPreparedLauncher {
     param([string]$Root, $Candidate)
     $git = Get-GiddLauncherGit $Root $Candidate
-    $link = Join-Path $Root ($Candidate.id.Substring(5) + '.link.cmd'); Assert-GiddPlainPath $link
+    $link = Join-Path $Root ($Candidate.id.Substring(5) + '.link.cmd')
     if ($git) {
-        $helper = Join-Path $Root 'gh.link.ps1'; Assert-GiddPlainPath $helper
-        if (-not [IO.File]::Exists($helper) -or
-            [IO.File]::ReadAllText($helper) -cne [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../lib/gh-link.ps1'))) { return $false }
+        $source = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../lib/gh-link.ps1'))
+        if (-not (Test-GiddLauncherFile (Join-Path $Root 'gh.link.ps1') $source)) { return $false }
     }
     return (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $Candidate)) -and
         (-not $git -or (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $git))) -and
-        [IO.File]::Exists($link) -and [IO.File]::ReadAllText($link) -ceq (Get-GiddLauncherText $Candidate $git)
+        (Test-GiddLauncherFile $link (Get-GiddLauncherBytes $Candidate $git))
 }
 
 function Write-GiddPreparedLauncher {
@@ -98,9 +97,9 @@ function Write-GiddPreparedLauncher {
     Write-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $Candidate)
     if ($git) { Write-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $git) }
     if ($git) {
-        $helper = Join-Path $Root 'gh.link.ps1'; Assert-GiddPlainPath $helper
+        $helper = Join-Path $Root 'gh.link.ps1'
         $source = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../lib/gh-link.ps1'))
-        if (-not [IO.File]::Exists($helper) -or [IO.File]::ReadAllText($helper) -cne [Text.Encoding]::UTF8.GetString($source)) {
+        if (-not (Test-GiddLauncherFile $helper $source)) {
             $temporary = Join-Path $Root ('.gh-link-' + [guid]::NewGuid() + '.tmp')
             try {
                 Write-GiddDurableFile $temporary $source
@@ -109,7 +108,7 @@ function Write-GiddPreparedLauncher {
             } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
         }
     }
-    [void](Write-GiddLauncher $Root (Get-GiddLauncherText $Candidate $git) $Candidate.id.Substring(5))
+    [void](Write-GiddLauncher $Root (Get-GiddLauncherBytes $Candidate $git) $Candidate.id.Substring(5))
 }
 
 function Invoke-GiddPrepareTools {

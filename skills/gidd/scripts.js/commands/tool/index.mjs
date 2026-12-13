@@ -35,6 +35,7 @@ function readLauncher(tool) {
   let text;
   try { text = readConfigurationText(join(root, tool + '.link.cmd')); }
   catch (error) { throw new Error((error.code === 'ENOENT' ? 'tool_launcher_missing:' : 'tool_launcher_invalid:') + tool); }
+  if (text.startsWith('\uFEFF') || text.includes('\0')) throw new Error('tool_launcher_invalid:' + tool);
   return { executable: launcherPath(root, text, 'GIDD_JS_EXEC', tool),
     git: tool === 'gh' ? launcherPath(root, text, 'GIDD_GH_GIT', 'git') : undefined };
 }

@@ -9,7 +9,8 @@ function Get-GiddBoundRuntime {
         $launcher = Join-Path $Root "$Runtime.link.cmd"
         Assert-GiddPlainPath $launcher
         if (-not [IO.File]::Exists($launcher) -or (Get-Item -LiteralPath $launcher).Length -gt 16384) { return $null }
-        $text = [IO.File]::ReadAllText($launcher)
+        $bytes = [IO.File]::ReadAllBytes($launcher)
+        $text = [Text.Encoding]::UTF8.GetString($bytes)
         $lines = @($text -split '\r?\n' | Where-Object { $_ -cmatch '^set "GIDD_JS_EXEC=(.+)"$' })
         if ($lines.Count -ne 1 -or $lines[0] -cnotmatch '^set "GIDD_JS_EXEC=(.+)"$') { return $null }
         $encoded = $Matches[1]; $source = 'path'
@@ -27,7 +28,8 @@ function Get-GiddBoundRuntime {
         }
         $candidate = @{ id="tool.$name"; details=@{path=$path;source=$source} }
         if ($name -ne $Runtime) { return $null }
-        if ($text -cne (Get-GiddLauncherText $candidate) -or -not (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $candidate))) { return $null }
+        if (-not [Linq.Enumerable]::SequenceEqual($bytes, (Get-GiddLauncherBytes $candidate)) -or
+            -not (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $candidate))) { return $null }
         return $candidate
     } catch { return $null }
 }
@@ -101,12 +103,12 @@ function Get-GiddLauncherExecutable {
     return $executable
 }
 
-function Get-GiddLauncherText {
+function Get-GiddLauncherBytes {
     param($Candidate, $GitCandidate = $null)
     $executable = Get-GiddLauncherExecutable $Candidate
     # ASCII source: Unicode paths arrive through cmd's native variable expansion.
     # No CHCP (console side effects), CALL (double expansion), or runtime search.
-    return (@(
+    $text = @(
         '@echo off'
         'setlocal DisableDelayedExpansion'
         if ($Candidate.id -eq 'tool.gh' -and $GitCandidate) {
@@ -125,18 +127,27 @@ function Get-GiddLauncherText {
         '"%GIDD_JS_EXEC%" %*'
         'exit /b %ERRORLEVEL%'
         ''
-    ) -join "`r`n")
+    ) -join "`r`n"
+    return ,([Text.Encoding]::UTF8.GetBytes($text))
+}
+
+# CMD does not auto-detect encodings like ReadAllText. Compare the bytes we publish.
+function Test-GiddLauncherFile {
+    param([string]$Path, [byte[]]$Expected)
+    Assert-GiddPlainPath $Path
+    $file = [IO.FileInfo]::new($Path)
+    return $file.Exists -and $file.Length -eq $Expected.Length -and
+        [Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($Path), $Expected)
 }
 
 function Write-GiddLauncher {
-    param([string]$Root, [string]$Text, [string]$Name)
+    param([string]$Root, [byte[]]$Bytes, [string]$Name)
     if ($Name -notin @('bun','node','git','gh')) { throw 'invalid_tool_name' }
     $path = Join-Path $Root "$Name.link.cmd"
-    Assert-GiddPlainPath $path
-    if ([IO.File]::Exists($path) -and [IO.File]::ReadAllText($path) -ceq $Text) { return 'reused' }
+    if (Test-GiddLauncherFile $path $Bytes) { return 'reused' }
     $temporary = Join-Path $Root ('.tool-link-' + [guid]::NewGuid().ToString() + '.tmp')
     try {
-        Write-GiddDurableFile $temporary ([Text.Encoding]::UTF8.GetBytes($Text))
+        Write-GiddDurableFile $temporary $Bytes
         if ([IO.File]::Exists($path)) { [IO.File]::Replace($temporary,$path,[System.Management.Automation.Language.NullString]::Value) }
         else { [IO.File]::Move($temporary,$path) }
     } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
@@ -149,13 +160,11 @@ function Restore-GiddInterruptedRuntime {
     if (-not (Test-Path -LiteralPath $backup)) { return }
     if (-not (Test-GiddOwnedRuntime $backup $Name)) { throw "unknown_runtime_backup:$Name" }
     $launcher = Join-Path $Root "$Name.link.cmd"
-    Assert-GiddPlainPath $launcher
     $candidate = @{ id="tool.$Name"; details=@{ source='managed' } }
-    $committedTexts = @((Get-GiddLauncherText $candidate))
     # The launcher is the durable commit evidence, including an unchanged binding
     # reused during repair. Never undo that state just because cleanup failed.
-    if ((Test-GiddManagedTool (Join-Path $Root $Name) $Name) -and
-        [IO.File]::Exists($launcher) -and $committedTexts -ccontains [IO.File]::ReadAllText($launcher)) {
+    if ((Test-GiddLauncherFile $launcher (Get-GiddLauncherBytes $candidate)) -and
+        (Test-GiddManagedTool (Join-Path $Root $Name) $Name)) {
         # If cleanup still fails, stop before another installation or launcher
         # switch can obscure this evidence; leave the working runtime intact.
         Remove-GiddRuntimeBackup $Root $Name
@@ -178,7 +187,8 @@ function Invoke-GiddBootstrap {
         $found = Find-GiddBootstrapRuntime $Storage -Runtime $Runtime
         $name = if ($found.candidate) { $found.candidate.id.Substring(5) } elseif ($Runtime) { $Runtime } else { 'bun' }
         $launcher = Join-Path $root "$name.link.cmd"
-        $matches = $found.candidate -and (Test-GiddRuntimeBinding $root (Get-GiddRuntimeBinding $found.candidate)) -and [IO.File]::Exists($launcher) -and [IO.File]::ReadAllText($launcher) -ceq (Get-GiddLauncherText $found.candidate)
+        $matches = $found.candidate -and (Test-GiddRuntimeBinding $root (Get-GiddRuntimeBinding $found.candidate)) -and
+            (Test-GiddLauncherFile $launcher (Get-GiddLauncherBytes $found.candidate))
         return @{ schema='gidd.bootstrap/v1';status=$(if ($matches) {'ready'} else {'needs_bootstrap'});read_only=$true;
             runtime=$found.candidate;attempts=$found.attempts;launcher=$launcher;launcher_matches=[bool]$matches }
     }
@@ -221,7 +231,7 @@ function Invoke-GiddBootstrap {
         Write-GiddRuntimeBinding $root (Get-GiddRuntimeBinding $candidate)
         $name = $candidate.id.Substring(5)
         $launcher = Join-Path $root "$name.link.cmd"
-        $action = Write-GiddLauncher $root (Get-GiddLauncherText $candidate) $name
+        $action = Write-GiddLauncher $root (Get-GiddLauncherBytes $candidate) $name
         $published = $true
         if (-not $Runtime -and $name -eq 'node') {
             # Automatic selection has already rejected the higher-priority Bun
