@@ -9,85 +9,39 @@
       "const": "target"
     },
     "steps": {
-      "minItems": 11,
-      "maxItems": 11,
-      "prefixItems": [
+      "oneOf": [
         {
-          "properties": {
-            "action": {
-              "const": "issue_write"
-            }
-          }
+          "minItems": 11,
+          "maxItems": 11,
+          "prefixItems": [
+            { "properties": { "action": { "const": "issue_write" } } },
+            { "properties": { "action": { "const": "issue_confirm" } } },
+            { "properties": { "action": { "const": "issue_push" } } },
+            { "properties": { "action": { "const": "workspace_prepare" } } },
+            { "properties": { "action": { "const": "development" } } },
+            { "properties": { "action": { "const": "internal_acceptance" } } },
+            { "properties": { "action": { "const": "add" } } },
+            { "properties": { "action": { "const": "commit" } } },
+            { "properties": { "action": { "const": "push" } } },
+            { "properties": { "action": { "const": "close_issue" } } },
+            { "properties": { "action": { "const": "cleanup" } } }
+          ]
         },
         {
-          "properties": {
-            "action": {
-              "const": "issue_confirm"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "issue_push"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "workspace_prepare"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "development"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "internal_acceptance"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "add"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "commit"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "push"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "close_issue"
-            }
-          }
-        },
-        {
-          "properties": {
-            "action": {
-              "const": "cleanup"
-            }
-          }
+          "minItems": 10,
+          "maxItems": 10,
+          "prefixItems": [
+            { "properties": { "action": { "const": "issue_pull" } } },
+            { "properties": { "action": { "const": "issue_confirm" } } },
+            { "properties": { "action": { "const": "workspace_prepare" } } },
+            { "properties": { "action": { "const": "development" } } },
+            { "properties": { "action": { "const": "internal_acceptance" } } },
+            { "properties": { "action": { "const": "add" } } },
+            { "properties": { "action": { "const": "commit" } } },
+            { "properties": { "action": { "const": "push" } } },
+            { "properties": { "action": { "const": "close_issue" } } },
+            { "properties": { "action": { "const": "cleanup" } } }
+          ]
         }
       ]
     },

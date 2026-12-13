@@ -40,9 +40,27 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 `<任务编号>.note` 显示笔记，带文本参数时追加笔记。使用 `<任务编号>.ref` 查看或设置参考偏好。关联 Issue 后，继续使用原本地编号查询和执行任务。排除参考会在登记和归档后继续生效。
 
-首次发布需求时，运行 `gidd <任务编号>.issue.push` 从本地 `issue.md` 创建 Issue 并登记编号。已有 Issue 可在合同的 `[github]` 下填写 `issue.number`。两种情况都用 `gidd <任务编号>.workspace.prepare` 准备工作区。
+查询 `.steps` 只读取本地信息。`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。
 
-Run `gidd <task-id>.issue.push` to publish a new Issue from the task’s `issue.md` and record its number. To use an existing Issue, set `issue.number` under `[github]`. In both cases, run `gidd <task-id>.workspace.prepare` to prepare the workspace.
+- 发布本地需求时，按 `issue_write → issue_confirm → issue_push` 执行。`.issue.push` 在没有编号时新建 Issue，已有编号时核对并按需更新。
+- 从已有 Issue 拉取需求时，在 `[github]` 下填写 `issue.number`，将前三步改为 `issue_pull → issue_confirm`。首次拉取用 `gidd <任务编号>.issue.pull`。后续可用 `.issue.check --sync` 安全更新副本。两条命令都按 `issue_pull` 的约定执行。该流程不提供 `.issue.push`。
+
+执行 `issue_pull` 前先完成 `before` 检查。`ask` 要求执行者取得用户本次授权，`auto` 允许按约定直接执行。覆盖本地修改仍须核对差异并确认。需求有变时，重新核对需求和验收清单，再运行 `.workspace.prepare`。
+
+请在登记前选择发布或拉取。若在登记前改为拉取，即使两端内容相同，也须先运行 `.issue.pull`。若修改已登记的合同后收到 `contract_hash_mismatch`，请用 `state.json` 中的 `registered_contract_text` 原文恢复 `contract.toml`，再重试。
+
+首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。若 GitHub Issue 正文为空，请先在 GitHub 补充需求和验收清单，再拉取。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
+
+`.steps` reads local data only. The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue.
+
+- To publish local requirements, follow `issue_write → issue_confirm → issue_push`. The command creates an Issue if there is no number or checks the linked Issue before updating it.
+- To pull requirements, set `issue.number` under `[github]` and replace the first three steps with `issue_pull → issue_confirm`. Use `gidd <task-id>.issue.pull` for the initial pull. Later, `.issue.check --sync` can apply safe local updates. Both commands follow the `issue_pull` authorization. This sequence does not allow `.issue.push`.
+
+Complete any `before` check before `issue_pull`. With `ask`, get user approval for this invocation. With `auto`, proceed within the agreed scope. Overwriting local edits still requires confirmation. Review changed requirements and acceptance criteria before `.workspace.prepare`.
+
+Choose whether to publish or pull before registration. If you switch to a pull contract before registration, run `.issue.pull` even if the copies match. If you get `contract_hash_mismatch` after editing a registered contract, restore `contract.toml` from the exact text in `state.json` under `registered_contract_text` and retry.
+
+The first successful pull records `issue_sync.pulled = true` in `state.json`. If the Issue body is empty, add the requirements and acceptance criteria on GitHub before pulling. Resuming interrupted preparation checks the remote Issue again. Once preparation is complete, you can run `.workspace.prepare` offline to inspect the workspace.
 
 `contract.toml` 保存任务合同。登记时，`state.json` 的 `registered_contract_text` 保存合同原文，`contract_sha256` 保存校验值，`delivery` 保存实际交付模式和远端仓库。其他任务依据已登记的约定和实际 Git 资源检查占用。准备工作区时，如果另一个任务编辑后的合同提出相冲突的分支，返回 `contract_warnings`。该编辑不会改变已登记的占用。
 

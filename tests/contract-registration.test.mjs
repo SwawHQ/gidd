@@ -1097,7 +1097,7 @@ test('a draft cannot push an Issue registered to another local task', async t =>
   } finally { await s.dispose(); }
 });
 
-test('steps tolerates an unavailable Issue but rejects a changed binding', async t => {
+test('steps reads only local Issue metadata and rejects a changed binding', async t => {
   const s = installation(t);
   try {
     const draft = await s.loadContract(s.contractFile('draft', {}));
@@ -1113,11 +1113,12 @@ test('steps tolerates an unavailable Issue but rejects a changed binding', async
       if (args.includes('GET') && args.at(-1).endsWith('/issues/7')) return { ok: false, reason: 'process_timeout' };
     };
     const { issue_sync } = await steps();
-    assert.equal(issue_sync.status, 'unverified');
-    assert.equal(issue_sync.code, 'process_timeout');
+    assert.deepEqual(issue_sync, { status: 'unverified', number: 7 });
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
     await assert.rejects(check(), /process_timeout/);
     s.control.intercept = null;
-    assert.equal((await steps()).issue_sync.status, 'synchronized');
+    assert.equal((await steps()).issue_sync.status, 'unverified');
+    assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
     s.control.calls.length = 0;
     assert.equal((await steps()).issue_sync.status, 'cached');
     await s.loadContract(s.contractFile('draft', { number: 8 }));
@@ -1161,7 +1162,9 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     const template = readFileSync(draft.issue_path, 'utf8');
     assert.equal((await check()).issue_sync.status, 'remote_changed');
     assert.equal(readFileSync(draft.issue_path, 'utf8'), template);
-    assert.equal((await s.invoke('steps', [draft.task])).issue_sync.status, 'synchronized');
+    assert.equal((await s.invoke('steps', [draft.task])).issue_sync.status, 'unverified');
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), template);
+    assert.equal((await check('--sync')).issue_sync.status, 'synchronized');
     assert.match(readFileSync(draft.issue_path, 'utf8'), /Requirements and acceptance/);
     assert.equal((await s.invoke('steps', [draft.task])).issue_sync.status, 'cached');
     write(draft.issue_path, '# Local\n\nKeep this');
@@ -1201,7 +1204,8 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     const second = cli('task.new');
     write(second.contract_path, source.replace('issue.number = 2', 'issue.number = 7'));
     write(second.issue_path, '# Existing draft\n\nKeep this too');
-    assert.equal((await s.invoke('steps', [second.task])).issue_sync.status, 'conflict');
+    assert.equal((await s.invoke('steps', [second.task])).issue_sync.status, 'unverified');
+    assert.equal((await s.invoke('issue.check', [second.task])).issue_sync.status, 'conflict');
     assert.equal(readFileSync(second.issue_path, 'utf8'), '# Existing draft\n\nKeep this too');
     const pull = (...args) => s.invoke('issue.pull', [second.task, ...args]);
     const preview = (await pull()).issue_sync;
@@ -1947,5 +1951,292 @@ test('task and numbered commands query local records through the CLI', async t =
     write(next.issue_path, '# From Markdown\n\nUpdated acceptance');
     assert.equal((await s.invoke('issue.push', [next.task])).issue_sync.status, 'pushed');
     assert.equal(s.control.issues.get(1001).body, 'Updated acceptance');
+  } finally { await s.dispose(); }
+});
+
+async function issuePullDraft(s, mode = 'github-issue.commit-push', authorization = 'auto') {
+  const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, mode));
+  return switchToPull(draft, authorization);
+}
+
+function switchToPull(draft, authorization) {
+  const contract = parse(readFileSync(draft.contract_path, 'utf8'));
+  contract.steps.splice(0, 3, {
+    action: 'issue_pull', authorization, before: 'Check the Issue number', description: 'Read the linked Issue',
+  }, contract.steps[1]);
+  write(draft.contract_path, stringify(contract));
+  return { ...draft, steps: contract.steps };
+}
+
+test('issue_pull checks a registered contract before suggesting a first pull', async t => {
+  const s = installation(t);
+  try {
+    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const invoke = action => s.invoke(action, [draft.task]);
+    await invoke('workspace.prepare');
+    const stateFile = join(draft.directory, 'state.json');
+    const state = readFileSync(stateFile), copy = readFileSync(draft.issue_path);
+    switchToPull(draft, 'ask');
+    s.control.calls.length = 0;
+    for (const action of ['workspace.prepare', 'issue.pull']) {
+      await assert.rejects(invoke(action), error => {
+        assert.equal(error.message, 'task_invalid');
+        assert.equal(error.details.problem, 'contract_hash_mismatch');
+        assert.equal(error.details.next, undefined);
+        return true;
+      });
+    }
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+    assert.deepEqual(readFileSync(stateFile), state);
+    assert.deepEqual(readFileSync(draft.issue_path), copy);
+    write(draft.contract_path, JSON.parse(state).registered_contract_text);
+    assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull requires an explicit first pull after a publish contract synchronized identical copies', async t => {
+  const s = installation(t);
+  try {
+    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
+    const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
+    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    const published = baseline(), copy = readFileSync(draft.issue_path);
+    switchToPull(draft, 'ask');
+    assert.equal((await invoke('steps')).issue_sync.status, 'unverified');
+    assert.equal((await invoke('issue.check')).issue_sync.status, 'equal');
+    for (const [action, ...args] of [['workspace.prepare'], ['issue.check', '--sync']])
+      await assert.rejects(invoke(action, ...args), { message: 'issue_pull_required', details: { next: 'gidd 001.issue.pull' } });
+    assert.deepEqual(baseline(), published);
+
+    assert.equal((await invoke('issue.pull')).issue_sync.status, 'equal');
+    assert.deepEqual(baseline(), { ...published, pulled: true });
+    assert.deepEqual(readFileSync(draft.issue_path), copy);
+    assert.equal((await invoke('steps')).issue_sync.status, 'cached');
+    s.control.issues.get(1).body = 'Updated after the first pull';
+    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.equal(baseline().pulled, true);
+    assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull lists steps locally and requires a current baseline to prepare the workspace', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s);
+    const files = () => fs.readdirSync(draft.directory).map(name => [name, readFileSync(join(draft.directory, name))]);
+    const before = files(), ghCalls = [];
+    s.control.intercept = (exe, args) => { if (exe === process.execPath) ghCalls.push(args); };
+    const { steps, issue_format, issue_sync } = await s.invoke('steps', [draft.task]);
+    s.control.intercept = null;
+    assert.deepEqual(ghCalls, []);
+    assert.match(issue_format.hint, /gidd 001\.issue\.pull/);
+    assert.deepEqual(issue_sync, { status: 'unverified', number: 1 });
+    assert.deepEqual(files(), before);
+    assert.deepEqual(steps.map(({ command, ...step }) => step), draft.steps);
+    assert.equal(steps[0].command, 'gidd 001.issue.pull');
+    assert.equal(steps[2].command, 'gidd 001.workspace.prepare');
+    const lock = join(s.target + '.gidd', '.lock');
+    fs.mkdirSync(lock);
+    await assert.rejects(s.invoke('steps', [draft.task]), { message: 'data_locked' });
+    assert.deepEqual(fs.readdirSync(lock), []);
+    fs.rmdirSync(lock);
+
+    const prepare = () => s.invoke('workspace.prepare', [draft.task]);
+    const pull = () => s.invoke('issue.pull', [draft.task]);
+    await assert.rejects(prepare(), { message: 'issue_pull_required', details: { next: 'gidd 001.issue.pull' } });
+    await assert.rejects(s.invoke('issue.check', [draft.task, '--sync']), { message: 'issue_pull_required' });
+    await assert.rejects(s.invoke('issue.push', [draft.task]), { message: 'delivery_not_applicable' });
+    assert.deepEqual(files(), before);
+    assert.equal((await pull()).issue_sync.status, 'pulled');
+    const state = () => JSON.parse(readFileSync(join(draft.directory, 'state.json')));
+    const remote = s.control.issues.get(1), original = '# ' + remote.title + '\n\n' + remote.body;
+    const baseline = state().issue_sync;
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), original);
+    assert.equal(baseline.sha256, createHash('sha256').update(original).digest('hex'));
+
+    remote.body = 'Updated acceptance criteria';
+    await assert.rejects(prepare(), { message: 'issue_pull_required' });
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), original);
+    assert.deepEqual(state().issue_sync, baseline);
+    assert.equal(state().issue, undefined);
+    assert.equal((await pull()).issue_sync.status, 'pulled');
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), '# ' + remote.title + '\n\n' + remote.body);
+    assert.equal((await prepare()).workspace.path, s.target);
+    assert.equal(state().issue, 1);
+    unlinkSync(draft.issue_path);
+    await assert.rejects(prepare(), { message: 'issue_pull_required' });
+    assert.equal(existsSync(draft.issue_path), false);
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull keeps the template and the last good copy when the remote body is empty', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s);
+    const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
+    const snapshot = () => fs.readdirSync(draft.directory).map(name => [name, readFileSync(join(draft.directory, name))]);
+    const remote = s.control.issues.get(1), initial = snapshot();
+    const missingBody = { message: 'issue_body_required', details: { url: remote.html_url } };
+    remote.body = null;
+    const check = (await invoke('issue.check')).issue_sync;
+    assert.equal(check.status, 'remote_changed');
+    assert.match(check.hint, /GitHub Issue 正文为空/);
+    await assert.rejects(invoke('issue.pull'), missingBody);
+    await assert.rejects(invoke('workspace.prepare'), /issue_pull_required/);
+    assert.deepEqual(snapshot(), initial);
+
+    remote.body = 'First valid requirements';
+    assert.equal((await invoke('issue.pull')).issue_sync.status, 'pulled');
+    const valid = snapshot();
+    remote.body = ' \t\r\n ';
+    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    await assert.rejects(invoke('issue.pull'), missingBody);
+    await assert.rejects(invoke('workspace.prepare'), missingBody);
+    assert.deepEqual(snapshot(), valid);
+
+    remote.body = 'Revised acceptance criteria';
+    assert.equal((await invoke('issue.pull')).issue_sync.status, 'pulled');
+    assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull refuses a matching title-only baseline and gives offline instructions to complete the Issue', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s);
+    const remote = s.control.issues.get(1);
+    const title = '# ' + remote.title;
+    write(draft.issue_path, title + '\n\n');
+    write(join(draft.directory, 'state.json'), JSON.stringify({ issue_sync: {
+      number: 1, url: remote.html_url, sha256: createHash('sha256').update(title).digest('hex'), pulled: true,
+    } }));
+    s.control.calls.length = 0;
+    const { issue_format } = await s.invoke('steps', [draft.task]);
+    assert.equal(issue_format.valid, false);
+    assert.match(issue_format.hint, /GitHub Issue (body|正文)/);
+    assert.match(issue_format.hint, /gidd 001\.issue\.pull/);
+    await assert.rejects(s.invoke('workspace.prepare', [draft.task]), /issue_body_required/);
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+    assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
+    assert.equal((await s.invoke('steps', [draft.task])).issue_format.valid, true);
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull with auto authorization still requires confirmation to overwrite local edits', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s);
+    const pull = (...args) => s.invoke('issue.pull', [draft.task, ...args]);
+    await pull();
+    const original = readFileSync(draft.issue_path, 'utf8'), edited = original + '\nLocal criterion';
+    write(draft.issue_path, edited);
+    await assert.rejects(s.invoke('workspace.prepare', [draft.task]), { message: 'issue_pull_required' });
+    const check = await s.invoke('issue.check', [draft.task]);
+    assert.equal(check.issue_sync.status, 'local_changed');
+    assert.doesNotMatch(check.issue_sync.hint ?? '', /\.issue\.push/);
+    const preview = (await pull()).issue_sync;
+    assert.equal(preview.status, 'confirmation_required');
+    assert.doesNotMatch(preview.hint ?? '', /\.issue\.push/);
+    assert.match(preview.next, /^gidd 001\.issue\.pull --confirm /);
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), edited);
+    assert.equal((await pull('--confirm', preview.next.split(' ').at(-1))).issue_sync.status, 'pulled');
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), original);
+  } finally { await s.dispose(); }
+});
+
+for (const [mode, scenario] of [
+  ['github-issue.merge-push', 'after worktree allocation'],
+  ['github-issue.pr-merge', 'after a failed PR cleanup'],
+]) test('issue_pull rechecks remote changes ' + scenario + ' until preparation finishes', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s, mode);
+    const prepare = () => s.invoke('workspace.prepare', [draft.task]);
+    const pull = () => s.invoke('issue.pull', [draft.task]);
+    const state = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'), 'utf8'));
+    await pull();
+    const local = readFileSync(draft.issue_path, 'utf8'), baseline = state().issue_sync;
+    let checks = 0;
+    s.control.intercept = (_, args) => {
+      if (args.includes('symbolic-ref') && args.at(-1).startsWith('refs/gidd/delivery/') && ++checks === 2)
+        return { ok: false, reason: 'process_timeout' };
+    };
+    await assert.rejects(prepare(), /process_timeout/);
+    s.control.intercept = null;
+    const { preparation, workspace } = state();
+    assert.ok(preparation && workspace);
+    const worktree = join(s.target + '.gidd', workspace);
+    const registry = JSON.parse(readFileSync(join(s.target + '.gidd', 'storage.json'), 'utf8'));
+    assert.equal(registry.worktrees[workspace].preparation, undefined);
+
+    if (mode === 'github-issue.pr-merge') {
+      await assert.rejects(s.invoke('cleanup', [draft.task]), /pr_push_required/);
+      assert.deepEqual(state().preparation, preparation);
+      assert.equal(s.native(['for-each-ref', '--format=%(refname)', 'refs/gidd/']), '');
+    }
+    s.control.issues.get(1).body = 'Changed after worktree allocation';
+    await assert.rejects(prepare(), { message: 'issue_pull_required' });
+    const pending = state();
+    assert.deepEqual(pending.preparation, preparation);
+    assert.equal(pending.workspace, workspace);
+    assert.equal(s.native(['rev-parse', 'HEAD'], worktree), preparation.start_commit);
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), local);
+    assert.deepEqual(pending.issue_sync, baseline);
+
+    assert.equal((await pull()).issue_sync.status, 'pulled');
+    assert.equal((await prepare()).workspace.path, worktree);
+    assert.equal(state().preparation, undefined);
+    s.control.calls.length = 0;
+    s.control.intercept = (_, args) => args.includes('api') ? { ok: false, reason: 'command_failed' } : undefined;
+    assert.equal((await prepare()).workspace.path, worktree);
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull rechecks remote changes when resuming an interrupted worktree allocation', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s, 'github-issue.merge-push');
+    const prepare = () => s.invoke('workspace.prepare', [draft.task]);
+    const pull = () => s.invoke('issue.pull', [draft.task]);
+    await pull();
+    const local = readFileSync(draft.issue_path, 'utf8');
+    s.control.intercept = (_, args) => args.includes('worktree') && args.includes('add')
+      ? { ok: false, reason: 'command_failed' } : undefined;
+    await assert.rejects(prepare(), /worktree_git_failed/);
+    s.control.intercept = null;
+    s.control.issues.get(1).body = 'Changed while allocation was pending';
+    await assert.rejects(prepare(), /issue_pull_required/);
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), local);
+    assert.equal((await pull()).issue_sync.status, 'pulled');
+    assert.equal((await prepare()).workspace.state, 'assigned');
+  } finally { await s.dispose(); }
+});
+
+test('issue_pull keeps ask on a registered PR task and only refreshes its cache on explicit sync', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s, 'github-issue.pr-merge', 'ask');
+    const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
+    const original = (await invoke('steps')).steps[0];
+    assert.equal(original.authorization, 'ask');
+    await invoke('issue.pull');
+    await invoke('workspace.prepare');
+    const snapshot = () => [draft.issue_path, join(draft.directory, 'state.json')].map(path => readFileSync(path));
+    const before = snapshot();
+    s.control.issues.get(1).body = 'Changed after workspace preparation';
+    s.control.calls.length = 0;
+    const { steps, issue_sync } = await invoke('steps');
+    assert.deepEqual(steps[0], original);
+    assert.equal(issue_sync.status, 'cached');
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+    assert.deepEqual(snapshot(), before);
+    assert.equal((await invoke('issue.check')).issue_sync.status, 'remote_changed');
+    assert.deepEqual(snapshot(), before);
+    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.match(readFileSync(draft.issue_path, 'utf8'), /Changed after workspace preparation/);
+    assert.equal((await invoke('issue.check')).issue_sync.status, 'equal');
+    await assert.rejects(invoke('issue.push'), { message: 'delivery_not_applicable' });
   } finally { await s.dispose(); }
 });

@@ -2,8 +2,11 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { validTaskId, taskState, localWorkspaceOwner, changedLocalContract } from '../../shared/task-directory.mjs';
 import { issueDocument } from '../../shared/local-tasks.mjs';
+import { usesIssuePull } from '../../shared/contract/steps.mjs';
+import { requirePulledIssue } from './sync.mjs';
 import { pendingReplacements } from '../../shared/task-replacements.mjs';
 import { readTaskContract } from '../../shared/task-contract.mjs';
+import { registeredTask } from '../../shared/task-records.mjs';
 import { samePath } from '../../shared/managed-storage.mjs';
 import { repositoryCommandContext } from '../../shared/repository-command.mjs';
 import { readCreatePending, sameCreationRequest } from '../../shared/create-pending.mjs';
@@ -50,6 +53,12 @@ async function handleGitHubIssue(context, request, state) {
   let issue = number ?? state.issue;
   if (state.issue_sync && state.issue_sync.number !== issue) throw new Error('issue_binding_mismatch');
   if (state.issue && number && number !== state.issue) throw new Error('issue_registered');
+  if (usesIssuePull(contract)) {
+    const directory = dirname(source);
+    // Only suggest a pull if the registered task would accept this contract.
+    if (state.issue) registeredTask(directory, state, request);
+    requirePulledIssue(directory);
+  }
   if (publish && issue) {
     await resumeIssuePush(context, { issue, source, sha256 });
     return executeTaskOperation(repository, { action: 'issue.check', taskId: localId, transfer: 'push', confirm }, runtime);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { atomicWrite } from '../../shared/managed-storage.mjs';
+import { usesIssuePull } from '../../shared/contract/steps.mjs';
 import { issueParts, isIssueTemplate } from '../../shared/local-tasks.mjs';
 import { taskState, updateState } from '../../shared/task-directory.mjs';
 import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue } from '../../shared/issue-sync.mjs';
@@ -11,22 +12,55 @@ import { remoteIdentity } from '../../shared/remote-binding.mjs';
 
 const reviewHint = '请复核变更后的需求和验收清单，判断是否需要调整开发计划或补做自验。';
 
+function verifyIssueBinding(saved, number, url) {
+  if (saved && (saved.number !== number || typeof saved.url !== 'string' || (url && saved.url.toLowerCase() !== url.toLowerCase())))
+    throw new Error('issue_binding_mismatch');
+}
+
+// A publish contract can also establish a common hash before registration.
+// Only a successful issue_pull, including an equal copy, starts the pull workflow.
+const hasPulledIssue = saved => saved?.pulled === true && !!saved.sha256;
+
+function saveIssueSync(directory, number, url, sha256, pulled) {
+  updateState(directory, { issue_sync: { number, url, sha256, ...(pulled && { pulled: true }) } });
+}
+
 export async function inspectTaskIssue(directory, contract, record, options, { git, execute, signal }) {
-  const saved = taskState(directory).issue_sync;
-  const number = contract.github?.issue?.number ?? record?.issue;
-  if (options.action === 'steps' && !number && !saved) return {};
-  if (options.action === 'steps' && saved?.sha256 && saved.number === number)
-    return { issue_sync: { status: 'cached', number, url: saved.url } };
-  try {
-    const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal, transfer: options.transfer, confirm: options.confirm,
-      sync: options.action === 'steps' || options.sync });
-    return options.transfer && issue_sync.status === 'confirmation_required'
-      ? { status: issue_sync.status, issue_sync } : { issue_sync };
-  } catch (error) {
-    if (options.action !== 'steps' || error.message === 'issue_binding_mismatch') throw error;
-    return { issue_sync: { status: 'unverified', number, code: error.message,
-      hint: '请检查远端 Issue 和仓库账号后，重新运行此任务的 issue.check --sync。' } };
+  if (options.action === 'steps') {
+    const saved = taskState(directory).issue_sync;
+    const number = contract.github?.issue?.number ?? record?.issue;
+    verifyIssueBinding(saved, number, record && record.delivery.remote.push.repository + '/issues/' + number);
+    if (!number) return {};
+    const cached = usesIssuePull(contract) ? hasPulledIssue(saved) : saved?.sha256;
+    return { issue_sync: cached ? { status: 'cached', number, url: saved.url } : { status: 'unverified', number } };
   }
+  const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal,
+    transfer: options.transfer, confirm: options.confirm, sync: options.sync });
+  return options.transfer && issue_sync.status === 'confirmation_required'
+    ? { status: issue_sync.status, issue_sync } : { issue_sync };
+}
+
+function pullRequired(directory) {
+  throw Object.assign(new Error('issue_pull_required'), { details: { next: 'gidd ' + basename(directory) + '.issue.pull' } });
+}
+
+function issueBodyRequired(url) {
+  throw Object.assign(new Error('issue_body_required'), { details: { url } });
+}
+
+// Preparation verifies the copy selected by the executor. Only an explicit sync can replace it.
+export function requirePulledIssue(directory, issue, url) {
+  const saved = taskState(directory).issue_sync;
+  if (!hasPulledIssue(saved)) pullRequired(directory);
+  if (issue) {
+    verifyIssueBinding(saved, issue.number, url);
+    if (!issue.body.trim()) issueBodyRequired(url);
+  }
+  const path = join(directory, 'issue.md'), local = readLocalIssue(path);
+  if (local === null || documentHash(local) !== saved.sha256 ||
+      (issue && documentHash(issueText(issue)) !== saved.sha256)) pullRequired(directory);
+  if (!issueParts(local)?.[2].trim()) issueBodyRequired(saved.url);
+  if (issue) return { number: issue.number, url, status: 'equal', path };
 }
 
 export async function checkDeliveryIssue(directory, record, { localOnly, execute, signal }) {
@@ -56,21 +90,33 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
     throw new Error('issue_binding_mismatch');
   if (!number && transfer) throw new Error('issue_binding_required');
   if (!number) return { status: 'unbound' };
+  const pullOnly = usesIssuePull(contract);
+  if (pullOnly && transfer === 'push') throw new Error('delivery_not_applicable');
+  if (pullOnly && sync && !hasPulledIssue(saved)) pullRequired(directory);
   const repository = contract.target.repository;
   const connection = await repositoryConnection(repository, { execute, signal, github: true,
     record: record ?? { target_branch: contract.target.branch, contract, github_account: contract.github?.account,
       delivery: { remote: remoteIdentity(await inspectContractRepository(contract, git)) } } });
   const url = connection.target.repository + '/issues/' + number;
-  if (saved && saved.url.toLowerCase() !== url.toLowerCase()) throw new Error('issue_binding_mismatch');
+  verifyIssueBinding(saved, number, url);
   const issue = await readIssue(connection, number, { document: true });
-  if (transfer) return transferIssue(directory, connection, issue, url, transfer, confirm);
-  return checkIssueCopy(directory, issue, url, sync);
+  if (pullOnly && !issue.body.trim()) {
+    if (transfer || sync) issueBodyRequired(url);
+    return { ...checkIssueCopy(directory, issue, url),
+      hint: 'GitHub Issue 正文为空。请先在 GitHub 补充需求和验收清单，再按 issue_pull 的授权约定运行 gidd ' + basename(directory) + '.issue.pull。' };
+  }
+  const result = transfer ? await transferIssue(directory, connection, issue, url, transfer, confirm, pullOnly)
+    : checkIssueCopy(directory, issue, url, { sync, pullOnly });
+  if (pullOnly && result.status === 'confirmation_required')
+    result.hint = '请核对本地和远端内容，确认可以覆盖本地修改后再执行 next。';
+  if (pullOnly && ['local_changed', 'remote_changed', 'conflict'].includes(result.status))
+    result.hint = '请先保存需要保留的本地修改，按 issue_pull 步骤的授权约定运行 gidd ' + basename(directory) + '.issue.pull。';
+  return result;
 }
 
-export function checkIssueCopy(directory, issue, url, sync, local = readLocalIssue(join(directory, 'issue.md'))) {
+export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, local = readLocalIssue(join(directory, 'issue.md')) } = {}) {
   const { number } = issue, saved = taskState(directory).issue_sync;
-  if (saved && (saved.number !== number || saved.url.toLowerCase() !== url.toLowerCase()))
-    throw new Error('issue_binding_mismatch');
+  verifyIssueBinding(saved, number, url);
   const remote = issueText(issue);
   const remoteHash = documentHash(remote);
   const path = join(directory, 'issue.md');
@@ -79,14 +125,16 @@ export function checkIssueCopy(directory, issue, url, sync, local = readLocalIss
   if (sync) {
     if (status === 'remote_changed' || status === 'equal') {
       const current = readLocalIssue(path);
-      if (current !== local) return checkIssueCopy(directory, issue, url, false, current);
+      if (current !== local) return checkIssueCopy(directory, issue, url, { local: current });
     }
     if (status === 'remote_changed') {
       atomicWrite(path, remote);
       status = 'synchronized';
     }
-    const sha256 = ['equal', 'synchronized'].includes(status) ? remoteHash : base;
-    if (!saved || saved.sha256 !== sha256) updateState(directory, { issue_sync: { number, url, sha256 } });
+    if (status === 'equal' || status === 'synchronized') {
+      if (base !== remoteHash || hasPulledIssue(saved) !== pullOnly)
+        saveIssueSync(directory, number, url, remoteHash, pullOnly);
+    } else if (!saved) updateState(directory, { issue_sync: { number, url } });
   }
   const prefix = 'gidd ' + basename(directory);
   const hint = status === 'synchronized' || (sync && status === 'equal' && base && base !== remoteHash) ? reviewHint
@@ -94,11 +142,11 @@ export function checkIssueCopy(directory, issue, url, sync, local = readLocalIss
   return { number, url, status, path, hint };
 }
 
-async function transferIssue(directory, connection, issue, url, transfer, confirm) {
+async function transferIssue(directory, connection, issue, url, transfer, confirm, pullOnly) {
   const { number } = issue;
   const local = readLocalIssue(join(directory, 'issue.md'));
-  const result = checkIssueCopy(directory, issue, url, false, local);
-  if (result.status === 'equal') return checkIssueCopy(directory, issue, url, true, local);
+  const result = checkIssueCopy(directory, issue, url, { local });
+  if (result.status === 'equal') return checkIssueCopy(directory, issue, url, { sync: true, pullOnly, local });
   const remote = issueText(issue);
   const pulling = transfer === 'pull';
   const document = !pulling && issueParts(local);
@@ -128,8 +176,8 @@ async function transferIssue(directory, connection, issue, url, transfer, confir
     const updated = await readIssue(connection, number, { document: true });
     if (('title' in patch && updated.title !== patch.title) || ('body' in patch && normalizeIssueText(updated.body) !== normalizeIssueText(patch.body)))
       throw new Error('issue_update_unconfirmed');
-    if (checkIssueCopy(directory, updated, url, false).status !== 'equal') throw new Error('issue_copy_changed');
+    if (checkIssueCopy(directory, updated, url).status !== 'equal') throw new Error('issue_copy_changed');
   }
-  updateState(directory, { issue_sync: { number, url, sha256: documentHash(pulling ? remote : local) } });
+  saveIssueSync(directory, number, url, documentHash(pulling ? remote : local), pullOnly);
   return { ...result, status: pulling ? 'pulled' : 'pushed', hint: reviewHint };
 }

@@ -78,6 +78,7 @@
           "type": "string",
           "enum": [
             "issue_write",
+            "issue_pull",
             "issue_confirm",
             "development",
             "internal_acceptance",
@@ -93,7 +94,7 @@
             "issue_push",
             "workspace_prepare"
           ],
-          "description": "gidd 已知的固定动作。pr_create 创建或更新 PR；pr_merge 合并 PR。"
+          "description": "gidd 已知的固定动作。issue_pull 从关联 Issue 读取需求和验收项。pr_create 创建或更新 PR。pr_merge 合并 PR。"
         },
         "authorization": {
           "$ref": "#/$defs/authorization"
@@ -142,6 +143,21 @@
           }
         }
       ]
+    }
+  },
+  "if": {
+    "properties": {
+      "steps": {
+        "prefixItems": [
+          { "properties": { "action": { "const": "issue_pull" } } }
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": ["github"],
+    "properties": {
+      "github": { "required": ["issue"] }
     }
   },
   "oneOf": [

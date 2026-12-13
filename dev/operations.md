@@ -17,6 +17,7 @@
 | 步骤 | 执行方式 |
 |---|---|
 | `issue_write`、`issue_confirm` | 执行者编写、核对本地需求文件并取得约定的确认 |
+| `issue_pull` | `.issue.pull` 拉取合同指定的 GitHub Issue，执行者再按 `issue_confirm` 核对内容 |
 | `issue_push` | `.issue.push` 根据已有绑定和创建记录决定新建、更新或恢复原请求 |
 | `workspace_prepare` | `.workspace.prepare` 根据 `workspace` 准备主工作区或专用工作区 |
 | `development`、`internal_acceptance`、`add`、`commit` | 执行者开发、按验收项自检、暂存和提交 |
@@ -36,13 +37,19 @@
 | `direct_merge` 后从 `target` 推送 | [pushMergedTarget](../skills/gidd/scripts.js/operations/push.mjs) | 先核对工作分支最新提交的合并结果，再调用 `pushTarget` |
 | `push` 从 `work` 推送 PR 源分支 | [pushPrSource](../skills/gidd/scripts.js/operations/push.mjs) | 核对远端旧提交，写入前记录 `pending_push`。中断后只能确认原请求中的提交 |
 
-`stepsWithCommands` 只为步骤补充命令提示。`.steps` 首次核对关联 Issue 时，仍可能同步本地需求文件和登记记录。展示命令不代表步骤已授权、可立即执行或已完成。执行者负责 `before`、`authorization` 和 `error_authorization`。
+`stepsWithCommands` 只为步骤补充命令提示。`.steps` 仅读取本地合同、需求文件、登记记录和工作区信息。它不访问 GitHub，也不更新同步基准。执行者按 `before`、`authorization` 和 `error_authorization` 处理检查与授权。
 
 `push_from` 选择本地推送来源。`git.push_branch` 选择远端接收分支。例如，工作分支合入 `main` 后将 `main` 推送至远端的 `release` 分支，合同使用 `push_from = "target"` 和 `git.push_branch = "release"`。
 
 ## GitHub Issue 的创建、关联和同步
 
 [操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。
+
+三种 GitHub 交付模式按合同的步骤顺序选择同步方向。发布流程使用 `issue_write → issue_confirm → issue_push`，包括指定已有编号的更新和创建恢复。拉取流程使用 `issue_pull → issue_confirm`，必须填写 `github.issue.number`，禁止 `.issue.push`。首次拉取必须执行 `.issue.pull`。
+
+拉取合同下，`.issue.pull` 成功后写入 `issue_sync.pulled = true`，包括本地和远端内容已相同的情况。后续 `.issue.check --sync` 保留该标记。发布合同生成的同步基准只记录内容和绑定，切换到拉取合同时仍须显式拉取。远端正文为空时，拉取和安全同步会返回 `issue_body_required`，保留本地副本和同步基准。
+
+首次准备工作区和恢复未完成的准备时，GIDD 核对本地副本、远端 Issue 和同步基准。若需求有变，返回 `issue_pull_required`，保留 `preparation` 供重试。工作树已分配时，`.cleanup` 可以释放准备时的临时 Git 引用。若清理失败，拉取任务仍保留 `preparation`，恢复时须重新核对 Issue。工作区准备完成后，重复运行 `.workspace.prepare` 只核对本地信息。
 
 | 入口和条件 | 操作 |
 |---|---|

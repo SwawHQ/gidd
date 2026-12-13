@@ -18,6 +18,13 @@ const cases = {
   'github-issue.pr-merge': ['pr', 'pr-source'],
 };
 
+function pullContract(contract) {
+  return {
+    ...contract, github: { ...contract.github, issue: { number: 42 } },
+    steps: [{ action: 'issue_pull', authorization: 'ask' }, contract.steps[1], ...contract.steps.slice(3)],
+  };
+}
+
 test('delivery operations and command hints agree for all supported contracts', () => {
   for (const [mode, [merge, push]] of Object.entries(cases)) {
     const { contract } = readTaskContract(join(templates, mode + '.toml'));
@@ -39,13 +46,14 @@ test('GitHub setup hints remain available before the delivery commands', () => {
   const setup = ['gidd 007.issue.push', 'gidd 007.workspace.prepare'];
   assert.deepEqual(names(false), setup);
   assert.deepEqual(names(true), [...setup, 'gidd 007.cleanup']);
+  const pull = stepsWithCommands(pullContract(contract), '007', { showDelivery: false, showCleanup: false });
+  assert.deepEqual(pull.map(step => step.command).filter(Boolean), ['gidd 007.issue.pull', 'gidd 007.workspace.prepare']);
 });
 
-for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
+function checkStepOrder(mode, contract) {
   const f = fixture();
   try {
     const file = join(f.root, 'contract.toml');
-    const { contract } = readTaskContract(join(templates, mode + '.toml'));
     const read = steps => {
       write(file, stringify({ ...contract, steps }));
       return readTaskContract(file);
@@ -67,6 +75,45 @@ for (const mode of Object.keys(cases)) test(mode + ' requires the template actio
       ? { ...s, authorization: 'auto', before: 'Review staged changes', description: 'Commit reviewed files' } : s);
     assert.deepEqual(read(custom).contract.steps.map(s => ({ ...s })), custom.map(s => ({ ...s })));
   } finally { f.dispose(); }
+}
+
+for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
+  const { contract } = readTaskContract(join(templates, mode + '.toml'));
+  checkStepOrder(mode, contract);
+  if (mode.startsWith('local-issue.')) {
+    contract.steps[0].action = 'issue_pull';
+    assert.throws(() => validateTaskContract(contract), /task_contract_invalid/);
+    return;
+  }
+  const pull = pullContract(contract);
+  checkStepOrder(mode, pull);
+  assert.deepEqual(deliveryOperations(pull), deliveryOperations(contract));
+  assert.equal(validateTaskContract({ ...contract, github: pull.github }), mode);
+  const mixed = [pull.steps[0], ...contract.steps.slice(1)];
+  assert.throws(() => validateTaskContract({ ...pull, steps: mixed }),
+    { message: 'task_contract_invalid', details: { field: 'steps' } });
+});
+
+test('issue_pull requires a linked Issue and its own authorization', () => {
+  const { contract } = readTaskContract(join(templates, 'github-issue.pr-merge.toml'));
+  const pull = pullContract(contract);
+  const unbound = { ...pull };
+  delete unbound.github;
+  const invalid = (value, field) => assert.throws(() => validateTaskContract(value),
+    { message: 'task_contract_invalid', details: { field } });
+  invalid(unbound, 'contract.github.issue.number');
+  for (const github of [{}, { issue: {} }, { issue: { number: 0 } }, { issue: { number: '42' } }])
+    invalid({ ...pull, github }, 'contract.github.issue.number');
+  const step = { ...pull.steps[0], authorization: 'auto', before: 'Verify the Issue', description: 'Read Issue #42' };
+  const withStep = first => ({ ...pull, steps: [first, ...pull.steps.slice(1)] });
+  const custom = withStep({ ...step });
+  assert.equal(validateTaskContract(custom), 'github-issue.pr-merge');
+  assert.deepEqual(custom.steps[0], step);
+  invalid(withStep({ action: 'issue_pull' }), 'steps[0].authorization');
+  invalid(withStep({ ...step, authorization: 'always' }), 'steps[0].authorization');
+  invalid(withStep({ ...step, error_authorization: 'ask' }), 'steps[0].error_authorization');
+  for (const key of ['before', 'description'])
+    invalid(withStep({ ...step, [key]: ' ' }), 'steps[0].' + key);
 });
 
 test('a contract matching two installed delivery plans cannot select an operation', async () => {

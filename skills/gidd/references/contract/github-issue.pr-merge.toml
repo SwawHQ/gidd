@@ -30,3 +30,5 @@ branch     = "main" #任务目标分支，填写登记时主工作区检出的�
 
 [github]
 # issue.number = 123        # 关联已有 Issue 时填写。省略时从 issue.md 新建。
+# 从已有 Issue 拉取需求时，填写编号，用下行替换 issue_write，保留 issue_confirm，删除 issue_push。
+#   { action = "issue_pull",          authorization = "ask", description = "从 GitHub Issue 拉取需求和验收清单" },

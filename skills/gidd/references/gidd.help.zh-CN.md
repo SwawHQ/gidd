@@ -11,7 +11,7 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd <任务编号>.note ["<text>"]               #查看笔记或追加一条笔记
   gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
   gidd <任务编号>                               #查看任务和工作区的本地状态
-  gidd <任务编号>.steps                         #检查 issue.md 格式，列出合同步骤、授权和命令
+  gidd <任务编号>.steps                         #只读检查本地 issue.md，列出合同步骤、授权和命令
   gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
   gidd <任务编号>.workspace.prepare             #按任务合同准备工作区
   gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地

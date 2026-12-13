@@ -60,12 +60,18 @@ test('task contracts keep the existing delivery and authorization rules', () => 
   assert.deepEqual(errorRule.if.properties.action.enum, ['direct_merge', 'push', 'pr_merge', 'target_sync']);
   assert.deepEqual(errorRule.then.required, ['error_authorization']);
   assert.equal(errorRule.else.properties.error_authorization, false);
+  assert.equal(schema.if.properties.steps.prefixItems[0].properties.action.const, 'issue_pull');
+  assert.deepEqual(schema.then.required, ['github']);
+  assert.deepEqual(schema.then.properties.github.required, ['issue']);
+  assert.deepEqual(schema.properties.github.properties.issue.required, ['number']);
   const actions = new Set();
   for (const [index, mode] of deliveryModeNames.entries()) {
     const contract = read(mode);
     const middle = { 'github-issue.commit-push': ['push'], 'github-issue.merge-push': ['direct_merge', 'push'],
       'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'] };
-    const expected = ['issue_write', 'issue_confirm', 'issue_push', 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
+    const delivery = ['workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...middle[mode], 'close_issue', 'cleanup'];
+    const expected = ['issue_write', 'issue_confirm', 'issue_push', ...delivery];
+    const pull = ['issue_pull', 'issue_confirm', ...delivery];
     const rule = schema.oneOf[index];
     assert.equal(contract.schema, schema.properties.schema.const);
     assert.equal(contract.mode, undefined);
@@ -75,15 +81,19 @@ test('task contracts keep the existing delivery and authorization rules', () => 
     assert.equal(rule.properties.workspace.const, contract.workspace);
     assert.equal(rule.properties.push_from.const, contract.push_from);
     assert.deepEqual(contract.steps.map(step => step.action), expected);
-    assert.deepEqual(rule.properties.steps.prefixItems.map(item => item.properties.action.const), expected);
-    assert.equal(rule.properties.steps.minItems, expected.length);
-    assert.equal(rule.properties.steps.maxItems, expected.length);
+    const sequences = rule.properties.steps.oneOf;
+    assert.equal(sequences.length, 2);
+    for (const [i, order] of [expected, pull].entries()) {
+      assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
+      assert.equal(sequences[i].minItems, order.length);
+      assert.equal(sequences[i].maxItems, order.length);
+      for (const action of order) actions.add(action);
+    }
     for (const [key, field] of Object.entries(schema.properties.target.properties)) {
       assert.match(contract.target[key], new RegExp(field.pattern));
     }
     assert.equal(contract.github.issue, undefined);
     for (const step of contract.steps) {
-      actions.add(step.action);
       assert.match(step.description, /\S/);
       assert.equal(step.authorization, 'ask', mode + ':' + step.action);
       const error = step.action + '_error', hasError = errorRule.if.properties.action.enum.includes(step.action);

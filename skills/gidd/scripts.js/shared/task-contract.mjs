@@ -74,23 +74,34 @@ export function parseContractSnapshot(bytes, path, sha256 = createHash('sha256')
   return { contract, mode, path, text: bytes.toString('utf8'), sha256 };
 }
 
+// Adding or omitting one action can produce the length of a different sequence.
+function hasExtraAction(longer, shorter) {
+  if (longer.length !== shorter.length + 1) return false;
+  const gap = shorter.findIndex((action, i) => action !== longer[i]);
+  return gap === -1 || shorter.every((action, i) => i < gap || action === longer[i + 1]);
+}
+
 // Registration and recovery must validate the same contract, including saved snapshots.
 export function validateTaskContract(contract) {
   schema ??= readContractSchema();
   check(contract, schema, 'contract');
   const { git = {}, steps, workspace, push_from } = contract;
-  const candidates = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
-  if (!candidates.length) invalid('push_from');
-  const sameLength = candidates.filter(({ properties }) => properties.steps.minItems === steps.length);
-  const matches = sameLength.filter(({ properties }) =>
-    properties.steps.prefixItems.every((rule, i) => rule.properties.action.const === steps[i]?.action));
+  const plans = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
+  if (!plans.length) invalid('push_from');
+  const candidates = plans.flatMap(plan => (plan.properties.steps.oneOf ?? [plan.properties.steps])
+    .map(sequence => ({ plan, sequence, order: sequence.prefixItems.map(item => item.properties.action.const) })));
+  const actions = steps.map(step => step?.action);
+  const sameLength = candidates.filter(({ sequence }) => sequence.minItems === steps.length);
+  const matches = sameLength.filter(({ order }) => order.every((action, i) => action === actions[i]));
   if (matches.length > 1) throw new Error('task_contract_schema_invalid');
   // Use a near match only to report the offending field or step index below.
-  const plan = matches[0] ?? sameLength[0] ?? candidates[0];
+  if (!matches.length && candidates.some(({ order }) => hasExtraAction(order, actions) || hasExtraAction(actions, order)))
+    invalid('steps');
+  const { plan, sequence } = matches[0] ?? sameLength[0] ?? candidates[0];
   for (const [key, rule] of Object.entries(plan.properties)) {
     if (rule === false && Object.hasOwn(contract, key)) invalid(key);
   }
-  const { prefixItems: rules, minItems, maxItems } = plan.properties.steps;
+  const { prefixItems: rules, minItems, maxItems } = sequence;
   if (steps.length < minItems || steps.length > maxItems) invalid('steps');
   const stepRule = schema.$defs.step;
   for (const [i, step] of steps.entries()) {
@@ -100,6 +111,7 @@ export function validateTaskContract(contract) {
     const needsGrant = stepRule.allOf[0].if.properties.action.enum.includes(step.action);
     if (needsGrant !== Object.hasOwn(step, 'error_authorization')) invalid(field + '.error_authorization');
   }
+  if (actions[0] === 'issue_pull' && !contract.github?.issue) invalid('contract.github.issue.number');
   for (const [key, rule] of Object.entries(plan.properties.git?.properties ?? {})) {
     if (Object.hasOwn(git, key)) check(git[key], rule, 'git.' + key);
   }

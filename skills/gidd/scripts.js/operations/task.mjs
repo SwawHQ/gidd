@@ -1,7 +1,7 @@
 import { executeWorktreeOperation } from './worktree/index.mjs';
 import { mergeLocal, mergePr } from './merge.mjs';
 import { pushMergedTarget, pushPrSource, pushTarget } from './push.mjs';
-import { deliveryOperations, stepsWithCommands } from '../shared/contract/steps.mjs';
+import { deliveryOperations, stepsWithCommands, usesIssuePull } from '../shared/contract/steps.mjs';
 import { checkCleanTarget, checkTargetOwner } from '../shared/workspace/target.mjs';
 import { resolveLanguage } from '../shared/language.mjs';
 import { deliverLocalPush } from '../shared/local-push.mjs';
@@ -17,19 +17,19 @@ import { repositoryConnection } from '../shared/repository-remote.mjs';
 import { plainPath } from '../shared/storage.mjs';
 import { localMergeRecord, readRecords } from '../shared/workspace/records.mjs';
 import { prConnection } from '../shared/pull-requests.mjs';
-import { closeIssue, readIssue } from '../shared/issues.mjs';
+import { closeIssue } from '../shared/issues.mjs';
 import { requireWorkingBranch } from '../shared/workspace-branch.mjs';
 import { dirtyCheckoutVersion, inspectWorkspace, workspaceState } from '../shared/workspace-state.mjs';
 import { registryLocation, updateRegistry, samePath as same } from '../shared/managed-storage.mjs';
 import { localDeliveryCommit } from '../shared/local-delivery.mjs';
 import { verifyRemoteBinding, sameRemoteBinding } from '../shared/remote-binding.mjs';
-import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage, saveIssue, issuePath } from '../shared/task-records.mjs';
+import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage } from '../shared/task-records.mjs';
 import { repositoryCommandContext } from '../shared/repository-command.mjs';
 import { prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, editedBranchWarning } from '../shared/task-registration.mjs';
 import { parseList } from '../shared/git-worktrees.mjs';
-import { cleanupIssueConfirmation, issueText } from '../shared/issue-sync.mjs';
+import { cleanupIssueConfirmation } from '../shared/issue-sync.mjs';
 import { inspectTaskIssue, checkDeliveryIssue } from './issue/sync.mjs';
-import { registerExistingIssue, resumeIssueRegistration } from './issue/registration.mjs';
+import { registerExistingIssue, resumeIssueRegistration, workspaceIssueConnection } from './issue/registration.mjs';
 import { reconcileIssueCreation, completeIssueCreation } from './issue/creation.mjs';
 
 const schema = 'gidd.task-command/v1';
@@ -37,20 +37,32 @@ const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64}
 const branchName = value => typeof value === 'string' && !!value && !/^[-/.]|[\x00-\x20\x7f\\:]/.test(value) && !value.startsWith('refs/');
 const fail = reason => { throw new Error(reason); };
 
-function issueFormat(directory, english) {
+function issueFormat(directory, english, contract) {
   const path = join(directory, 'issue.md');
+  const pull = contract && usesIssuePull(contract);
+  const command = 'gidd ' + basename(directory) + '.issue.pull';
+  const pullHint = english ? 'Follow the issue_pull authorization and run ' + command + '. Review the requirements and acceptance criteria at issue_confirm.'
+    : '按 issue_pull 的授权约定运行 ' + command + '，再按 issue_confirm 核对需求和验收清单。';
   try {
     const { title, template } = issueDocument(directory);
     const format = { path, valid: true, title };
-    if (template)
-      format.hint = english ? 'This is the initial template. Fill in the task title, requirements and acceptance criteria, then ask the user to confirm.' : '当前仍是初始模板。请填写任务标题、需求和验收清单，再请用户确认。';
+    if (template) {
+      if (!contract) format.hint = english ? 'This is the initial template. Configure the contract first.' : '当前仍是初始模板。请先填写任务合同。';
+      else if (pull) format.hint = pullHint;
+      else format.hint = english ? 'This is the initial template. Fill in the task title, requirements and acceptance criteria, then ask the user to confirm.' : '当前仍是初始模板。请填写任务标题、需求和验收清单，再请用户确认。';
+    }
     return format;
   } catch (error) {
     if (!['draft_issue_invalid', 'issue_document_unreadable', 'reparse_path'].includes(error.message)) throw error;
     const hint = error.message === 'draft_issue_invalid'
       ? english ? 'Use a level-one heading for the task title and add a body below it.' : '请用一级标题填写任务名称，并在标题下填写正文。'
       : english ? 'Check that the path points to a readable issue.md file.' : '请确认该路径下有可读取的普通 issue.md 文件。';
-    return { path, valid: false, code: error.message, hint };
+    const result = { path, valid: false, code: error.message, hint };
+    if (pull && error.message === 'draft_issue_invalid')
+      result.hint = (english ? 'If the GitHub Issue body is empty, add the requirements and acceptance criteria on GitHub first. '
+        : '若 GitHub Issue 正文为空，请先在 GitHub 补充需求和验收清单。') + pullHint;
+    else if (pull && !existsSync(path)) result.hint = pullHint;
+    return result;
   }
 }
 
@@ -64,6 +76,7 @@ function contractGuidance(error, repository, next, english) {
     else if (problem === 'toml') instruction = 'Check the UTF-8 encoding and TOML syntax of contract.toml.';
     else if (problem === 'unreadable') instruction = 'Check that contract_path points to a readable regular file of at most 1 MiB.';
     else if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository')) instruction = 'Set target.repository to ' + repository + '.';
+    else if (field?.endsWith('github.issue.number')) instruction = 'Set github.issue.number to the number of an existing GitHub Issue.';
     else if (field?.endsWith('.error_authorization')) instruction = 'Check the template for this step. Set error_authorization to ask or auto if required.';
     else if (field?.endsWith('.authorization')) instruction = 'Set authorization to ask for confirmation or auto for work within the agreed scope.';
     else if (field === 'steps' || field?.endsWith('.action')) instruction = 'Check the step count, action names and order against the template.';
@@ -76,6 +89,8 @@ function contractGuidance(error, repository, next, english) {
   if (problem === 'unreadable') return '请确认 contract_path 指向可读取的普通文件，大小不超过 1 MiB，再运行 ' + next + '。';
   if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository'))
     return '请将 target.repository 设为本任务的仓库路径 ' + repository + '，保存后运行 ' + next + '。';
+  if (field?.endsWith('github.issue.number'))
+    return '请将 github.issue.number 设为已有的 GitHub Issue 编号，保存后运行 ' + next + '。';
   if (field?.endsWith('.error_authorization'))
     return '请对照所选模板检查此步骤是否需要错误处理授权；需要时填写 ask 或 auto，保存后运行 ' + next + '。';
   if (field?.endsWith('.authorization'))
@@ -89,7 +104,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const prepareCommand = 'gidd ' + (options.taskId ?? suppliedContext?.storage.registrationId) + '.workspace.prepare';
   let lease, task;
   try {
-  const commandContext = suppliedContext ?? await repositoryCommandContext(repository, { execute, signal, cwd, required: !['workspace', 'list', 'new-helper', 'new'].includes(options.action) });
+  const commandContext = suppliedContext ?? await repositoryCommandContext(repository, { execute, signal, cwd,
+    readOnly: options.action === 'steps', required: !['workspace', 'list', 'new-helper', 'new'].includes(options.action) });
   const { bindings, invoke, env, git, ensureData } = commandContext;
   let storage = commandContext.storage;
   lease = commandContext.lease;
@@ -283,7 +299,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (options.action === 'steps') {
       const local = mode.startsWith('local-issue.');
       return report({ task: options.taskId, ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
-        ...(local ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english),
+        ...(local ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english, contract),
         hint: noteHint, steps_prompt: contract.steps_prompt,
         steps: stepsWithCommands(contract, localId, { showDelivery: local, showCleanup: local }) });
     }
@@ -352,7 +368,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (options.action === 'issue.check') return report(checked);
     const steps = stepsWithCommands(task.contract, localId ?? task.issue,
       { showDelivery: task.workspace && !task.preparation, showCleanup: true });
-    return report({ ...checked, issue_format: issueFormat(directory, english), hint: noteHint, steps_prompt: task.contract.steps_prompt, steps });
+    return report({ ...checked, issue_format: issueFormat(directory, english, task.contract), hint: noteHint, steps_prompt: task.contract.steps_prompt, steps });
   }
   const matchRemote = record => verifyRemoteBinding(git, repository, record);
   const taskReport = task => report({ issue: task.issue, target_branch: task.target_branch, delivery: task.delivery, contract: task.contract, github_account: task.github_account });
@@ -408,8 +424,11 @@ export async function executeTaskOperation(repository, options, { execute, signa
         await git(repository, ['update-ref', '--no-deref', '-d', preparation.reference, preparation.start_commit]);
       } else if (result.reason !== 'command_failed') fail(result.reason);
     }
+    // Cleanup can release the temporary ref without completing issue_pull preparation.
+    // Keep the on-disk marker until retirement, so a failed cleanup still requires a recheck.
+    const retiringPull = options.action === 'cleanup' && task.workspace && usesIssuePull(task.contract);
     delete task.preparation;
-    saveTask(storage, task);
+    if (!retiringPull) saveTask(storage, task);
     if (options.action === 'workspace') completeIssueCreation(storage, task);
   };
   if (options.action === 'cleanup' && (pending.length || task.preparation && !task.workspace)) {
@@ -425,6 +444,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   }
   if (pending.length && options.action === 'workspace') {
     await matchRemote(task);
+    if (usesIssuePull(task.contract)) await workspaceIssueConnection(deliveryContext(), task);
     const record = pending[0];
     if (await refHead(task.target_branch) !== record.start_commit) fail('delivery_target_changed');
     const created = await worktree({ action: 'acquire', issue: task.issue, branch: record.branch,
@@ -545,11 +565,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (options.action === 'status' && !task.workspace && !dedicatedTasks().length)
       return { ...taskReport(task), state: 'not_prepared', next: prepareCommand };
     const current = starting ? null : await context();
-    if (options.action === 'workspace' && !starting && !task.workspace) {
-      task.workspace = current.id;
+    // Recheck the Issue when finishing an interrupted allocation.
+    // A fully prepared workspace remains available offline.
+    if (options.action === 'workspace' && !starting && (!task.workspace || task.preparation)) {
+      if (usesIssuePull(task.contract)) await workspaceIssueConnection(deliveryContext(), task);
+      task.workspace ??= current.id;
       await finishPreparation();
     }
-    if (options.action === 'workspace' && task.workspace && task.preparation) await finishPreparation();
     if (starting) {
       if (task.workspace || dedicatedTasks().length) fail('issue_registered');
       // Task registration owns the plan. Preparation only adds resources.
@@ -568,12 +590,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       } else {
         await git(repository, ['check-ref-format', 'refs/heads/' + branch]);
       }
-      const issueConnection = await repositoryConnection(repository, { execute, signal, github: true,
-        record: task });
-      const missingCopy = !existsSync(issuePath(storage, task.issue));
-      const issue = await readIssue(issueConnection, options.issue, { document: missingCopy });
-      if (issue.state !== 'open') fail('issue_closed');
-      if (missingCopy) saveIssue(storage, task.issue, issueText(issue));
+      const issueConnection = await workspaceIssueConnection(deliveryContext(), task);
       await checkWorkspaceBranches(repository, task, tasks, git, issueConnection, storage);
       const entryHead = async () => {
         const row = (await rows()).find(row => same(row.path, repository));

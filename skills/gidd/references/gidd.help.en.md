@@ -11,7 +11,7 @@ GIDD (Windows x64 / PowerShell 5.1)
   gidd <task-id>.note ["<text>"]                            #Show notes or append a note
   gidd <task-id>.ref [include|exclude]                      #Show or set eligibility as a reference
   gidd <task-id>                                            #Show local task and workspace state
-  gidd <task-id>.steps                                      #Check issue.md format and list contract steps, permissions and commands
+  gidd <task-id>.steps                                      #Read local issue.md and list steps, permissions and commands
   gidd <task-id>.issue.check [--sync]                       #Compare Issue copies; --sync applies safe local updates
   gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
   gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task

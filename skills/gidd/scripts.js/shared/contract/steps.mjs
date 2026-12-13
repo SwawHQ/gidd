@@ -12,11 +12,14 @@ export function deliveryOperations(contract) {
   return { merge, push };
 }
 
+// The validated sequence selects the direction, even when a creation retry has a number.
+export const usesIssuePull = contract => contract.steps[0].action === 'issue_pull';
+
 // Suppress delivery commands until the GitHub task has a prepared workspace.
 // The displayed commands are hints. Execution still checks the live resources.
 export function stepsWithCommands(contract, taskId, { showDelivery, showCleanup }) {
   const names = {
-    issue_push: 'issue.push', workspace_prepare: 'workspace.prepare',
+    issue_pull: 'issue.pull', issue_push: 'issue.push', workspace_prepare: 'workspace.prepare',
     ...(showCleanup && { cleanup: 'cleanup' }),
     ...(showDelivery && {
       direct_merge: 'merge', pr_merge: 'merge', push: 'push', pr_create: 'pr-create',

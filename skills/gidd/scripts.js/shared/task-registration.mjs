@@ -1,5 +1,6 @@
 import { activeTaskIds, taskState } from './task-directory.mjs';
 import { recordIssueCopy } from './issue-sync.mjs';
+import { usesIssuePull } from './contract/steps.mjs';
 import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -41,6 +42,7 @@ export function completeTaskRegistration(storage, planned, text, contractText) {
   if (!task.registration) task = { ...task, registration: { id: randomUUID(), complete: false } };
   saveTask(storage, task, contractText);
   if (!existsSync(issuePath(storage, task.issue))) {
+    if (usesIssuePull(task.contract)) throw new Error('issue_pull_required');
     if (typeof text !== 'string') throw new Error('issue_copy_required');
     saveIssue(storage, task.issue, text);
     recordIssueCopy(dirname(copy), task, text);
