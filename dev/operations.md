@@ -37,7 +37,9 @@
 | `direct_merge` 后从 `target` 推送 | [pushMergedTarget](../skills/gidd/scripts.js/operations/push.mjs) | 先核对工作分支最新提交的合并结果，再调用 `pushTarget` |
 | `push` 从 `work` 推送 PR 源分支 | [pushPrSource](../skills/gidd/scripts.js/operations/push.mjs) | 核对远端旧提交，写入前记录 `pending_push`。中断后只能确认原请求中的提交 |
 
-`stepsWithCommands` 只为步骤补充命令提示。`.steps` 仅读取本地合同、需求文件、登记记录和工作区信息。它不访问 GitHub，也不更新同步基准。执行者按 `before`、`authorization` 和 `error_authorization` 处理检查与授权。
+[`.steps` 提示](../skills/gidd/scripts.js/operations/steps.mjs) 只依据本地合同、需求文件、登记记录和工作区信息生成。查询不访问 GitHub，也不更新同步基准。顶层 `hint` 说明当前可核实的情况。合同为空或缺失时才给出 `next`，合同有误时用 `helper` 提供参考。
+
+`stepsWithCommands` 只给对应步骤补充命令。执行者结合对话和实际工作核对进度，按 `before`、`authorization` 和 `error_authorization` 处理检查与授权。GIDD 不从文件格式或命令顺序推断步骤是否完成。
 
 `push_from` 选择本地推送来源。`git.push_branch` 选择远端接收分支。例如，工作分支合入 `main` 后将 `main` 推送至远端的 `release` 分支，合同使用 `push_from = "target"` 和 `git.push_branch = "release"`。
 

@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { atomicWrite } from '../../shared/managed-storage.mjs';
 import { usesIssuePull } from '../../shared/contract/steps.mjs';
 import { issueParts, isIssueTemplate } from '../../shared/local-tasks.mjs';
+import { resolveLanguage } from '../../shared/language.mjs';
 import { taskState, updateState } from '../../shared/task-directory.mjs';
 import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue } from '../../shared/issue-sync.mjs';
 import { readIssue, patchIssue } from '../../shared/issues.mjs';
@@ -32,7 +33,8 @@ export async function inspectTaskIssue(directory, contract, record, options, { g
     verifyIssueBinding(saved, number, record && record.delivery.remote.push.repository + '/issues/' + number);
     if (!number) return {};
     const cached = usesIssuePull(contract) ? hasPulledIssue(saved) : saved?.sha256;
-    return { issue_sync: cached ? { status: 'cached', number, url: saved.url } : { status: 'unverified', number } };
+    if (!cached) return { issue_sync: { status: 'unverified', number } };
+    return { issue_sync: { status: 'cached', number, url: saved.url }, baseline: saved.sha256 };
   }
   const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal,
     transfer: options.transfer, confirm: options.confirm, sync: options.sync });
@@ -114,6 +116,20 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
   return result;
 }
 
+// Equal copies can still require an explicit first pull or a baseline refresh.
+function equalCopyHint(prefix, saved, remoteHash, pullOnly) {
+  const firstPull = pullOnly && !hasPulledIssue(saved);
+  if (!firstPull && (!saved?.sha256 || saved.sha256 === remoteHash)) return;
+  const command = prefix + (firstPull ? '.issue.pull' : '.issue.check --sync');
+  if (resolveLanguage() === 'en') {
+    const reason = firstPull ? 'The copies match, but the initial pull is still required. '
+      : 'The copies match, but the sync baseline is out of date. ';
+    return reason + 'Follow the checks and authorization for ' + (pullOnly ? 'issue_pull' : 'this task') + ' before running ' + command + '.';
+  }
+  const reason = firstPull ? '两端内容一致，但尚未完成首次拉取。' : '两端内容一致，但同步基准已过期。';
+  return reason + '请按' + (pullOnly ? ' issue_pull 步骤' : '任务合同') + '的检查和授权约定运行 ' + command + '。';
+}
+
 export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, local = readLocalIssue(join(directory, 'issue.md')) } = {}) {
   const { number } = issue, saved = taskState(directory).issue_sync;
   verifyIssueBinding(saved, number, url);
@@ -125,7 +141,7 @@ export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, 
   if (sync) {
     if (status === 'remote_changed' || status === 'equal') {
       const current = readLocalIssue(path);
-      if (current !== local) return checkIssueCopy(directory, issue, url, { local: current });
+      if (current !== local) return checkIssueCopy(directory, issue, url, { local: current, pullOnly });
     }
     if (status === 'remote_changed') {
       atomicWrite(path, remote);
@@ -137,8 +153,10 @@ export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, 
     } else if (!saved) updateState(directory, { issue_sync: { number, url } });
   }
   const prefix = 'gidd ' + basename(directory);
-  const hint = status === 'synchronized' || (sync && status === 'equal' && base && base !== remoteHash) ? reviewHint
-    : status === 'equal' ? undefined : '采用远端内容运行 ' + prefix + '.issue.pull；发布本地内容运行 ' + prefix + '.issue.push。';
+  let hint;
+  if (status === 'synchronized' || (sync && status === 'equal' && base && base !== remoteHash)) hint = reviewHint;
+  else if (status !== 'equal') hint = '采用远端内容运行 ' + prefix + '.issue.pull；发布本地内容运行 ' + prefix + '.issue.push。';
+  else if (!sync) hint = equalCopyHint(prefix, saved, remoteHash, pullOnly);
   return { number, url, status, path, hint };
 }
 

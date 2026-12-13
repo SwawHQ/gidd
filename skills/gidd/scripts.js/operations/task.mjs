@@ -1,12 +1,13 @@
 import { executeWorktreeOperation } from './worktree/index.mjs';
 import { mergeLocal, mergePr } from './merge.mjs';
 import { pushMergedTarget, pushPrSource, pushTarget } from './push.mjs';
-import { deliveryOperations, stepsWithCommands, usesIssuePull } from '../shared/contract/steps.mjs';
+import { deliveryOperations, usesIssuePull } from '../shared/contract/steps.mjs';
+import { configureContract, taskSteps } from './steps.mjs';
 import { checkCleanTarget, checkTargetOwner } from '../shared/workspace/target.mjs';
 import { resolveLanguage } from '../shared/language.mjs';
 import { deliverLocalPush } from '../shared/local-push.mjs';
 import { cleanupLocalTask } from '../shared/local-task-cleanup.mjs';
-import { issueDocument, newLocalTask, taskNotes } from '../shared/local-tasks.mjs';
+import { newLocalTask, taskNotes } from '../shared/local-tasks.mjs';
 import { activeTaskIds, localWorkspaceOwner, taskState, updateState } from '../shared/task-directory.mjs';
 import { pendingReplacements, authorizeReplacement, recoverReplacements, discardReplacement, interruptedDiscards } from '../shared/task-replacements.mjs';
 import { readTaskContract } from '../shared/task-contract.mjs';
@@ -37,35 +38,6 @@ const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64}
 const branchName = value => typeof value === 'string' && !!value && !/^[-/.]|[\x00-\x20\x7f\\:]/.test(value) && !value.startsWith('refs/');
 const fail = reason => { throw new Error(reason); };
 
-function issueFormat(directory, english, contract) {
-  const path = join(directory, 'issue.md');
-  const pull = contract && usesIssuePull(contract);
-  const command = 'gidd ' + basename(directory) + '.issue.pull';
-  const pullHint = english ? 'Follow the issue_pull authorization and run ' + command + '. Review the requirements and acceptance criteria at issue_confirm.'
-    : '按 issue_pull 的授权约定运行 ' + command + '，再按 issue_confirm 核对需求和验收清单。';
-  try {
-    const { title, template } = issueDocument(directory);
-    const format = { path, valid: true, title };
-    if (template) {
-      if (!contract) format.hint = english ? 'This is the initial template. Configure the contract first.' : '当前仍是初始模板。请先填写任务合同。';
-      else if (pull) format.hint = pullHint;
-      else format.hint = english ? 'This is the initial template. Fill in the task title, requirements and acceptance criteria, then ask the user to confirm.' : '当前仍是初始模板。请填写任务标题、需求和验收清单，再请用户确认。';
-    }
-    return format;
-  } catch (error) {
-    if (!['draft_issue_invalid', 'issue_document_unreadable', 'reparse_path'].includes(error.message)) throw error;
-    const hint = error.message === 'draft_issue_invalid'
-      ? english ? 'Use a level-one heading for the task title and add a body below it.' : '请用一级标题填写任务名称，并在标题下填写正文。'
-      : english ? 'Check that the path points to a readable issue.md file.' : '请确认该路径下有可读取的普通 issue.md 文件。';
-    const result = { path, valid: false, code: error.message, hint };
-    if (pull && error.message === 'draft_issue_invalid')
-      result.hint = (english ? 'If the GitHub Issue body is empty, add the requirements and acceptance criteria on GitHub first. '
-        : '若 GitHub Issue 正文为空，请先在 GitHub 补充需求和验收清单。') + pullHint;
-    else if (pull && !existsSync(path)) result.hint = pullHint;
-    return result;
-  }
-}
-
 function templateGuidance(hasRecent, english) {
   if (english) {
     const recent = hasRecent ? 'Check recent[].path first. Verify the Issue number and authorizations for this task. ' : '';
@@ -73,40 +45,6 @@ function templateGuidance(hasRecent, english) {
   }
   const recent = hasRecent ? '优先参考 recent[].path 中的合同，核对本次任务的 Issue 编号和授权。' : '';
   return recent + '在 contract_template_directory 中，需求只保存在本地选 local-issue，从 issue.md 新建或更新 Issue 选 github-issue.publish，从已有 Issue 拉取需求选 github-issue.pull（必填 github.issue.number）。再按交付方式选择模板。';
-}
-
-function contractGuidance(error, repository, next, english) {
-  const field = error.details?.field;
-  const problem = error.details?.problem;
-  if (english) {
-    let instruction;
-    if (problem === 'empty' || problem === 'missing')
-      instruction = 'Run gidd task.new.helper to choose a contract by requirements source and delivery method. Set the target repository and target branch in contract.toml. Confirm each step’s authorization (ask or auto) with the user.';
-    else if (problem === 'toml') instruction = 'Check the UTF-8 encoding and TOML syntax of contract.toml.';
-    else if (problem === 'unreadable') instruction = 'Check that contract_path points to a readable regular file of at most 1 MiB.';
-    else if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository')) instruction = 'Set target.repository to ' + repository + '.';
-    else if (field?.endsWith('github.issue.number')) instruction = 'Set github.issue.number to the number of an existing GitHub Issue.';
-    else if (field?.endsWith('.error_authorization')) instruction = 'Check the template for this step. Set error_authorization to ask or auto if required.';
-    else if (field?.endsWith('.authorization')) instruction = 'Set authorization to ask for confirmation or auto for work within the agreed scope.';
-    else if (field === 'steps' || field?.endsWith('.action')) instruction = 'Check the step count, action names and order against the template.';
-    else instruction = 'Check ' + (field ?? 'contract.toml') + ' against the template.';
-    return instruction + ' Save the contract and run ' + next + '.';
-  }
-  if (problem === 'empty' || problem === 'missing')
-    return '运行 gidd task.new.helper，按需求来源和交付方式选择合同。在 contract.toml 中填写目标仓库和任务目标分支，与用户确定各步授权（ask 或 auto）。保存后运行 ' + next + '。';
-  if (problem === 'toml') return '请检查 contract.toml 的 UTF-8 编码和 TOML 语法，修正后运行 ' + next + '。';
-  if (problem === 'unreadable') return '请确认 contract_path 指向可读取的普通文件，大小不超过 1 MiB，再运行 ' + next + '。';
-  if (error.message === 'repository_root_mismatch' || field?.endsWith('target.repository'))
-    return '请将 target.repository 设为本任务的仓库路径 ' + repository + '，保存后运行 ' + next + '。';
-  if (field?.endsWith('github.issue.number'))
-    return '请将 github.issue.number 设为已有的 GitHub Issue 编号，保存后运行 ' + next + '。';
-  if (field?.endsWith('.error_authorization'))
-    return '请对照所选模板检查此步骤是否需要错误处理授权；需要时填写 ask 或 auto，保存后运行 ' + next + '。';
-  if (field?.endsWith('.authorization'))
-    return '请填写该步骤的授权。ask 要求执行前询问用户，auto 允许在约定范围内执行。保存后运行 ' + next + '。';
-  if (field === 'steps' || field?.endsWith('.action'))
-    return '请对照所选交付模式的模板核对步骤数量、动作名称和顺序，保存后运行 ' + next + '。';
-  return '请对照模板补全或修正字段 ' + field + '，保存后运行 ' + next + '。';
 }
 
 export async function executeTaskOperation(repository, options, { execute, signal, cwd = process.cwd(), context: suppliedContext } = {}) {
@@ -138,9 +76,6 @@ export async function executeTaskOperation(repository, options, { execute, signa
   }
   const issueCheck = (directory, contract, record) =>
     inspectTaskIssue(directory, contract, record, options, { git, execute, signal });
-  const english = options.action === 'steps' && resolveLanguage() === 'en';
-  const noteCommand = 'gidd ' + (localId ?? options.issue) + '.note';
-  const noteHint = english ? 'Use ' + noteCommand + ' "<text>" to add a note or ' + noteCommand + ' to read notes.' : '可用 gidd ' + (localId ?? options.issue) + '.note "<text>" 追加笔记，用 gidd ' + (localId ?? options.issue) + '.note 查看。';
   const localDirectory = localId && join(storage.path, 'tasks', localId);
   let localState;
   if (localDirectory) {
@@ -280,11 +215,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     } catch (error) {
       if (options.action === 'issue.check') throw error;
       if (!['task_contract_invalid', 'task_contract_unreadable', 'repository_root_mismatch'].includes(error.message)) throw error;
-      return report({ directory, contract_path: file, phase: 'configure_contract',
-        ...(options.action === 'steps' ? { issue_format: issueFormat(directory, english) } : {}),
-        hint: contractGuidance(error, repository, 'gidd ' + localId + '.steps', english) + ' ' + noteHint,
-        helper: 'gidd task.new.helper', next: 'gidd ' + localId + '.steps',
-        ...(error.details?.field ? { field: error.details.field } : {}) });
+      return report(configureContract(directory, repository, error, options.action === 'steps'));
     }
     if (options.action === 'issue.check') {
       if (mode.startsWith('local-issue.')) fail('delivery_not_applicable');
@@ -307,10 +238,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (options.action === 'steps') {
       const local = mode.startsWith('local-issue.');
-      return report({ task: options.taskId, ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
-        ...(local ? {} : await issueCheck(directory, contract)), issue_format: issueFormat(directory, english, contract),
-        hint: noteHint, steps_prompt: contract.steps_prompt,
-        steps: stepsWithCommands(contract, localId, { showDelivery: local, showCleanup: local }) });
+      const checked = local ? {} : await issueCheck(directory, contract);
+      return report({ ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
+        ...taskSteps(directory, contract, checked, { showDelivery: local, showCleanup: local }) });
     }
     if (dedicated) return report({ directory, contract, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
     return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
@@ -378,9 +308,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (task.issue !== options.issue) fail('task_required');
     const checked = await issueCheck(directory, task.contract, task);
     if (options.action === 'issue.check') return report(checked);
-    const steps = stepsWithCommands(task.contract, localId ?? task.issue,
-      { showDelivery: task.workspace && !task.preparation, showCleanup: true });
-    return report({ ...checked, issue_format: issueFormat(directory, english, task.contract), hint: noteHint, steps_prompt: task.contract.steps_prompt, steps });
+    return report(taskSteps(directory, task.contract, checked,
+      { showDelivery: task.workspace && !task.preparation, showCleanup: true }));
   }
   const matchRemote = record => verifyRemoteBinding(git, repository, record);
   const taskReport = task => report({ issue: task.issue, target_branch: task.target_branch, delivery: task.delivery, contract: task.contract, github_account: task.github_account });

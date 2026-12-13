@@ -40,7 +40,15 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 `<任务编号>.note` 显示笔记，带文本参数时追加笔记。使用 `<任务编号>.ref` 查看或设置参考偏好。关联 Issue 后，继续使用原本地编号查询和执行任务。排除参考会在登记和归档后继续生效。
 
-查询 `.steps` 只读取本地信息。`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。
+`.steps` 只读取本地信息。先看顶层 `hint`。合同为空或缺失时，`next` 给出可直接运行的 `gidd task.new.helper`。合同有误时，`helper` 提供可选参考。按提示修正并保存合同后，再运行 `.steps`。
+
+若返回 `phase = "configure_contract"`，表示合同仍需填写或修正。查询成功只表示 GIDD 已返回检查结果。
+
+合同就绪后，按 `steps` 中的顺序、检查和授权约定执行。各步的 `command` 只供该步使用。`issue_format.valid` 只表示文件格式是否有效。若 `issue_format.template` 为 `true`，`issue.md` 仍与初始模板相同。只改标题也会使该字段变为 `false`。结合对话和实际工作核对进度。`notes.hint` 说明如何查看和追加笔记。
+
+`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。若格式有效的 `issue.md` 与同步基准不同，`hint` 会提示运行 `gidd <任务编号>.issue.check` 核对差异。
+
+`.issue.check` 返回 `equal` 表示两端内容一致。若同步基准已过期，请按 `issue_sync.hint` 和合同授权运行 `.issue.check --sync` 更新基准。拉取合同尚未完成首次拉取时，仍须先执行 `.issue.pull`。
 
 运行 `gidd task.new.helper` 查看近期合同和模板目录。选定[模板](contract/)后，用它填写任务目录中的 `contract.toml`，核对仓库、任务目标分支和各步授权。参考旧合同时，先核对本次任务是否要关联同一个 Issue。
 
@@ -54,7 +62,15 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。若 GitHub Issue 正文为空，请先在 GitHub 补充需求和验收清单，再拉取。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
 
-`.steps` reads local data only. The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue.
+`.steps` reads local data only. Read the top-level `hint` first. For an empty or missing contract, `next` gives the command you can run immediately, `gidd task.new.helper`. For an invalid contract, `helper` offers an optional reference. Correct and save the contract before running `.steps` again.
+
+If the result includes `phase = "configure_contract"`, the contract still needs input or corrections. A successful query means only that GIDD returned the check results.
+
+Once the contract is ready, follow the order, checks and authorizations in `steps`. Use each `command` only at its step. The `issue_format.valid` field checks file format only. If `issue_format.template` is `true`, `issue.md` still matches the initial template. Changing only the title sets this field to `false`. Check the conversation and the work already done to determine progress. See `notes.hint` to read or add notes.
+
+The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue. If a valid `issue.md` differs from the baseline, `hint` suggests running `gidd <task-id>.issue.check` to compare the copies.
+
+When `.issue.check` returns `equal`, both copies match. If the baseline is out of date, follow `issue_sync.hint` and the contract authorization to run `.issue.check --sync` and refresh it. A pull contract still requires an initial `.issue.pull`.
 
 Run `gidd task.new.helper` to find recent contracts and the template directory. Use the selected [template](contract/) to fill in the task's `contract.toml`. Check the repository, target branch and step authorizations. If you reuse a contract, verify that the Issue number applies to this task.
 
