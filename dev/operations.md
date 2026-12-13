@@ -40,6 +40,20 @@
 
 `push_from` 选择本地推送来源。`git.push_branch` 选择远端接收分支。例如，工作分支合入 `main` 后将 `main` 推送至远端的 `release` 分支，合同使用 `push_from = "target"` 和 `git.push_branch = "release"`。
 
+## GitHub Issue 的创建、关联和同步
+
+[操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。
+
+| 入口和条件 | 操作 |
+|---|---|
+| `.issue.push`，未关联 Issue | [creation.mjs](../skills/gidd/scripts.js/operations/issue/creation.mjs) 先核对创建记录，再决定是否提交创建请求。创建成功后登记 Issue 编号和本次提交的需求内容 |
+| `.workspace.prepare`，合同指定了已有 Issue | [registration.mjs](../skills/gidd/scripts.js/operations/issue/registration.mjs) 核对仓库、Issue 和分支占用，完成登记。工作区准备失败后可沿用原登记重试 |
+| `.issue.check`、`.issue.pull`、已关联 Issue 的 `.issue.push` | [sync.mjs](../skills/gidd/scripts.js/operations/issue/sync.mjs) 比较本地文件、远端内容和上次同步基准。检查默认只读，`--sync` 只执行安全的同步。推送只写入有变化的字段，回读核对后才更新基准 |
+
+创建请求保存在 `<repo>.gidd/create-pending.json`。处于 `planned` 时尚未发出请求。处于 `creating` 时无法确定 GitHub 是否已创建 Issue，禁止直接重发。若已在 GitHub 找到原 Issue，在原任务合同中填写 `github.issue.number`，运行 `.workspace.prepare` 核对并恢复登记。
+
+处于 `created` 时已有 GitHub 返回的编号。重试时用原请求的内容恢复同步基准，保留用户后来修改的 `issue.md`。完成登记后将创建记录设为 `ready`。
+
 ## 清理和恢复
 
 1. 先识别未准备、准备中和清理中断的登记。远端创建结果不明时，先核对原请求。

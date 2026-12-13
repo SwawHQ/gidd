@@ -1097,6 +1097,58 @@ test('a draft cannot push an Issue registered to another local task', async t =>
   } finally { await s.dispose(); }
 });
 
+test('steps tolerates an unavailable Issue but rejects a changed binding', async t => {
+  const s = installation(t);
+  try {
+    const draft = await s.loadContract(s.contractFile('draft', {}));
+    const steps = () => s.invoke('steps', [draft.task]);
+    const check = () => s.invoke('issue.check', [draft.task]);
+    assert.equal((await steps()).issue_sync, undefined);
+    assert.equal((await check()).issue_sync.status, 'unbound');
+    await assert.rejects(s.invoke('issue.pull', [draft.task]), /issue_binding_required/);
+    await assert.rejects(s.invoke('issue.push', [draft.task, '--confirm', 'a'.repeat(64)]), /issue_binding_required/);
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+    await s.loadContract(s.contractFile('draft', { number: 7 }));
+    s.control.intercept = (_, args) => {
+      if (args.includes('GET') && args.at(-1).endsWith('/issues/7')) return { ok: false, reason: 'process_timeout' };
+    };
+    const { issue_sync } = await steps();
+    assert.equal(issue_sync.status, 'unverified');
+    assert.equal(issue_sync.code, 'process_timeout');
+    await assert.rejects(check(), /process_timeout/);
+    s.control.intercept = null;
+    assert.equal((await steps()).issue_sync.status, 'synchronized');
+    s.control.calls.length = 0;
+    assert.equal((await steps()).issue_sync.status, 'cached');
+    await s.loadContract(s.contractFile('draft', { number: 8 }));
+    await assert.rejects(steps(), /issue_binding_mismatch/);
+    assert.ok(!s.control.calls.some(args => args.includes('api')));
+  } finally { await s.dispose(); }
+});
+
+test('issue.push keeps the previous baseline when either copy changes after PATCH', async t => {
+  const s = installation(t);
+  try {
+    const draft = await s.loadContract(s.contractFile('linked', { number: 7 }));
+    await s.invoke('issue.check', [draft.task, '--sync']);
+    const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
+    const saved = baseline(), remote = s.control.issues.get(7), original = remote.body;
+    for (const code of ['issue_update_unconfirmed', 'issue_copy_changed']) {
+      remote.body = original;
+      write(draft.issue_path, '# ' + remote.title + '\n\nNew criteria');
+      s.control.issuePatches = [];
+      s.control.intercept = (_, args) => {
+        if (!s.control.issuePatches.length || !args.includes('GET') || !args.at(-1).endsWith('/issues/7')) return;
+        if (code === 'issue_update_unconfirmed') remote.body = 'Concurrent update';
+        else write(draft.issue_path, '# Local\n\nConcurrent edit');
+      };
+      await assert.rejects(s.invoke('issue.push', [draft.task]), { message: code });
+      assert.deepEqual(s.control.issuePatches, [{ body: 'New criteria' }]);
+      assert.deepEqual(baseline(), saved);
+    }
+  } finally { await s.dispose(); }
+});
+
 test('linked Issue checks preserve drafts and safely refresh the local acceptance criteria', async t => {
   const s = installation(t);
   try {

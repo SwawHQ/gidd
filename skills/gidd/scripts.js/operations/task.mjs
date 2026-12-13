@@ -10,7 +10,7 @@ import { issueDocument, newLocalTask, taskNotes } from '../shared/local-tasks.mj
 import { activeTaskIds, localWorkspaceOwner, taskState, updateState } from '../shared/task-directory.mjs';
 import { pendingReplacements, authorizeReplacement, recoverReplacements, discardReplacement, interruptedDiscards } from '../shared/task-replacements.mjs';
 import { readTaskContract } from '../shared/task-contract.mjs';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { repositoryConnection } from '../shared/repository-remote.mjs';
@@ -25,10 +25,12 @@ import { localDeliveryCommit } from '../shared/local-delivery.mjs';
 import { verifyRemoteBinding, sameRemoteBinding } from '../shared/remote-binding.mjs';
 import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage, saveIssue, issuePath } from '../shared/task-records.mjs';
 import { repositoryCommandContext } from '../shared/repository-command.mjs';
-import { prepareTaskRegistration, completeTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, sameRegistration, editedBranchWarning } from '../shared/task-registration.mjs';
-import { createPendingPath, readCreatePending, saveCreatePending } from '../shared/create-pending.mjs';
+import { prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, editedBranchWarning } from '../shared/task-registration.mjs';
 import { parseList } from '../shared/git-worktrees.mjs';
-import { checkTaskIssue, compareIssueCopy, checkDeliveryIssue, cleanupIssueConfirmation } from '../shared/issue-sync.mjs';
+import { cleanupIssueConfirmation, issueText } from '../shared/issue-sync.mjs';
+import { inspectTaskIssue, checkDeliveryIssue } from './issue/sync.mjs';
+import { registerExistingIssue, resumeIssueRegistration } from './issue/registration.mjs';
+import { reconcileIssueCreation, completeIssueCreation } from './issue/creation.mjs';
 
 const schema = 'gidd.task-command/v1';
 const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
@@ -109,23 +111,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const pending = pendingReplacements(storage).find(row => row.task === localId);
     if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
   }
-  async function issueCheck(directory, contract, record) {
-    const saved = taskState(directory).issue_sync;
-    const number = contract.github?.issue?.number ?? record?.issue;
-    if (options.action === 'steps' && !number && !saved) return {};
-    if (options.action === 'steps' && saved?.sha256 && saved.number === number)
-      return { issue_sync: { status: 'cached', number, url: saved.url } };
-    try {
-      const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal, transfer: options.transfer, confirm: options.confirm,
-        sync: options.action === 'steps' || options.sync });
-      return options.transfer && issue_sync.status === 'confirmation_required'
-        ? { status: issue_sync.status, issue_sync } : { issue_sync };
-    } catch (error) {
-      if (options.action !== 'steps' || error.message === 'issue_binding_mismatch') throw error;
-      return { issue_sync: { status: 'unverified', number, code: error.message,
-        hint: '请检查远端 Issue 和仓库账号后，重新运行此任务的 issue.check --sync。' } };
-    }
-  }
+  const issueCheck = (directory, contract, record) =>
+    inspectTaskIssue(directory, contract, record, options, { git, execute, signal });
   const english = options.action === 'steps' && resolveLanguage() === 'en';
   const noteCommand = 'gidd ' + (localId ?? options.issue) + '.note';
   const noteHint = english ? 'Use ' + noteCommand + ' "<text>" to add a note or ' + noteCommand + ' to read notes.' : '可用 gidd ' + (localId ?? options.issue) + '.note "<text>" 追加笔记，用 gidd ' + (localId ?? options.issue) + '.note 查看。';
@@ -379,29 +366,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (options.action === 'workspace' && !boundDirectory && !taskState(taskDirectory(storage, options.issue)).issue) {
     const registration = await prepareTaskRegistration(repository, options, commandContext);
     task = registration.task;
-    await matchRemote(task);
-    await ensureData();
-    prepareTaskStorage(storage);
-    try {
-      const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
-      task.github_account = connection.target.account;
-      const checked = taskState(taskDirectory(storage, task.issue)).issue_sync;
-      if (checked && checked.url.toLowerCase() !== (connection.target.repository + '/issues/' + task.issue).toLowerCase())
-        fail('issue_binding_mismatch');
-      const missingCopy = !existsSync(issuePath(storage, task.issue));
-      const issue = await readIssue(connection, task.issue, { document: missingCopy || Boolean(storage.registrationId) });
-      if (issue.state !== 'open') fail('issue_closed');
-      if (task.delivery.mode === 'github-issue.commit-push' && registration.tasks.some(item => item.workspace === 'target'))
-        fail('delivery_context_exists');
-      await checkWorkspaceBranches(repository, task, registration.tasks, git, connection, storage);
-      if (storage.registrationId) registrationIssueSync = compareIssueCopy(taskDirectory(storage, task.issue), issue,
-        connection.target.repository + '/issues/' + task.issue, true);
-      task = completeTaskRegistration(storage, task, '# ' + issue.title + '\n\n' + issue.body, options.contractText);
-    } catch (error) {
-      error.workspace = { issue: task.issue, target_repository: repository, target_branch: task.target_branch,
-        delivery: task.delivery, contract: task.contract, github_account: task.github_account };
-      throw error;
-    }
+    registrationIssueSync = await registerExistingIssue(deliveryContext(), registration, options.contractText);
   }
   await ensureData();
   task = boundDirectory ? registeredTask(boundDirectory, localState ?? workspaceStateRecord) : readTask(storage, options.issue);
@@ -422,31 +387,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (!promoted) fail('replacement_promotion_pending');
     return { replacement: promoted, next: 'gidd ' + promoted.task + '.steps' };
   }
-  if (options.action === 'workspace' && task.registration?.complete === false) {
-    let text;
-    if (!existsSync(issuePath(storage, task.issue))) {
-      const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
-      const issue = await readIssue(connection, task.issue, { document: true });
-      if (issue.state !== 'open') fail('issue_closed');
-      text = '# ' + issue.title + '\n\n' + issue.body;
-    }
-    task = completeTaskRegistration(storage, task, text);
-  }
-  // Reconcile against the persisted Issue registration before allocating or retiring its workspace.
-  if (options.action === 'workspace' || options.action === 'cleanup') {
-    const journal = readCreatePending(storage);
-    if (journal && same(journal.source, join(cleanupDirectory(), 'contract.toml'))) {
-      if (journal.phase === 'planned') unlinkSync(createPendingPath(storage));
-      if (journal.phase === 'creating') {
-        if (!task.registration?.complete || task.contract.github?.issue?.number !== task.issue)
-          fail('issue_creation_unconfirmed');
-        const recovered = { ...journal.task, issue: task.issue };
-        checkRequestedContract(recovered, task.contract);
-        if (!sameRegistration(task, { ...recovered, contract: task.contract })) fail('issue_registered');
-        saveCreatePending(storage, { ...journal, task: recovered, phase: 'ready' });
-      }
-    }
-  }
+  if (options.action === 'workspace' && task.registration?.complete === false)
+    task = await resumeIssueRegistration(deliveryContext(), task);
+  if (options.action === 'workspace' || options.action === 'cleanup')
+    reconcileIssueCreation(storage, task, boundDirectory);
   const dedicatedTasks = () => readRecords(registryLocation(storage), storage.path).filter(record =>
     record.issue === task.issue && (!record.ready_head || record.id === task.workspace));
   const pending = dedicatedTasks().filter(record => record.preparation);
@@ -454,15 +398,6 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (pending.length && (pending[0].target_branch !== task.target_branch || pending[0].delivery.mode !== task.delivery.mode ||
       !sameRemoteBinding(pending[0].delivery.remote, task.delivery.remote) || task.workspace && task.workspace !== pending[0].id))
     fail('task_workspace_changed');
-  const completeCreation = (retiring = false) => {
-    const pending = readCreatePending(storage);
-    if (pending?.phase !== 'created' || pending.task.issue !== task.issue) return;
-    const planned = pending.task;
-    if ((retiring || task.workspace && task.registration?.complete) && !task.preparation &&
-        sameRegistration(task, planned)) {
-      pending.phase = 'ready'; saveCreatePending(storage, pending);
-    }
-  };
   const finishPreparation = async () => {
     const preparation = task.preparation;
     if (preparation?.reference) {
@@ -475,7 +410,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     delete task.preparation;
     saveTask(storage, task);
-    if (options.action === 'workspace') completeCreation();
+    if (options.action === 'workspace') completeIssueCreation(storage, task);
   };
   if (options.action === 'cleanup' && (pending.length || task.preparation && !task.workspace)) {
     if (pending.length && task.workspace) {
@@ -512,7 +447,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (options.action === 'cleanup' && !task.workspace && !dedicatedTasks().length) {
     const confirmation = cleanupCheck();
     if (confirmation) return report(confirmation);
-    completeCreation(true);
+    completeIssueCreation(storage, task, true);
     return { ...taskReport(task), registration_removed: true, ...retireTask(false) };
   }
   async function context() {
@@ -638,7 +573,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const missingCopy = !existsSync(issuePath(storage, task.issue));
       const issue = await readIssue(issueConnection, options.issue, { document: missingCopy });
       if (issue.state !== 'open') fail('issue_closed');
-      if (missingCopy) saveIssue(storage, task.issue, '# ' + issue.title + '\n\n' + issue.body);
+      if (missingCopy) saveIssue(storage, task.issue, issueText(issue));
       await checkWorkspaceBranches(repository, task, tasks, git, issueConnection, storage);
       const entryHead = async () => {
         const row = (await rows()).find(row => same(row.path, repository));
@@ -695,7 +630,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     // Resume reads the original context; it never claims an agent session.
     // The short invocation lock is unrelated to workspace availability.
     if (['workspace', 'status'].includes(options.action)) {
-      if (options.action === 'workspace') completeCreation();
+      if (options.action === 'workspace') completeIssueCreation(storage, task);
       return report({ ...summary, contract: task.contract, github_account: task.github_account, state: current.state, git: current.git,
         ...(current.reason ? { reason: current.reason } : {}) });
     }
@@ -842,7 +777,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
           const latest = cleanupCheck();
           if (latest) return report(latest);
         }
-        completeCreation(true);
+        completeIssueCreation(storage, task, true);
         const handoff = retireTask(true);
         const { reason: previousReason, ...released } = summary;
         return report({ ...released, ...handoff, context_removed: true, state: workspaceState({ released: true, reason }),
@@ -854,7 +789,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (result.status === 'ready') {
         const latest = cleanupCheck();
         if (latest) return report(latest);
-        completeCreation(true); handoff = retireTask(true);
+        completeIssueCreation(storage, task, true); handoff = retireTask(true);
       }
       const { reason: previousReason, ...released } = summary;
       return { ...released, ...result, ...handoff, schema };

@@ -160,6 +160,43 @@ test('workspace.prepare recovers the confirmed Issue only for the original unbou
   } finally { await s.dispose(); }
 });
 
+test('issue.push restores the published baseline after interrupted registration', async t => {
+  const s = installation(t), storage = { path: s.target + '.gidd' };
+  try {
+    const draft = await s.loadContract(s.contractFile('draft', {}));
+    const original = '# Create\n\nAcceptance';
+    const number = 42;
+    s.control.nextIssue = number;
+    const expected = {
+      number, url: 'https://github.com/test/repo/issues/' + number,
+      sha256: createHash('sha256').update(original).digest('hex'),
+    };
+    write(draft.issue_path, original);
+    const publish = () => s.invoke('issue.push', [draft.task]);
+    assert.equal((await publish()).issue.number, number);
+    const path = join(draft.directory, 'state.json');
+    const { issue_sync, ...registered } = JSON.parse(readFileSync(path));
+    assert.deepEqual(issue_sync, expected);
+    // The old path still resolves to the contract but must not select the state file.
+    const alias = join(s.root, 'previous-task-path');
+    symlinkSync(draft.directory, alias, 'junction');
+    // Simulate interruption between completing registration and saving the published copy.
+    write(path, JSON.stringify(registered));
+    write(join(storage.path, 'create-pending.json'), JSON.stringify({
+      ...readCreatePending(storage), phase: 'created', source: join(alias, 'contract.toml'),
+    }));
+    s.control.issues.get(number).body = 'Revised remotely';
+    write(draft.issue_path, '# Create\n\nRevised locally');
+    assert.equal((await publish()).issue_sync.status, 'confirmation_required');
+    const recovered = JSON.parse(readFileSync(path));
+    assert.equal(recovered.registration.id, registered.registration.id);
+    assert.deepEqual(recovered.issue_sync, expected);
+    assert.equal(readCreatePending(storage).phase, 'ready');
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+    assert.ok(!s.control.calls.some(args => args.includes('PATCH')));
+  } finally { await s.dispose(); }
+});
+
 test('a local save failure after creation reports the Issue number and preserves recovery', async (t) => {
   const s = installation(t);
   try {

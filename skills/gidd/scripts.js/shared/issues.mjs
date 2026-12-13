@@ -34,6 +34,12 @@ export async function createIssue(connection, title, body, { beforeWrite = async
   return { number };
 }
 
+export async function patchIssue(connection, number, patch) {
+  const { target } = connection, repository = new URL(target.repository).pathname.slice(1);
+  await connection.call('gh', ['api', '--hostname', target.hostname, '--method', 'PATCH',
+    '--input', '-', `repos/${repository}/issues/${number}`], undefined, JSON.stringify(patch));
+}
+
 export async function readIssue(connection, number, { document = false } = {}) {
   const issue = await fetchIssue(connection, number);
   if (document && (typeof issue.title !== 'string' || !issue.title.trim() || /[\r\n]/.test(issue.title) ||
