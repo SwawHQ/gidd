@@ -1,0 +1,155 @@
+# GIDD
+
+[中文](README.md)
+
+A skill that lets one or more agents breeze through issue-driven, parallel tasks and truly collaborate on Git/GitHub. Works out of the box.
+
+Try asking your AI agent to do any of the following:
+
+> Work on features X and Y in parallel.\
+> Open a GitHub issue for feature X, then start work on it.\
+> Review this repository and file a GitHub issue.\
+> Check the open GitHub issues, claim one, and start work on it.
+
+GIDD guides the agent through these steps:
+
+1. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
+2. **Agree on delivery.** Run `gidd 001.steps` to see the task steps. If the **task contract and step permissions** are missing, GIDD explains how to set them up and asks the user when needed.
+3. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
+4. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the contract, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
+5. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening and merging a PR, and task cleanup.
+
+- Automatically sets up Git, GitHub CLI, Node.js, and Bun out of the box—and handles everyday tasks like cloning repos and managing issues, PRs, and releases.
+- Supports both local issues and GitHub issues, with contract-driven delivery from local commits and local merges to pull requests.
+- Grants per-step permissions in the contract, including separate control over whether the agent may handle errors during merges, pushes, and branch syncs.
+- Ships multiple contract templates so different agents can split the work (for example, one can stop after filing an issue while another starts by pulling from that GitHub issue).
+- Tracks task state, notes, and replacements (`--replace`) for safe recovery after interruptions and smooth handoffs across sessions or agents.
+- Lets each task contract specify its own GitHub account, credential provider, branch names, and remote URL—falling back to your existing `git` and `gh` settings without altering global config.
+
+
+## Installation
+
+**Choose one** of the following methods.
+
+1. Ask your agent to install GIDD for one project or repository.
+
+```text
+Install the GIDD skill from https://github.com/SwawHQ/gidd for this project or repository only.
+```
+
+2. Ask your agent to install GIDD in your user directory.
+
+```text
+Install the GIDD skill from https://github.com/SwawHQ/gidd in my user directory so it is available to all projects and repositories.
+```
+
+3. Install it manually with `gh`.
+
+```powershell
+gh skill install SwawHQ/gidd skills/gidd --scope project
+```
+
+4. Or use npm.
+
+```powershell
+npx skills add SwawHQ/gidd --skill gidd
+```
+
+
+
+## Data directories
+
+GIDD stores repository settings, task records, and Git worktrees in `<target-repository>.gidd/`. The agent needs write access to this directory.
+
+GIDD stores Git, GitHub CLI, Bun, Node.js, and global settings in `~/.agents/skills.tools/gidd/`.
+
+## Built-in contract templates
+
+Run `gidd task.new.helper` to see recent task contracts and the [built-in contract template directory](skills/gidd/references/contract/).
+
+```text
+local-issue.commit.toml                #Keep requirements locally, commit to the target branch without pushing
+local-issue.commit-push.toml           #Keep requirements locally, commit to the target branch and push
+local-issue.merge.toml                 #Keep requirements locally, work in a separate workspace and merge locally without pushing
+local-issue.merge-push.toml            #Keep requirements locally, work in a separate workspace, merge locally, then push
+
+github-issue.publish.commit-push.toml  #Publish requirements to a GitHub issue, commit to the target branch and push
+github-issue.publish.merge-push.toml   #Publish requirements to a GitHub issue, work in a separate workspace, merge locally, then push
+github-issue.publish.pr-merge.toml     #Publish requirements to a GitHub issue, work in a separate workspace and merge via a PR
+
+github-issue.pull.commit-push.toml     #Pull requirements from a GitHub issue, commit to the target branch and push
+github-issue.pull.merge-push.toml      #Pull requirements from a GitHub issue, work in a separate workspace, merge locally, then push
+github-issue.pull.pr-merge.toml        #Pull requirements from a GitHub issue, work in a separate workspace and merge via a PR
+```
+
+## Built-in commands
+
+```text
+gidd> .agents/skills/gidd/gidd help en
+GIDD (Windows x64 / PowerShell 5.1)
+  gidd help en                                              #Show English help
+  gidd help zh                                              #Show Chinese help
+  gidd lang.set [zh|en]                                     #Set the global language; omit to use the system language
+  gidd doctor [--offline]                                   #Check local setup, remote access and the default gh account
+  gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
+  Both doctor commands accept --lang zh|en. Use --offline for local checks only.
+
+  gidd task.new [--replace <old-task-id>]                   #Create a task or get the pending replacement directory
+  gidd task.new.helper                                      #Show recent contracts and the template directory
+  gidd task [--issue <number> | --pr <number>]              #List active tasks or filter by registered Issue or PR
+  gidd <task-id>.note ["<text>"]                            #Show notes or append a note
+  gidd <task-id>.ref [include|exclude]                      #Show or set eligibility as a reference
+  gidd <task-id>                                            #Show local task and workspace state
+  gidd <task-id>.steps                                      #Read local issue.md and list steps, permissions and commands
+  gidd <task-id>.gh.auth                                    #Verify the task's GitHub account or sign in if needed
+  gidd <task-id>.issue.check [--sync]                       #Compare Issue copies; --sync applies safe local updates
+  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
+  gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task
+  gidd <task-id>.issue.push                                 #Publish a new Issue or update the linked Issue
+  gidd <task-id>.push                                       #Push the working branch or task target branch by delivery mode
+  gidd <task-id>.pr-create [--ready <pr-number>]            #Create a draft PR or mark the specified PR ready for review
+  gidd <task-id>.merge [--message <title>]                  #Merge using the contract method
+  gidd <task-id>.target-sync                                #Sync the task target branch after the PR merges
+  gidd <task-id>.close-issue                                #Verify delivery for the mode, then close the Issue
+  gidd <task-id>.cleanup                                    #Clean up a local task or release a registered task’s workspace
+  gidd <task-id>.discard                                    #Discard a pending replacement task
+  gidd worktree [<path>]                                    #List other worktrees or show the task and Git state for a workspace
+  gidd worktree.remove <path>                               #Remove a released workspace and its registration
+
+  gidd git [args...]                                        #Run the prepared Git
+  gidd gh [args...]                                         #Run the prepared GitHub CLI
+  gidd gh auth login                                        #Sign in to GitHub
+  gidd gh auth status                                       #Show GitHub authentication status
+  gidd bun [args...]                                        #Run the prepared Bun
+  gidd node [args...]                                       #Run the prepared Node.js
+  gidd git remote add for.swaw.gidd <url>                   #Add a dedicated GIDD remote
+
+Commit identity for this repository (run in the repository directory):
+  gidd git config --local user.name "<name>"                #Set this repository's commit author name
+  gidd git config --local user.email "<email>"              #Set this repository's commit author email
+
+```
+
+```text
+gidd> .agents/skills/gidd/tools.ensure.cmd help en
+GIDD tool preparation (Windows x64)
+  tools.ensure.cmd help en                   #Show English help
+  tools.ensure.cmd help zh                   #Show Chinese help
+  tools.ensure.cmd                           #Prepare a JS runtime, Git and gh
+  tools.ensure.cmd git [--check | --force]   #Prepare, check or reinstall Git
+  tools.ensure.cmd gh [--check | --force]    #Prepare, check or reinstall gh
+  tools.ensure.cmd node [--check | --force]  #Prepare, check or reinstall Node
+  tools.ensure.cmd bun [--check | --force]   #Prepare, check or reinstall Bun
+
+  --check makes no changes; --force reinstalls the selected portable tool.
+
+```
+
+## References
+
+[Commands and arguments](skills/gidd/references/gidd.help.en.md)\
+[Tool setup](skills/gidd/references/tools.ensure.help.en.md)\
+[Local data directories (Chinese)](skills/gidd/references/data.md)\
+[Uninstall and cleanup (Chinese)](skills/gidd/references/disable.md)\
+[GIDD glossary (Chinese)](skills/gidd/references/glossary.md)\
+[NVIDIA Agora: Git as Shared Memory for Collective Autonomous Research](https://arxiv.org/abs/2609.18094)

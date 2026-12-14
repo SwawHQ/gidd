@@ -1,12 +1,31 @@
 # GIDD
 
-一个 AI Agent Skill。
+[English](README.en.md)
 
-为要求：先立验收合同、可安全并行、可多 Agent 交叉协作……的开发方式，提供基于 Git/GitHub 的实现。
+一个 Skill，让单个或多个 Agent 基于 Git/GitHub 轻轻松松做到 Issue 驱动、多任务并行，以及交叉协作。开箱即用。
 
-自带 git、gh、bun/node 准备。
+与 AI Agent 对话，例如：
 
-也适用于 clone、Issue、PR、Release 等普通操作。
+> 请并行处理 XXX 开发需求\
+> 对 XXX 需求，建立 GitHub Issue，然后着手推进\
+> 检查当前仓库，提交 GitHub Issue\
+> 检查未处理的 GitHub Issue，领取一个，着手推进
+
+GIDD 会引导 Agent：
+
+1. **查询或新建任务** 用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
+2. **约定交付方式** 运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
+3. **确认需求** 运行 `gidd 001.steps` 可能提醒完善任务`issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
+4. **建立工作区** 运行 `gidd 001.workspace.prepare` 会视合同约定，使用主工作区，或建立专用工作区并使用专用工作分支
+5. **开发和交付** 可包含开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
+
+- 能自动准备 Git/GitHub CLI/Node/Bun，开箱即用，也能用于 clone、Issue、PR、Release 等日常操作
+- 支持纯本地 Issue 与 GitHub Issue 两种方式，本地提交、本地合并与 PR 合并均可按合同约定
+- 每个步骤，以及合并、推送、同步分支遇到错误时，是否让 Agent 自动处理，可在合同里单独授权
+- 为便于多种 Agent 协作，各自负责不同的部分，不同合同模板约定的步骤不尽相同（例如，有的截止到提 Issue，有的从拉取 GitHub Issue 开始）
+- 内置任务状态、笔记与接替机制（`--replace`），中断可安全恢复，换会话或换 Agent 也能顺畅交接
+- 合同中可按任务配置 GitHub 账号、凭据方式、分支名、remote url 等（未配置则沿用 git、gh 自身机制，不改写全局配置）
+
 
 ## 安装
 
@@ -34,30 +53,8 @@ npx skills add SwawHQ/gidd --skill gidd
 ```
 
 
-## 使用
 
-与 AI Agent 对话，例如：
-
-> 请并行处理 XXX 开发需求\
-> 对 XXX 需求，建立 GitHub Issue，然后着手推进\
-> 检查当前仓库，提交 GitHub Issue\
-> 检查未处理的 GitHub Issue，领取一个，着手推进
-
-GIDD 会引导 Agent：
-
-1. **查询或新建任务**　用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
-2. **约定交付方式**　运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
-3. **确认需求**　再次运行 `gidd 001.steps` 可能提醒完善任务`issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
-4. **开发和交付**　可包含按合同准备工作区、开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
-
-每个步骤，以及合并、推送、同步分支等步骤遇到错误时，是否让 Agent 自动处理，可在合同里单独授权。
-
-为便于多种 Agent 协作，各自负责不同的部分，不同合同模板约定的步骤不尽相同（例如，有的只提 Issue，有的从拉取 GitHub Issue 开始）
-
-
-### 特性
-
-合同中未做相关配置时，会直接沿用 git、gh 自身机制，如账号、授权、remote url……
+## 数据目录
 
 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
 
