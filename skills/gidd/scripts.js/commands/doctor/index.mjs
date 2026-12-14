@@ -19,7 +19,7 @@ export function parseDoctorArguments(args) {
   return { offline, lang: lang === undefined ? undefined : resolveLanguage(lang, 'unsupported_doctor_language') };
 }
 
-export async function doctor(target, { offline = false, fixedRepository = false, execute = runCommand, catalogPath, lang } = {}) {
+export async function doctor(target, { offline = false, fixedRepository = false, execute = runCommand, catalogPath, lang, taskId } = {}) {
   let languageRoot = target;
   if (target && !fixedRepository) {
     try { languageRoot = repositoryRoot(target); } catch { /* Target checks report unreadable directories. */ }
@@ -35,11 +35,28 @@ export async function doctor(target, { offline = false, fixedRepository = false,
       details: diagnostic(error.message), hint: lang === 'zh-CN'
         ? '请修复或恢复本技能中的 references/doctor.toml，然后重新运行 doctor。'
         : 'Repair or restore references/doctor.toml in this skill, then rerun doctor.',
-      folder: target ?? null, checks: [] };
+      folder: target ?? null, ...(taskId !== undefined ? { task: taskId } : {}), checks: [] };
   }
-  const context = createContext(target, { offline, fixedRepository, execute, catalog, lang }, entries);
+  const context = createContext(target, { offline, fixedRepository, execute, catalog, lang, taskId }, entries);
+  if (taskId !== undefined) {
+    const checks = [await context.run('folder.gidd.contract')];
+    if (context.taskTarget) {
+      checks.push(await context.run('tool.gh.account..online'), await context.run('folder.git.remote..online'));
+    }
+    // Include a shared prerequisite only when it explains a blocked task check.
+    for (const item of [...checks].reverse()) {
+      let blocker = item.blocked_by;
+      while (blocker && !checks.some(entry => entry.id === blocker)) {
+        const check = await context.run(blocker);
+        checks.unshift(check);
+        blocker = check.blocked_by;
+      }
+    }
+    return { ...report(context, checks), task: taskId };
+  }
   const results = [];
   for (const entry of registry) {
+    if (entry.taskOnly) continue;
     const result = await context.run(entry.id);
     if (result) results.push(result);
   }

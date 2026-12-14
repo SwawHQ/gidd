@@ -101,7 +101,6 @@ async function prInstallation() {
       if (intercepted) return intercepted;
       if (exe === process.execPath) {
         assert.equal(options.env.GH_HOST, 'github.com');
-        if (args[0] === 'config') return { ok: true, text: 'tester' };
         if (args[0] === 'auth') return { ok: true, text: 'fixture-token' };
         assert.equal(options.env.GH_TOKEN, 'fixture-token');
         if (args.includes('user')) return { ok: true, text: 'tester' };
@@ -1047,7 +1046,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     const env = { PATH: '', GIDD_ISSUE_FIXTURE: issueFile, GIDD_ISSUE_INPUT: inputFile, GIDD_TEST_GIT: s.git, GIDD_TEST_REMOTE: bare };
     const cli = (args, cwd = s.target) => {
       const result = runRepositoryCommand(s.target, args, { cwd, env, entry: join(skill, 'gidd.cmd') });
-      if (/^(?:worktree\.|[0-9]+(?:\.|$)|issue$|gh\.auth$)/.test(args[0])) {
+      if (/^(?:worktree\.|[0-9]+(?:\.|$)|issue$)/.test(args[0])) {
         const report = json(result);
         assert.equal(Object.hasOwn(report, 'reason'), false);
         if (report.status === 'error') {

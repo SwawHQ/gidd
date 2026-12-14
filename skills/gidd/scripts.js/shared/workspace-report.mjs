@@ -60,8 +60,9 @@ export function workspaceReport({ worktree, worktrees, record, git, ...report })
   const grouped = worktree !== undefined ? showFields({ worktree, record, git, ...report }) : contextFields(report);
   return {
     ...grouped,
-    // Resume forwards the checkout already inspected during context validation.
-    ...(worktree === undefined && git !== undefined ? { workspace: { ...grouped.workspace, ...checkoutFields(git) } } : {}),
+    // Steps describe the Git credential provider. Resume reports the inspected checkout.
+    ...(report.steps && git && { git }),
+    ...(!report.steps && worktree === undefined && git !== undefined ? { workspace: { ...grouped.workspace, ...checkoutFields(git) } } : {}),
     status: report.status === 'ready' ? 'success' : report.status,
     ...(worktrees !== undefined ? { worktrees: worktrees.map(listFields) } : {}),
   };

@@ -8,15 +8,13 @@ import { parseList } from '../../shared/git-worktrees.mjs';
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
 import { samePath } from '../../shared/managed-storage.mjs';
 import { readTasks } from '../../shared/task-records.mjs';
-import { readCreatePending } from '../../shared/create-pending.mjs';
+import { assertNoIssueBinding } from '../../shared/create-pending.mjs';
 
 export async function prepareLocalWorkspace({ repository, commandContext: context, execute, signal, cwd }, options, state) {
   const { source, localId, contract, contractText, sha256, mode, confirm } = options;
   const { storage } = context;
   const directory = dirname(source);
-  const pending = readCreatePending(storage);
-  if (state.issue || state.issue_sync || (pending && samePath(pending.source, source)))
-    throw new Error('issue_binding_mismatch');
+  assertNoIssueBinding(directory, state);
   if (issueDocument(directory).template) throw new Error('draft_issue_invalid');
   if (!samePath(await context.git(cwd, ['rev-parse', '--show-toplevel']), repository)) throw new Error('task_entry_required');
   await inspectContractRepository(contract, context.git, mode);

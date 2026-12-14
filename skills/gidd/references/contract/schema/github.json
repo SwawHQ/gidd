@@ -6,7 +6,7 @@
     "account": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?![\\s\\S])",
-      "description": "可选，gh API 账号登录名；省略时使用仓库已配置账号。Git 凭据默认独立沿用 Git 配置。",
+      "description": "可选。填写本任务访问 GitHub API 的账号登录名。省略时使用 gh 默认账号。若实际账号与登记时不同，操作停止。",
       "examples": [
         "your-account"
       ]

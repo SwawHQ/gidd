@@ -8,7 +8,7 @@ import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-repo
 import { readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { readCreatePending } from '../skills/gidd/scripts.js/shared/create-pending.mjs';
 import { assert, existsSync, join, mkdirSync, readFileSync, write } from './support/helpers.mjs';
-import { installation, noPreparedResources } from './support/issue-task.mjs';
+import { installation, noPreparedResources, taskCli } from './support/issue-task.mjs';
 
 test('oversized serialized Issue journals preserve the previous record and allow retry', async t => {
   const s = installation(t);
@@ -147,8 +147,23 @@ test('workspace.prepare recovers the confirmed Issue only for the original unbou
     await assert.rejects(s.invoke('issue.push', [original.task]), error => error.workspace?.issue === 11);
     rmdirSync(state);
     s.control.intercept = null;
-    assert.equal(readCreatePending(storage).phase, 'created');
+    const journal = readCreatePending(storage);
+    assert.equal(journal.phase, 'created');
     await assert.rejects(s.invoke('workspace.prepare', [other.task]), /issue_binding_required/);
+    write(original.contract_path, readFileSync(s.contractFile('wrong', { number: 1 }, 'github-issue.commit-push')));
+    const diagnostic = taskCli(s.target)(original.task + '.doctor', '--offline');
+    assert.equal(diagnostic.checks[0].details.code, 'issue_binding_mismatch');
+    assert.equal(diagnostic.checks[0].details.expected_issue, 11);
+    assert.equal(diagnostic.checks[0].details.actual_issue, 1);
+    const start = s.control.calls.length;
+    for (const action of ['gh.auth', 'issue.check', 'issue.pull', 'issue.push', 'workspace.prepare']) {
+      await assert.rejects(s.invoke(action, [original.task]), {
+        message: 'issue_binding_mismatch', details: { expected_issue: 11, actual_issue: 1 },
+      });
+    }
+    assert.ok(!s.control.calls.slice(start).some(args => ['auth', 'api'].includes(args[0])));
+    assert.deepEqual(readCreatePending(storage), journal);
+    assert.equal(existsSync(state), false);
     write(original.contract_path, readFileSync(file, 'utf8') + '\n# edited');
     await assert.rejects(s.invoke('workspace.prepare', [original.task]), /issue_binding_required/);
     write(original.contract_path, readFileSync(file));
@@ -157,6 +172,9 @@ test('workspace.prepare recovers the confirmed Issue only for the original unbou
     assert.equal(JSON.parse(readFileSync(state, 'utf8')).issue, 11);
     assert.equal(readCreatePending(storage).phase, 'ready');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
+    write(other.issue_path, '# Other\n\nOther');
+    assert.equal((await s.invoke('issue.push', [other.task])).issue.number, 12);
+    assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 2);
   } finally { await s.dispose(); }
 });
 

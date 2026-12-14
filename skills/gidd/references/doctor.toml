@@ -5,6 +5,7 @@
 # Tables, single-line quoted strings, booleans and string arrays are supported.
 # Reasons match exactly, then by longest prefix ending in *. Per-check rules win.
 # Templates: {id}, {reason}, {blocked_by}, {config_key}, {configured}, {repository}.
+# Task account guidance also uses {task}, {hostname}, {expected}, {actual}.
 # Commands are suggestions only. Arguments stay arrays and are never evaluated.
 # Executables: link = skill gidd.cmd, ensure = tools.ensure.cmd, git = bound Git.
 # 中英文提示共用检查开关和命令；检查 ID 是注册键，不是模块路径。
@@ -40,8 +41,8 @@ push.en = "Push permission is not checked."
 push.zh-CN = "未检查推送权限。"
 
 [reasons."offline"]
-hint.en = "Not checked in offline mode. Run doctor without --offline to check GitHub identity and HTTPS remote access."
-hint.zh-CN = "离线模式下未检查。请去掉 --offline 后运行 doctor，以检查 GitHub 身份和 HTTPS 远端访问。"
+hint.en = "Not checked in offline mode. Repeat the same command without --offline to run this check."
+hint.zh-CN = "离线模式下未检查。请去掉 --offline 后重新运行同一命令，以执行此项检查。"
 commands = []
 
 [reasons."disabled"]
@@ -78,6 +79,10 @@ args = ["lang.set","<zh|en>"]
 [commands."clear_language"]
 executable = "link"
 args = ["lang.set"]
+
+[commands."task_gh_auth"]
+executable = "link"
+args = ["{task}.gh.auth"]
 
 [checks."tool.platform"]
 enabled = true
@@ -160,27 +165,69 @@ hint.en = "Inspect the reported data directory and gidd-wt worktree paths, owner
 hint.zh-CN = "请检查报告中的数据目录及 gidd-wt 工作树路径、归属和 Git 登记，人工处理不一致项后重试。"
 
 [checks."folder.gidd".reasons."data_missing"]
-hint.en = "The fixed data directory is absent or empty. Authorizing an account or registering an Issue creates it when needed. If the repository or data was moved or deleted, inspect existing resources first."
-hint.zh-CN = "固定数据目录不存在或为空。登录账号或登记 Issue 时，会按需创建该目录。若曾移动或删除仓库及数据，请先检查现有资源。"
+hint.en = "The data directory is absent or empty. Creating a task initializes it. If you moved or deleted the repository or its data, inspect existing resources first."
+hint.zh-CN = "数据目录不存在或为空。新建任务时会初始化该目录。若曾移动或删除仓库及数据，请先检查现有资源。"
 
+[checks."folder.gidd.contract"]
+enabled = true
+hint.en = "Check the task contract, registration and selected repository. Run the task’s .steps command for guidance."
+hint.zh-CN = "请核对任务合同、登记记录和仓库，运行该任务的 .steps 查看提示。"
+commands = []
 
+[checks."folder.gidd.contract".reasons."task_required"]
+hint.en = "Run gidd task to find an active task number."
+hint.zh-CN = "请运行 gidd task 查看活动任务编号。"
+
+[checks."folder.gidd.contract".reasons."issue_binding_mismatch"]
+hint.en = "Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original contract and verify the result on GitHub before retrying."
+hint.zh-CN = "请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端仓库。若创建 Issue 时中断，请先恢复原合同并在 GitHub 核实创建结果，再重试。"
+
+[checks."folder.gidd.contract".reasons."data_locked"]
+hint.en = "Wait for the current GIDD operation to finish, then retry the task check."
+hint.zh-CN = "请等待当前 GIDD 操作结束，再重试任务诊断。"
 
 [checks."tool.gh.account..online"]
 enabled = true
-hint.en = "Check connectivity and the repository account credentials for the delivery host. A failed API request does not prove login is required."
-hint.zh-CN = "请检查网络连接，以及本仓库账号在交付主机上的凭据。API 请求失败并不一定表示需要登录。"
+hint.en = "Check connectivity and the selected gh credentials. A failed API request does not prove login is required."
+hint.zh-CN = "请检查网络连接和所选 gh 账号的凭据。API 请求失败并不一定表示需要登录。"
 
 [checks."tool.gh.account..online".reasons."unexpected_account"]
-hint.en = "The credential identity differs from the task account. Check the task record and gh credentials."
-hint.zh-CN = "凭据身份与任务账号不一致。请检查任务记录和 gh 凭据。"
-
-[checks."tool.gh.account..online".reasons."gh_auth_required"]
-hint.en = "Run gidd gh.auth to select this repository’s account."
-hint.zh-CN = "请运行 gidd gh.auth，选择本仓库的账号。"
+hint.en = "The GitHub identity differs from the contract or task registration. Check github.account and gidd gh auth status before retrying."
+hint.zh-CN = "GitHub 实际账号与合同或登记账号不一致。请核对 github.account 和 gidd gh auth status 的结果后重试。"
 
 [checks."tool.gh.account..online".reasons."account_token_unavailable"]
-hint.en = "Run gidd gh.auth to authorize this repository’s account."
-hint.zh-CN = "请运行 gidd gh.auth，为本仓库的账号授权。"
+hint.en = "No usable credentials for the selected gh account. Check gidd gh auth status or sign in with gidd gh auth login."
+hint.zh-CN = "无法取得所选 gh 账号的凭据。请运行 gidd gh auth status 检查账号，或用 gidd gh auth login 登录。"
+
+[checks."tool.gh.account..online".reasons."enterprise_token_host_mismatch"]
+hint.en = "GH_HOST is missing or differs from the remote host. Verify which host issued the Enterprise token before setting GH_HOST, or remove the token from this shell."
+hint.zh-CN = "GH_HOST 未设置或与远端主机不符。请先核实 Enterprise 令牌所属的主机，再设置 GH_HOST，或从当前终端移除该令牌。"
+
+# Task-specific guidance keeps the original error code in details.code.
+[checks."tool.gh.account..online".reasons."task_account_unavailable"]
+hint.en = "No usable gh credentials for {expected} on {hostname}. Run gidd {task}.gh.auth to sign in as {expected}, then run gidd {task}.doctor to verify the account."
+hint.zh-CN = "无法取得 {hostname} 上任务所需账号 {expected} 的 gh 凭据。请运行 gidd {task}.gh.auth 登录 {expected}，再运行 gidd {task}.doctor 核验账号。"
+commands = ["task_gh_auth"]
+
+[checks."tool.gh.account..online".reasons."task_default_unavailable"]
+hint.en = "No usable credentials for the default gh account on {hostname}. Run gidd {task}.gh.auth to sign in, then run gidd {task}.doctor to verify the account."
+hint.zh-CN = "无法取得 {hostname} 上 gh 默认账号的凭据。请运行 gidd {task}.gh.auth 登录，再运行 gidd {task}.doctor 核验账号。"
+commands = ["task_gh_auth"]
+
+[checks."tool.gh.account..online".reasons."task_contract_mismatch"]
+hint.en = "The task requires {expected} on {hostname}. The saved gh credentials authenticated as {actual}. Check github.account and the saved credentials, then rerun gidd {task}.doctor."
+hint.zh-CN = "任务要求使用 {hostname} 上的账号 {expected}，gh 保存的凭据对应的实际账号为 {actual}。请核对 github.account 和已保存的凭据，再运行 gidd {task}.doctor。"
+commands = []
+
+[checks."tool.gh.account..online".reasons."task_environment_mismatch"]
+hint.en = "The task recorded {expected} on {hostname}. The environment token authenticated as {actual} and overrides the default gh account. Correct or unset the token in this session, then rerun gidd {task}.doctor."
+hint.zh-CN = "任务在 {hostname} 上登记的账号为 {expected}，环境令牌对应的实际账号为 {actual}。环境令牌优先于 gh 默认账号。请在当前会话中更正或移除环境令牌，再运行 gidd {task}.doctor。"
+commands = []
+
+[checks."tool.gh.account..online".reasons."task_default_mismatch"]
+hint.en = "The task recorded {expected} on {hostname}. The default gh account is {actual}. Switching accounts affects other tasks on this host. If {expected} is already signed in and you approve the change, run gidd gh auth switch --hostname {hostname} --user {expected}, then rerun gidd {task}.doctor."
+hint.zh-CN = "任务在 {hostname} 上登记的账号为 {expected}，实际使用的 gh 默认账号为 {actual}。切换默认账号会影响此主机上的其他任务。若 {expected} 已登录且你确认要切换，请运行 gidd gh auth switch --hostname {hostname} --user {expected}，再运行 gidd {task}.doctor。"
+commands = []
 
 [checks."tool.gh.account..online".reasons."git_only_remote"]
 hint.en = "This Git remote has no GitHub repository identity. Git access is checked separately."
@@ -188,14 +235,14 @@ hint.zh-CN = "此 Git 远端没有可识别的 GitHub 仓库身份。Git 访问�
 commands = []
 
 [checks."tool.gh.account..online".reasons."github_account_not_configured"]
-hint.en = "This host has no configured GitHub account. For GitHub Enterprise tasks, run gidd gh.auth first."
-hint.zh-CN = "此主机未配置 GitHub 账号。若使用 GitHub Enterprise 任务，请先运行 gidd gh.auth。"
+hint.en = "This host has no gh profile. For GitHub Enterprise, sign in with gidd gh auth login --hostname <host>."
+hint.zh-CN = "gh 未配置此主机。若使用 GitHub Enterprise，请运行 gidd gh auth login --hostname <主机名>。"
 commands = []
 
 [checks."folder.git.remote..online"]
 enabled = true
-hint.en = "Inspect details.gh_remote_read and details.git_fetch_read and details.git_push_read. Skipped checks remain unverified; Git reading and API reading do not prove write permission."
-hint.zh-CN = "请查看 details.gh_remote_read 和 details.git_fetch_read、details.git_push_read。已跳过的检查仍未验证；Git 和 API 的读取成功不能证明具有写入权限。"
+hint.en = "Check the reported read probes in details. Skipped checks remain unverified. Read access does not prove write permission."
+hint.zh-CN = "请查看 details 中各项读取检查的结果。已跳过的检查仍未验证。读取成功不能证明具有写入权限。"
 
 [checks."folder.git.remote"]
 enabled = true

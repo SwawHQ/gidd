@@ -93,7 +93,7 @@
 | 源码 | 保留原因 |
 | --- | --- |
 | tool.cs | 提供可控的版本、失败和超时响应，覆盖真实工具准备及命令入口 |
-| wrapper-gh.cs | 覆盖原生参数与输入输出、登录输出和 Windows 独占文件锁 |
+| wrapper-gh.cs | 覆盖原生参数与输入输出、模拟 GitHub 账号与 Issue 请求，以及 Windows 独占文件锁 |
 | transport-git.cs | 已安装入口调用真实 Git，仅在传输命令中把 GitHub 地址映射到本地裸仓库 |
 
 Windows Job Object 清理程序另行保留，继续负责超时、取消和父进程退出后的后代进程清理。没有新增探针、依赖或产品配置。

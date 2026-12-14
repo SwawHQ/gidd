@@ -1,5 +1,6 @@
 import { executeWorktreeOperation } from './worktree/index.mjs';
 import { mergeLocal, mergePr } from './merge.mjs';
+import { authorizeTaskGitHub } from './gh-auth.mjs';
 import { pushMergedTarget, pushPrSource, pushTarget } from './push.mjs';
 import { deliveryOperations, usesIssuePull } from '../shared/contract/steps.mjs';
 import { configureContract, taskSteps } from './steps.mjs';
@@ -52,7 +53,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   let lease, task;
   try {
   const commandContext = suppliedContext ?? await repositoryCommandContext(repository, { execute, signal, cwd,
-    readOnly: options.action === 'steps', required: !['workspace', 'list', 'new-helper', 'new'].includes(options.action) });
+    readOnly: ['steps', 'gh.auth'].includes(options.action), required: !['workspace', 'list', 'new-helper', 'new'].includes(options.action) });
   const { bindings, invoke, env, git, ensureData } = commandContext;
   let storage = commandContext.storage;
   lease = commandContext.lease;
@@ -73,6 +74,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (localId && !existsSync(join(storage.path, 'tasks', localId))) {
     const pending = pendingReplacements(storage).find(row => row.task === localId);
     if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
+  }
+  if (options.action === 'gh.auth') {
+    const github = await authorizeTaskGitHub(localId, commandContext, { signal });
+    return { schema, status: 'ready', task: localId, github };
   }
   const issueCheck = (directory, contract, record) =>
     inspectTaskIssue(directory, contract, record, options, { git, execute, signal });
@@ -240,7 +245,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const local = mode.startsWith('local-issue.');
       const checked = local ? {} : await issueCheck(directory, contract);
       return report({ ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
-        ...taskSteps(directory, contract, checked, { showDelivery: local, showCleanup: local }) });
+        ...taskSteps(directory, contract, checked, { mode, showDelivery: local, showCleanup: local }) });
     }
     if (dedicated) return report({ directory, contract, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
     return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
@@ -309,7 +314,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const checked = await issueCheck(directory, task.contract, task);
     if (options.action === 'issue.check') return report(checked);
     return report(taskSteps(directory, task.contract, checked,
-      { showDelivery: task.workspace && !task.preparation, showCleanup: true }));
+      { mode: task.delivery.mode, recordedAccount: task.github_account, showDelivery: task.workspace && !task.preparation, showCleanup: true }));
   }
   const matchRemote = record => verifyRemoteBinding(git, repository, record);
   const taskReport = task => report({ issue: task.issue, target_branch: task.target_branch, delivery: task.delivery, contract: task.contract, github_account: task.github_account });

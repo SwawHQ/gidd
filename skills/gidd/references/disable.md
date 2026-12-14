@@ -9,5 +9,3 @@
 ## 单独清理共享工具
 
 所有仓库都不再使用共享工具时，可单独备份并清除共享工具目录。该目录也保存用户级语言偏好。
-
-若执行过 `gidd gh.auth.git`，清除共享工具前需检查该仓库的凭据助手。运行 `git config --local --get-all credential.https://github.com.helper` 查看配置。其他 GitHub 主机需替换命令中的 `github.com`。仅在确认需要移除该主机的全部仓库级凭据助手时，执行 `git config --local --unset-all credential.https://github.com.helper`。此操作保留 gh 登录和提交署名，无法恢复此前被替换的仓库配置。

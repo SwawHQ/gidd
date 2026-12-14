@@ -7,25 +7,25 @@ import { printHelp } from './commands/help.mjs';
 import { parseLangArguments, langCommand } from './commands/lang/index.mjs';
 import { show } from './commands/set/show.mjs';
 import { parseWorktreeArguments, runWorktree } from './commands/worktree/index.mjs';
-import { parseGhArguments, runGh } from './commands/gh/index.mjs';
 import { parseIssueArguments, runIssue } from './commands/issue/index.mjs';
 import { parseIssueTaskArguments, runIssueTask } from './commands/issue-task/index.mjs';
 import { workspaceReport } from './shared/workspace-report.mjs';
 import { diagnosticReport } from './shared/diagnostics.mjs';
 import { currentRepository } from './shared/current-repository.mjs';
+import { validTaskId } from './shared/task-directory.mjs';
 
 // Keep validation order, output channels and exit codes at the CLI boundary.
 export async function main(args, { boundRepository } = {}) {
   const route = (args.shift() || 'help').toLowerCase();
   if (toolNames.includes(route)) return runTool(route, args);
   const issueTask = /^([0-9]+)\.(workspace\.prepare|issue\.push)$/.exec(route);
-  const command = issueTask ? 'issue' : route === 'issue' ? 'unknown' : route.startsWith('worktree.') ? 'worktree'
-    : route.startsWith('gh.') ? 'gh'
+  const taskDoctor = /^([0-9]+)\.doctor$/.exec(route);
+  const command = taskDoctor ? 'doctor' : issueTask ? 'issue' : route === 'issue' ? 'unknown' : route.startsWith('worktree.') ? 'worktree'
     : route.startsWith('lang.') ? 'lang'
     : route === 'task' || route === 'task.new' || route === 'task.new.helper' || /^[0-9]+(?:\.|$)/.test(route) ? 'issue-task' : route;
-  const repositoryCommand = ['gh', 'issue', 'issue-task'].includes(command);
+  const repositoryCommand = ['issue', 'issue-task'].includes(command);
   const configurationCommand = ['set.show', 'lang'].includes(command);
-  const schemas = { 'set.show': 'gidd.config/v1', lang: 'gidd.config/v1', doctor: 'gidd.doctor/v1', worktree: 'gidd.worktree/v1', gh: 'gidd.task-command/v1', issue: 'gidd.task-command/v1', 'issue-task': 'gidd.task-command/v1' };
+  const schemas = { 'set.show': 'gidd.config/v1', lang: 'gidd.config/v1', doctor: 'gidd.doctor/v1', worktree: 'gidd.worktree/v1', issue: 'gidd.task-command/v1', 'issue-task': 'gidd.task-command/v1' };
   let schema = 'gidd.cli/v1';
   try {
     if (['help','--help','-h'].includes(command)) {
@@ -37,8 +37,7 @@ export async function main(args, { boundRepository } = {}) {
     let worktreeOptions, commandOptions;
     if (repositoryCommand) {
       schema = schemas[command];
-      commandOptions = command === 'gh' ? parseGhArguments(route, args) : command === 'issue'
-        ? parseIssueArguments(route, args) : parseIssueTaskArguments(route, args);
+      commandOptions = command === 'issue' ? parseIssueArguments(route, args) : parseIssueTaskArguments(route, args);
       args = [];
     }
     if (command === 'lang') {
@@ -54,6 +53,10 @@ export async function main(args, { boundRepository } = {}) {
     let doctorOptions;
     if (command === 'doctor') {
       doctorOptions = parseDoctorArguments(args);
+      if (taskDoctor) {
+        if (!validTaskId(taskDoctor[1])) throw new Error('invalid_arguments');
+        doctorOptions.taskId = taskDoctor[1];
+      }
       args = [];
     }
     if (args.length) throw new Error('invalid_arguments');
@@ -66,7 +69,6 @@ export async function main(args, { boundRepository } = {}) {
     let report;
     if (command === 'doctor') report = await doctor(repository, { ...doctorOptions, fixedRepository: !!boundRepository });
     else if (command === 'worktree') report = await runWorktree(repository, worktreeOptions);
-    else if (command === 'gh') report = await runGh(repository, commandOptions);
     else if (command === 'issue') report = await runIssue(repository, commandOptions);
     else if (command === 'issue-task') report = await runIssueTask(repository, commandOptions);
     else if (command === 'lang') report = langCommand(repository, commandOptions);
@@ -89,26 +91,27 @@ export async function main(args, { boundRepository } = {}) {
       pr_draft: reason === 'pr_draft' && 'When ready for review, run gidd ' + route.split('.')[0] + '.pr-create --ready ' + error.details.pr +
         ', then retry gidd ' + route.split('.')[0] + '.merge.',
       credential_host_mismatch: 'The gh credential provider uses the push repository host. Check the HTTPS fetch URL or use native Git credentials for separate hosts.',
-      task_required: 'Register and prepare the Issue with gidd <task-id>.workspace.prepare.',
+      enterprise_token_host_mismatch: 'GH_HOST is missing or differs from the remote host. Verify the Enterprise token host before setting GH_HOST, or remove the token from this shell.',
+      task_required: route.endsWith('.gh.auth') ? 'Run gidd task to find the active task number.' :
+        'Register and prepare the Issue with gidd <task-id>.workspace.prepare.',
       replacement_pending: 'Finish the handoff using the old task cleanup command. The replacement becomes available after cleanup.',
       issue_binding_required: 'Publish the task with gidd <task-id>.issue.push or set github.issue.number to an existing Issue.',
       issue_pull_required: 'The Issue copy is missing, unverified or changed. Follow the issue_pull authorization and run gidd <task-id>.issue.pull. Review the requirements and acceptance criteria before preparing the workspace.',
       issue_body_required: 'The Issue body is empty. Run gidd <task-id>.issue.check for the recovery steps allowed by this task.',
       task_registration_pending: 'Registration is incomplete. Repeat gidd <task-id>.workspace.prepare to continue.',
-      account_token_unavailable: 'Run gidd gh.auth to authorize the delivery account for this repository.',
-      gh_auth_required: 'Run gidd gh.auth to choose and authorize the delivery account for this repository.',
-      gh_login_failed: 'GitHub login did not complete. Retry gidd gh.auth when ready.',
-      git_config_locked: 'Another Git operation holds the repository configuration lock. Let it finish, then retry.',
+      account_token_unavailable: /^\d+\./.test(route) ? 'Run gidd <task-id>.gh.auth to sign in and verify the task account.' :
+        'Check the GitHub credentials with gidd gh auth status.',
       push_ssh_write_denied: 'Check which SSH identity Git uses for this repository. Verify that the account has write access, then retry the push.',
       pr_push_required: 'Run gidd <task-id>.push to publish the current working commit, then retry.',
-      unexpected_account: 'The current credentials belong to a different account from the task record. Use the recorded account credentials before retrying.',
+      unexpected_account: /^\d+\./.test(route) ? 'The GitHub login differs from the contract or task registration. Run gidd <task-id>.doctor.' :
+        'Check the GitHub account with gidd gh auth status.',
       issue_ambiguous: 'Multiple workspace records match this Issue. Inspect local records before continuing.',
       task_workspace_changed: 'The task and workspace records disagree. Inspect local records before continuing.',
       issue_creation_record_too_large: 'Shorten issue.md and retry the same task. The Issue recovery record must fit within 8 MiB.',
       issue_creation_unconfirmed: 'Issue creation was not confirmed. Inspect GitHub before creating again; continue a confirmed Issue with gidd <task-id>.workspace.prepare.',
       issue_creation_pending: 'An unfinished creation request is recorded. Repeat its original command, or inspect create-pending.json and resolve that request first.',
       issue_copy_required: 'The local Issue copy is missing. Repeat gidd <task-id>.workspace.prepare to complete registration.',
-      issue_binding_mismatch: 'Check github.issue.number in contract.toml against the verified Issue number and repository in state.json.',
+      issue_binding_mismatch: 'Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original contract and verify the result on GitHub before retrying.',
       worktree_preparation_pending: 'Preparation is incomplete. Repeat gidd <task-id>.workspace.prepare, or run gidd <task-id>.cleanup to abort preparation.',
       issue_copy_invalid: 'Inspect the task directory. Its Issue copy must be a regular file.',
       delivery_context_exists: 'Another task is using the main worktree. Inspect gidd <task-id>; resume with gidd <task-id>.workspace.prepare. After delivery, run gidd <task-id>.cleanup before starting a new task.',
@@ -153,9 +156,10 @@ export async function main(args, { boundRepository } = {}) {
     };
     const errorFields = { schema, status: 'error', reason,
       ...(error.dataReport ? { details: error.dataReport } : {}),
+      ...(error.identity?.details ? { details: error.identity.details } : {}),
       ...(error.details ? { details: error.details } : {}),
       ...(repositoryCommand && error.workspace ? error.workspace : {}),
-      ...((command === 'worktree' || repositoryCommand) && worktreeHints[reason] ? {
+      ...(error.taskAuthHint ? { hint: error.taskAuthHint } : (command === 'worktree' || repositoryCommand) && worktreeHints[reason] ? {
         hint: /^\d+(?:\.|$)/.test(route) ? worktreeHints[reason].replaceAll('<task-id>', route.split('.')[0]) : worktreeHints[reason]
       } : {}) };
     const errorReport = JSON.stringify(repositoryCommand || command === 'worktree' ? workspaceReport(errorFields) : diagnosticReport(errorFields));

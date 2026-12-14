@@ -3,10 +3,6 @@
 此目录由 GIDD 技能管理：`storage.json` 保存目录归属和工作树资源记录，`tasks/<任务编号>/` 保存任务记录和本地需求文件，`gidd-wt-<UUID>/` 是与目标仓库共享 Git 数据的专用 worktree。位置固定为 `<目标仓库>.gidd/`。
 GIDD manages this directory: `storage.json` holds ownership and worktree resource records; `tasks/<task-id>/` holds task records and the local requirements file; `gidd-wt-<UUID>/` contains dedicated worktrees sharing Git data with the target repository. The location is fixed at `<repository>.gidd/`.
 
-
-`gh/` 保存仓库专用的 gh 配置，供任务命令和 `gidd gh` 使用，清理任务时保留。凭据由 gh 管理；删除此目录不会清除系统凭据存储中的令牌。
-`gh/` holds the repository-specific gh configuration used by task commands and `gidd gh`, and survives task cleanup. gh manages credentials; deleting this directory does not remove tokens from the system credential store.
-
 ## 安全移除 / Safe removal
 
 先确认任务已交付、工作区不再使用、相关进程已停止，并保存需保留的本地文件。在原仓库根目录运行下列命令，将 `<skill-directory>` 替换为技能目录的实际路径；cleanup 沿用记录的交付模式，已释放的工作区可直接 remove。

@@ -113,17 +113,12 @@ function Get-GiddLauncherBytes {
         'setlocal DisableDelayedExpansion'
         if ($Candidate.id -eq 'tool.gh' -and $GitCandidate) {
             $gitExecutable = Get-GiddLauncherExecutable $GitCandidate
+            # GIDD reads the Git path to give its child the same PATH as this launcher.
+            ('set "GIDD_GH_GIT=' + $gitExecutable + '"')
             ('set "PATH=' + $gitExecutable.Substring(0, $gitExecutable.LastIndexOf('\')) + ';%PATH%"')
             'set "GIT_EXEC_PATH="'
         }
         ('set "GIDD_JS_EXEC=' + $executable + '"')
-        if ($Candidate.id -eq 'tool.gh' -and $GitCandidate) {
-            'if defined GH_CONFIG_DIR goto run'
-            ('set "GIDD_GH_GIT=' + $gitExecutable + '"')
-            '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0gh.link.ps1" --gidd-forward %*'
-            'exit /b %ERRORLEVEL%'
-            ':run'
-        }
         '"%GIDD_JS_EXEC%" %*'
         'exit /b %ERRORLEVEL%'
         ''

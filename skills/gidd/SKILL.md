@@ -14,7 +14,7 @@ tools.ensure.cmd gh   [--check | --force]  #准备、检查或重新安装 gh
 
 gidd help  #提供的功能总入口
 #例如：
-gidd gh.auth  #交互登录并选择本仓库的 GitHub 账号
+gidd gh auth login  #登录 GitHub 账号
 gidd node [参数...]  #运行已准备的 Node.js
 ```
 
@@ -33,9 +33,7 @@ gidd node [参数...]  #运行已准备的 Node.js
 
 ## 特性
 
-gh 账号，需在仓库中执行一次`gidd gh.auth`单独指定授权
-
-gh 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`
+配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`
 
 任务登记难以自动追踪完整状态，用户或 Agent 可使用`gidd <任务编号>.note ["<text>"]`查看/记录笔记，或自己按记忆、工作区现状、对话上下文……查明
 
@@ -43,6 +41,7 @@ git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.t
 
 ## 其他参考
 
+- [安装与更新](references/install.md)：安装位置、工具准备和版本核对。
 - [GIDD 术语](references/glossary.md)：任务、合同、工作区和交付用词。
 - [命令与参数](references/gidd.help.zh-CN.md)：任务、交付和工具命令。
 - [工具准备参数](references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。

@@ -10,6 +10,18 @@ const blockers = {
 const selectionReasons = ['disabled', 'not_declared'];
 const skippedReasons = [...selectionReasons, 'offline'];
 
+// Keep the diagnostic code stable while tailoring the recovery steps to the task.
+function taskAccountRule(item, context, declaration) {
+  if (!context.taskTarget || item.id !== 'tool.gh.account..online') return;
+  const { reason, details } = item;
+  if (reason === 'account_token_unavailable')
+    return declaration.reasons.get(details.expected ? 'task_account_unavailable' : 'task_default_unavailable');
+  if (reason === 'unexpected_account') {
+    if (details.source === 'contract') return declaration.reasons.get('task_contract_mismatch');
+    return declaration.reasons.get(details.inherited ? 'task_environment_mismatch' : 'task_default_mismatch');
+  }
+}
+
 function describeCheck(item, context) {
   const { id, status, reason } = item, { catalog, lang } = context;
   const declaration = catalog.checks.get(id);
@@ -25,16 +37,19 @@ function describeCheck(item, context) {
   // Skipped checks use scheduler guidance, never inherit normal repair commands.
   const guidance = schedulerReason ? { ...catalog.reasons.get(schedulerReason), ...specific } : {
     ...catalog.defaults, ...declaration,
-    ...reasonRule(catalog.reasons, reason), ...specific,
+    ...reasonRule(catalog.reasons, reason), ...specific, ...taskAccountRule(item, context, declaration),
   };
   const root = context.configRoot || context.target;
   const values = { id, reason, blocked_by: item.blocked_by, repository: root,
     config_key: id.startsWith('config.') ? id.slice(7) : '', configured: item.details?.configured ?? '<name>' };
+  if (id === 'tool.gh.account..online' && context.taskTarget)
+    Object.assign(values, { task: context.taskId, hostname: context.taskTarget.hostname,
+      expected: item.details?.expected, actual: item.details?.actual });
   item.hint = render(guidance['hint.' + lang], values);
   const commands = [];
   for (const name of guidance.commands || []) {
     const template = catalog.commands.get(name);
-    if (!root && template.args.some(arg => arg.includes('{repository}'))) continue;
+    if (template.args.some(arg => [...arg.matchAll(/\{([a-z_]+)\}/g)].some(([, key]) => values[key] == null))) continue;
     const executable = template.executable === 'link' ? skillPath('gidd.cmd') :
       template.executable === 'ensure' ? skillPath('tools.ensure.cmd') : context.bindings().bindings.git?.path;
     if (!executable) continue;
@@ -58,10 +73,12 @@ export function report(context, results) {
   const incomplete = selectionIncomplete || localIncomplete || (!offline && onlineIncomplete);
   const status = hasErrors ? 'needs_attention' : incomplete ? 'checks_incomplete' : offline ? 'local_ready' : 'checks_passed';
   const message = status === 'checks_incomplete' && !selectionIncomplete && !localIncomplete ? 'online_incomplete' : status;
-  const hints = [catalog.report[message + '.' + lang]];
+  const localTask = context.taskId !== undefined && !context.taskTarget;
+  const summary = localTask && message === 'checks_passed' ? 'local_ready' : message;
+  const hints = [catalog.report[summary + '.' + lang]];
   if (checks.some(item => item.severity === 'warning')) hints.push(catalog.report['warning.' + lang]);
   if (offline) hints.push(catalog.report['offline.' + lang]);
-  hints.push(catalog.report['push.' + lang]);
+  if (!localTask || checks.some(item => item.details?.push_branch)) hints.push(catalog.report['push.' + lang]);
   return { schema: 'gidd.doctor/v1', mode: offline ? 'offline' : 'online', status,
     hint: hints.join(' '), folder: target, checks: checks.map(item => {
       // Only normalized repository URLs are safe to include in a public report.

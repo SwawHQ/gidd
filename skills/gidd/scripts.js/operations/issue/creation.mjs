@@ -93,7 +93,7 @@ export async function publishNewIssue({ repository, commandContext: context, exe
         checkPushBranchOwner(task, tasks, storage);
       }
       const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
-      task.github_account = connection.target.account;
+      task.github_account ??= connection.target.account;
       if (!pending) {
         pending = newCreatePending(source, sha256, task, contractText, draft);
         saveCreatePending(storage, pending);

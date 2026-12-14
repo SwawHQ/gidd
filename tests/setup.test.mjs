@@ -6,7 +6,7 @@ import { toolEnvironment } from '../skills/gidd/scripts.js/shared/tools.mjs';
 import { boundTools, boundExecutor, readBindings } from '../skills/gidd/scripts.js/shared/bindings.mjs';
 import { prepare, diagnosis, toolsRoot, adapter as shellAdapter, assert, code, compile, copySkill, dirname, existsSync, fixture, findGit, bindFixture, bindNodeFixture, hash, installRequest, join, json, makeZip, mkdirSync, ok, ps, readFileSync, run, startAdapter as startShellAdapter, stub, until, write } from './support/helpers.mjs';
 
-test('gh launcher selects the local main-worktree profile and preserves explicit environment and native arguments', () => {
+test('gh launchers preserve the caller environment and native arguments in every worktree', () => {
   const f=fixture();
   try {
     const git=findGit(), gh=compile(f.root,'wrapper-gh.cs'), root=toolsRoot(f.root);
@@ -35,13 +35,11 @@ test('gh launcher selects the local main-worktree profile and preserves explicit
       assert.deepEqual(results[1],results[0]); return results[0];
     };
     assert.equal(Object.fromEntries(invoke(target)).GH_CONFIG_DIR,'');
-    assert.equal(existsSync(target+'.gidd'),false,'Discovery must not initialize storage');
-    const profile=join(target+'.gidd','gh'); mkdirSync(profile,{recursive:true});
-    // A broken profile still selects this directory; gh must report its own error.
-    write(join(profile,'hosts.yml'),'malformed profile');
+    assert.equal(existsSync(target+'.gidd'),false,'Tool forwarding must not initialize storage');
+    write(join(target+'.gidd','gh/hosts.yml'),'unused profile');
     for(const cwd of [target,sub,worktree]) {
       const rows=invoke(cwd), values=Object.fromEntries(rows);
-      assert.equal(values.GH_CONFIG_DIR.replaceAll('/','\\'),profile);
+      assert.equal(values.GH_CONFIG_DIR,'');
       assert.deepEqual(rows.filter(([key])=>key==='arg').map(([,value])=>value),['--test-profile','--repo','other/project','','two words','a & b','!literal!','中文 😀','a"b','-?']);
       assert.equal(values.cwd,cwd); assert.equal(values.input,'native stdin 中文');
       assert.equal(values.GH_TOKEN,'fixture-explicit'); assert.equal(values.GITHUB_TOKEN,'fixture-github');
@@ -51,11 +49,9 @@ test('gh launcher selects the local main-worktree profile and preserves explicit
     const explicit=join(f.root,'explicit missing profile');
     assert.equal(Object.fromEntries(invoke(target,{GH_CONFIG_DIR:explicit})).GH_CONFIG_DIR,explicit);
     assert.equal(Object.fromEntries(invoke(f.root)).GH_CONFIG_DIR,'');
-    // Preparation checks and repairs the companion script as part of the launcher.
-    write(join(root,'gh.link.ps1'),'damaged');
-    assert.equal(shellAdapter(f.root,{action:'prepare',repositoryRoot:f.root,names:['gh'],checkOnly:true},{env:{PATH:''}}).status,1);
-    ok(prepare());
-    assert.equal(Object.fromEntries(invoke(target)).GH_CONFIG_DIR.replaceAll('/','\\'),profile);
+    assert.equal(existsSync(join(root,'gh.link.ps1')),false);
+    assert.doesNotMatch(readFileSync(link,'utf8'),/powershell|GH_CONFIG_DIR/i);
+    ok(shellAdapter(f.root,{action:'prepare',repositoryRoot:f.root,names:['gh'],checkOnly:true},{env:{PATH:''}}));
   } finally {f.dispose();}
 });
 
@@ -81,6 +77,7 @@ test('gh launcher discovers bound Git with empty PATH and refreshes after Git re
       assert.match(result.stdout,/--test-git\r?\ntwo words\r?\na & b\r?\n!literal!\r?\nGIT_EXEC_PATH=\r?\nforwarded stdin/);
       assert.match(result.stdout,/git version/);
       const calls=readFileSync(log,'utf8').trim().split(/\r?\n/);
+      assert.equal(calls.length,2,'Only gh and the Git command it requested should run');
       assert.equal(hash(calls.at(-1)),hash(git));
       if(previousGit) assert.ok(!calls.includes(previousGit));
       previousGit=git;

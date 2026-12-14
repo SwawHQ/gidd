@@ -15,6 +15,13 @@ export function documentHash(text) {
 
 export const issueText = ({ title, body }) => '# ' + title + '\n\n' + body;
 
+// A synced copy binds the task before workspace registration. Callers that
+// have resolved the remote must also verify the repository before using gh.
+export function verifyIssueBinding(saved, number, url) {
+  if (saved && (saved.number !== number || typeof saved.url !== 'string' || (url && saved.url.toLowerCase() !== url.toLowerCase())))
+    throw new Error('issue_binding_mismatch');
+}
+
 export function recordIssueCopy(directory, task, text) {
   const number = task.issue, url = task.delivery.remote.push.repository + '/issues/' + number;
   const sha256 = documentHash(text);

@@ -42,8 +42,8 @@ function writeConfiguration(path, text) {
 test('doctor catalog rejects malformed declarations before executing any checks', async () => {
   const f = fixture();
   try {
-    const catalogPath = join(f.root, 'doctor.toml'), ids = new Set(checkOrder);
-    assert.equal(parseCatalog(catalogText.replaceAll('\n', '\r\n'), ids).checks.size, checkOrder.length);
+    const catalogPath = join(f.root, 'doctor.toml'), ids = new Set([...checkOrder, 'folder.gidd.contract']);
+    assert.equal(parseCatalog(catalogText.replaceAll('\n', '\r\n'), ids).checks.size, ids.size);
     const invalid = [
       [catalogText.replace('schema_version = 1', 'schema_version = 2'), 'invalid_syntax'],
       [catalogText.replace('schema_version = 1', ''), 'invalid_schema'],
@@ -346,7 +346,10 @@ test('doctor combines independent checks once; offline never invokes network or 
     const scenario = (overrides = {}) => {
       const calls = [];
       return { calls, execute: async (exe, args, options) => {
-        if (args.includes('--get-url')) return success(args.at(-1));
+        if (args.includes('--get-url')) {
+          calls.push({ key: 'resolve', exe, args, options });
+          return success(args.at(-1));
+        }
         const key = args.includes('--git-common-dir') ? 'common' : args.includes('worktree') && args.includes('list') ? 'worktrees' : args[0] === '--version' ? exe === git ? 'git' : 'gh' :
           exe === gh && args[0] === 'config' ? 'account' : args[0] === 'auth' ? 'token' : args[0] === 'api' ? 'api' : args[0] === 'repo' ? 'gh_repo' : args.includes('--is-inside-work-tree') ? 'inside' :
           args.includes('--show-toplevel') ? 'root' : args.includes('--verify') ? 'head' :
@@ -356,6 +359,7 @@ test('doctor combines independent checks once; offline never invokes network or 
         calls.push({key,exe,args,options});
         assert.ok([git,gh].includes(exe),'Only bound executables');
         assert.ok(!args.some(x=>['login','switch','setup-git','push','fetch'].includes(x)));
+        if (key === 'url' && args.includes('--push') && overrides.pushUrl) return overrides.pushUrl;
         return overrides[key] || success({common:join(f.root,'.git'),worktrees:`worktree ${f.root}\0HEAD ${'a'.repeat(40)}\0branch refs/heads/main\0\0`,git:'git version 2.55.0.windows.5',gh:'gh version 2.98.0',api:'Octocat',account:'Octocat',token:'fixture-token',
           inside:'true',root:f.root,head:'a'.repeat(40),symbolic:'refs/heads/main',
           author:'Local Author <author@example.test> 1234567890 +0800',
@@ -508,6 +512,10 @@ test('doctor combines independent checks once; offline never invokes network or 
       'tool.gh').hint, 'Exact reason.');
     const partial = catalogText.replace('[checks."tool.js_runtime"]\nenabled = true\n', '');
     assert.equal(byId((await selection(partial)).result, 'tool.js_runtime').details.code, 'not_declared');
+    const accountSection = '[checks."' + accountId + '".reasons."account_token_unavailable"]';
+    const taskCommand = catalogText.replace(accountSection, accountSection + '\ncommands = ["task_gh_auth"]');
+    const noTask = await selection(taskCommand, { token: failed });
+    assert.equal(byId(noTask.result, accountId).commands, undefined, 'Do not render a command without its task number');
     // Selection and templates are reloaded per invocation and never mutate the registry.
     assert.equal((await selection(catalogText)).result.status, 'checks_passed');
     for(const key of ['api','read','gh_repo']) {
@@ -519,9 +527,10 @@ test('doctor combines independent checks once; offline never invokes network or 
         assert.ok(!failed.calls.some(c=>c.key==='gh_repo'));
       } else assert.equal(byId(r,urlId).details[key==='read'?'git_fetch_read':'gh_remote_read'].details.code,'process_timeout');
     }
-    for(const [login,status] of [['Other','mismatch'],['token=PRIVATE_TOKEN','failed'],['octocat','ready']]) {
+    for(const [login,status] of [['Other','ready'],['token=PRIVATE_TOKEN','failed'],['octocat','ready']]) {
       const r=await doctor(f.root,scenario({api:success(login)}));
       assert.equal(byId(r,accountId).status,status);assert.ok(!JSON.stringify(r).includes('PRIVATE_TOKEN'));
+      assert.equal(byId(r, accountId).details.source, 'gh_default');
       assert.equal(byId(r,urlId).details.git_fetch_read.status,'ready');
     }
     for(const text of ['bad JSON','{}','{"url":"https://github.com/other/repo"}']) {
@@ -562,10 +571,11 @@ test('doctor combines independent checks once; offline never invokes network or 
         assert.equal(byId(invalid, urlId).blocked_by, 'folder.git.remote');
         assert.ok(!sc.calls.some(call => ['account', 'token', 'api', 'gh_repo', 'read'].includes(call.key)));
       }
-      const cloud = scenario({ url: success('https://' + hostname + '/team/repo.git'), account: failed });
+      const cloud = scenario({ url: success('https://' + hostname + '/team/repo.git'), token: failed });
       const missing = await doctor(f.root, cloud);
       assert.equal(missing.status, 'needs_attention');
-      assert.equal(byId(missing, accountId).details.code, 'gh_auth_required');
+      assert.equal(byId(missing, accountId).details.code, 'account_token_unavailable');
+      assert.ok(!cloud.calls.some(call => call.key === 'account'));
       assert.equal(byId(missing, urlId).details.gh_remote_read.blocked_by, accountId);
     }
     const native = scenario({ url: success('https://git.example.test/team/repo.git'), account: failed });
@@ -587,6 +597,56 @@ test('doctor combines independent checks once; offline never invokes network or 
     const enterprise=scenario({url:success('git@github.example.test:owner/repo.git'),gh_repo:success('{"url":"https://github.example.test/owner/repo"}')});
     assert.equal(byId(await doctor(f.root,enterprise),accountId).details.hostname,'github.example.test');
     assert.equal(enterprise.calls.find(c=>c.key==='api').args[2],'github.example.test');
+    // A gh profile does not identify the host that issued an environment token.
+    process.env.GH_ENTERPRISE_TOKEN = 'fixture-enterprise';
+    process.env.GH_HOST = 'other.example.test';
+    const endpoint = { url: success('git@github.example.test:owner/repo.git'),
+      gh_repo: success('{"url":"https://github.example.test/owner/repo"}') };
+    const wrongHost = scenario(endpoint);
+    const refused = byId(await doctor(f.root, wrongHost), accountId);
+    assert.equal(refused.details.code, 'enterprise_token_host_mismatch');
+    assert.match(refused.hint, /GH_HOST/);
+    assert.ok(!wrongHost.calls.some(call => ['token', 'api', 'gh_repo'].includes(call.key)));
+    assert.equal(wrongHost.calls.find(call => call.key === 'account').options.env.GH_ENTERPRISE_TOKEN, undefined);
+    process.env.GH_HOST = 'github.example.test';
+    const explicit = scenario({ ...endpoint, account: failed });
+    assert.equal(byId(await doctor(f.root, explicit), accountId).status, 'ready');
+    assert.equal(explicit.calls.find(call => call.key === 'api').options.env.GH_ENTERPRISE_TOKEN, 'fixture-enterprise');
+    assert.ok(!explicit.calls.some(call => ['account', 'token'].includes(call.key)));
+    // Git can invoke gh as a credential helper independently of the API check.
+    const trusted = 'https://github.example.test/owner/repo.git', other = 'https://other.example.test/owner/repo.git';
+    process.env.GITHUB_ENTERPRISE_TOKEN = 'fixture-fallback';
+    process.env.GH_TOKEN = 'fixture-cloud';
+    for (const [host, fetch, push, allowFetch, allowPush] of [
+      ['GITHUB.EXAMPLE.TEST', trusted, other, true, false],
+      ['github.example.test', other, trusted, false, true],
+      [undefined, trusted, trusted, false, false],
+      ['github.example.test', 'https://github.example.test:8443/owner/repo.git', '../local', false, false],
+      ['github.com', 'https://github.com/owner/repo.git', other, false, false],
+    ]) {
+      if (host) process.env.GH_HOST = host;
+      else delete process.env.GH_HOST;
+      const sc = scenario({ url: success(fetch), pushUrl: success(push), gh_repo: endpoint.gh_repo });
+      const result = await doctor(f.root, sc);
+      if (push === other || !host) assert.equal(byId(result, accountId).details.code, 'enterprise_token_host_mismatch');
+      const probes = byId(result, urlId).details;
+      assert.equal(probes.git_fetch_read.status, 'ready');
+      assert.equal(probes.git_push_read.status, 'ready');
+      const reads = sc.calls.filter(call => call.args.includes('ls-remote'));
+      assert.deepEqual(reads.map(call => call.args[call.args.indexOf('--') + 1]), [fetch, fetch, push, push]);
+      for (const [i, { options: { env } }] of reads.entries()) {
+        const allowed = i < 2 ? allowFetch : allowPush;
+        assert.equal(env.GH_ENTERPRISE_TOKEN, allowed ? 'fixture-enterprise' : undefined);
+        assert.equal(env.GITHUB_ENTERPRISE_TOKEN, allowed ? 'fixture-fallback' : undefined);
+        assert.equal(env.GH_TOKEN, 'fixture-cloud');
+        assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+      }
+      assert.doesNotMatch(JSON.stringify(result), /fixture-(enterprise|fallback|cloud)/);
+    }
+    delete process.env.GH_TOKEN;
+    delete process.env.GITHUB_ENTERPRISE_TOKEN;
+    delete process.env.GH_HOST;
+    delete process.env.GH_ENTERPRISE_TOKEN;
     for (const [text, line] of [['invalid TOML', 1], ['schema_version = 1\n[github]\n', 2],
       ['schema_version = 1\n[tools]\n', 2], ['schema_version = 1\n[bootstrap]\n', 2], ['schema_version = 1\n[custom]\n', 2]]) {
       writeConfiguration(config,text);const sc=scenario(), r=await doctor(f.root,sc);
@@ -599,7 +659,9 @@ test('doctor combines independent checks once; offline never invokes network or 
     const noToken = scenario({ token: { ok: false, reason: 'command_failed', text: 'PRIVATE_TOKEN' } });
     const failedGh = await doctor(f.root, noToken);
     assert.equal(byId(failedGh, accountId).details.code, 'account_token_unavailable');
-    assert.match(byId(failedGh, accountId).hint, /gidd gh\.auth/);
+    assert.match(byId(failedGh, accountId).hint, /gidd gh auth login/);
+    assert.doesNotMatch(byId(failedGh, accountId).hint, /\.gh\.auth/);
+    assert.equal(byId(failedGh, accountId).commands, undefined);
     assert.equal(byId(failedGh, urlId).details.git_fetch_read.status, 'ready');
     assert.ok(!JSON.stringify(failedGh).includes('PRIVATE_TOKEN'));
     rmSync(config); const missing=await doctor(f.root,scenario());
@@ -615,9 +677,12 @@ test('doctor combines independent checks once; offline never invokes network or 
       schema: 'gidd.task/v1', target_branch: 'main', issue: 1, github_account: 'Octocat',
       contract: fixtureContract(f.root, mode, { number: 1 }), delivery: { mode, remote },
     });
-    const registered = await doctor(f.root, scenario({ url: success(repository), account: failed }));
+    const registered = await doctor(f.root, scenario({ url: success(repository), account: failed, token: failed }));
     assert.equal(byId(registered, 'folder.gidd.remote').status, 'ready');
-    assert.equal(byId(registered, accountId).details.code, 'gh_auth_required');
+    assert.equal(byId(registered, accountId).details.code, 'account_token_unavailable');
+    assert.doesNotMatch(byId(registered, accountId).hint, /\.gh\.auth|Octocat/);
+    const zh = await doctor(f.root, { ...scenario({ url: success(repository), token: failed }), lang: 'zh' });
+    assert.match(zh.checks.find(check => check.id === accountId).hint, /gidd gh auth login/);
   } finally {f.dispose();}
 });
 

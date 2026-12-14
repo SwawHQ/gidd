@@ -14,29 +14,38 @@ public static class WrapperGh {
             }
             return 0;
         }
-        if (Env("GIDD_AUTH_LOGIN") != "" && args.Length > 1) {
-            string profile = Path.Combine(Env("GH_CONFIG_DIR"), "hosts.yml");
-            if (args[0] == "auth" && args[1] == "login") {
-                if (Env("GH_PROMPT_DISABLED") != "1" || Env("GH_TOKEN") != "" || Env("GITHUB_TOKEN") != "") return 96;
-                Directory.CreateDirectory(Path.GetDirectoryName(profile));
-                File.WriteAllText(profile, Env("GIDD_AUTH_LOGIN"));
-                Console.WriteLine("fixture browser login progress"); return 0;
-            }
-            if (args[0] == "config" && args[1] == "get") {
-                if (!File.Exists(profile)) return 1;
-                Console.WriteLine(File.ReadAllText(profile)); return 0;
-            }
-        }
         if (args.Length > 1 && args[0] == "config" && args[1] == "get") { Console.WriteLine("Octocat"); return 0; }
+        // A test login updates only the simulated active user, outside GIDD task data.
+        string browserUser = Env("GIDD_TEST_BROWSER_USER");
+        string active = Path.Combine(Env("GH_CONFIG_DIR"), "active.txt");
+        if (browserUser != "" && args.Length > 1 && args[0] == "auth" && args[1] == "login") {
+            if (String.Join(" ", args) != "auth login --hostname " + Env("GH_HOST") + " --web --skip-ssh-key" ||
+                Env("GH_PROMPT_DISABLED") != "1" || Env("GH_TOKEN") + Env("GITHUB_TOKEN") +
+                Env("GH_ENTERPRISE_TOKEN") + Env("GITHUB_ENTERPRISE_TOKEN") != "") return 95;
+            Console.WriteLine("opening simulated browser");
+            if (browserUser == "cancel") return 130;
+            if (browserUser == "fail") return 1;
+            File.WriteAllText(active, browserUser);
+            return 0;
+        }
         if (args.Length > 1 && args[0] == "auth" && args[1] == "token") {
             // Token selection must ignore all inherited authentication tokens.
             foreach (string key in new[] {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"})
                 if (Env(key) != "") return 96;
             int userFlag = Array.IndexOf(args, "--user");
             string user = userFlag >= 0 ? args[userFlag + 1] : "Octocat";
+            if (browserUser != "") {
+                if (!File.Exists(active)) return 1;
+                if (userFlag < 0) user = File.ReadAllText(active);
+            }
             Console.WriteLine("fixture-" + user); return 0;
         }
         string token = Env("GH_TOKEN") + Env("GH_ENTERPRISE_TOKEN");
+        if (browserUser != "" && args.Length == 5 && args[0] == "repo" && args[1] == "view") {
+            if (!token.StartsWith("fixture-") || args[2] != "https://github.com/test/repo") return 97;
+            Console.WriteLine("{\"url\":\"https://github.com/test/repo\"}");
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "api" && Array.IndexOf(args, "user") >= 0) {
             if (!token.StartsWith("fixture-")) return 97;
             Console.WriteLine(token.Substring(8)); return 0;

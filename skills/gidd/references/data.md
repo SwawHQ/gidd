@@ -25,7 +25,6 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 ```text
 <目标仓库>.gidd/
 ├─ archive/               #已清理任务的合同快照
-├─ gh/                    #仓库专用的 gh 配置
 ├─ create-pending.json    #当前 Issue 创建请求及恢复记录
 ├─ storage.json           #目录归属和可复用工作树的资源记录
 ├─ tasks/<任务编号>/
@@ -126,13 +125,45 @@ PR 推送前，任务保存接收分支和待推送提交，上次确认的提�
 
 Before a PR push, the task records the receiving branch and intended commit. It keeps the last confirmed commit in `published_head`. After an interruption, retry `gidd <task-id>.push`. If it reports `delivery_push_unconfirmed`, verify the source of the branch update in the hosting service activity or push logs. Once you confirm that this task made the update, run `gidd <task-id>.push --confirm <full-commit-id>`. This confirms only that commit. Run the normal push again to publish later commits.
 
-任务账号记录只包含登录名。`gh/` 保存仓库的 gh 配置，由 `gh.auth` 创建，任务清理时保留。凭据由 gh 管理，不写入任务记录。
+### GitHub 账号与 Git 凭据 / GitHub accounts and Git credentials
 
-Task account records contain only login names. `gh.auth` creates `gh/` for repository-specific gh configuration; task cleanup retains it. gh manages credentials, which are not written to task records.
+要为任务 `001` 指定 GitHub 账号，请在 `<目标仓库>.gidd/tasks/001/contract.toml` 的 `[github]` 下填写 `account = "octocat"`，将 `octocat` 换成实际登录名。
 
-登录后可执行 `gidd gh.auth.git`，让本仓库 Git 的 HTTPS 操作使用该仓库的 gh 授权。它替换所选推送远端主机的仓库级凭据助手，关联工作树共用主仓库的账号配置。全局 Git 配置和提交署名保持原值；SSH 远端仍使用 SSH 授权。
+GIDD 沿用 gh 的配置目录，包括当前环境的 `GH_CONFIG_DIR` 设置。指定 `github.account` 时，GIDD 在内部调用 `gh auth token` 读取已保存的凭据，用 `--hostname` 指定主机，用 `--user` 指定合同账号。省略 `github.account` 时，GIDD 使用该主机的 gh 默认账号，优先使用环境为该主机提供的令牌。
 
-After login, run `gidd gh.auth.git` to use this repository's gh credentials for Git HTTPS operations. It replaces the repository-level credential helpers for the selected push remote's host. Linked worktrees share the main repository's account configuration. Global Git configuration and commit identity retain their values. SSH remotes continue to use SSH authentication.
+登记时，`state.json` 的 `github_account` 只保存核验过的登录名。后续访问 GitHub 时，GIDD 按同一规则选择账号，再核对登记的登录名。账号不一致时停止。任务记录不保存凭据。
+
+- `gidd 001.steps` 显示的账号信息只来自本地合同和登记记录，不联网核验。
+- `gidd 001.doctor` 检查合同和远端约定。对 GitHub 合同，它还会联网核验账号并检查能否读取仓库信息，不会发起登录。加上 `--offline` 可跳过联网检查。
+- `gidd 001.gh.auth` 先用已有凭据在线核验账号。核验通过后无需登录。缺少凭据时，按 gh 提示在浏览器中登录。GIDD 会核验刚登录的账号。若与合同或登记的登录名不符，命令报错。登录可能改变该主机的 gh 活动账号。
+
+使用 `GH_ENTERPRISE_TOKEN` 或 `GITHUB_ENTERPRISE_TOKEN` 时，请在当前终端将 `GH_HOST` 设为签发令牌的 GitHub Enterprise Server 主机名。若 `GH_HOST` 未设置或与远端主机不符，GIDD 会在发送令牌前停止。此检查不影响合同指定账号的已保存凭据。
+
+若环境令牌与任务账号冲突，GIDD 不会自动切换账号。请核对当前终端为该主机设置的令牌，再重试。
+
+运行 `gidd doctor` 可联网检查 gh 默认账号。账号检查的 `details.source` 用 `gh_default` 表示 gh 默认账号，用 `contract` 表示合同指定的账号。`gidd gh` 直接转发参数给 gh。运行 `gidd gh auth status` 查看登录状态，运行 `gidd gh auth login` 登录。
+
+Git 默认沿用自身的凭据配置（`git.credential_provider = "native"`）。仅当 GitHub 合同指定 `git.credential_provider = "gh"` 时，GIDD 才为该任务的 Git HTTPS 操作临时使用任务账号。此设置不改写仓库或全局 Git 凭据配置。SSH 始终沿用 Git 配置。
+
+To specify a GitHub account for task `001`, set `account = "octocat"` under `[github]` in `<repository>.gidd/tasks/001/contract.toml`. Replace `octocat` with your login name.
+
+GIDD uses the gh configuration directory and respects the caller's `GH_CONFIG_DIR` setting. If the contract specifies `github.account`, GIDD calls `gh auth token` internally to read saved credentials. It passes the host with `--hostname` and the contract account with `--user`. Otherwise it uses the default gh account for the host. An environment token for that host takes priority in this case.
+
+At registration, GIDD saves only the verified login name in `github_account` in `state.json`. Each subsequent GitHub operation selects the account by the same rule and stops if the login differs from the registered name. Task records contain no credentials.
+
+- `gidd 001.steps` shows account information from the local contract and registration record only. It does not verify the account online.
+- `gidd 001.doctor` checks the contract and remote settings. For GitHub contracts, it also verifies the account online and checks access to repository information. It never starts a sign-in. Add `--offline` to skip online checks.
+- `gidd 001.gh.auth` first verifies the account online with existing credentials. If verification succeeds, you do not need to sign in. If credentials are missing, follow the gh prompts to sign in through your browser. GIDD checks the account you just signed in with. The command fails if the login differs from the contract or registration record. Signing in can change the active gh account for that host.
+
+When using `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`, set `GH_HOST` in the current shell to the GitHub Enterprise Server hostname that issued the token. If `GH_HOST` is missing or differs from the remote host, GIDD stops before sending the token. This check does not affect saved credentials for an account named in the contract.
+
+If an environment token conflicts with the task account, GIDD does not switch accounts automatically. Check the token set for that host in the current shell before you retry.
+
+Run `gidd doctor` to check the default gh account online. The account check reports `details.source` as `gh_default` for the default gh account or `contract` for a named account. `gidd gh` passes arguments directly to gh. Run `gidd gh auth status` to check your sign-in status or `gidd gh auth login` to sign in.
+
+By default, Git uses its own credentials (`git.credential_provider = "native"`). Only a GitHub contract with `git.credential_provider = "gh"` uses the task account temporarily for Git HTTPS operations. This setting leaves the repository and global Git credential settings unchanged. SSH always uses the Git configuration.
+
+### 任务清理与恢复 / Task cleanup and recovery
 
 创建或登记 Issue 时，命令将标题和正文副本保存为 `tasks/<任务编号>/issue.md`。重复准备会保留已有副本；本地副本与 GitHub Issue 不会自动同步。本地任务目录中的 issue.md 保存已确认的发布内容。
 
@@ -150,9 +181,9 @@ After an interruption with a saved preparation intent, `<任务编号>.cleanup` 
 
 After delivery, successful `<任务编号>.cleanup` removes the Issue copy and temporary files and moves the task directory to archive with contract.toml. Task registration prunes snapshots archived more than 100 days ago. Dedicated worktrees and their release records remain available for inspection, removal or reuse. Cleanup retains the remote Issue; the caller removes drafts outside the numbered directory.
 
-登录账号或登记任务时，GIDD 按需创建数据目录和说明文件。已有配置和记录会保留。
+新建或登记任务时，GIDD 按需创建数据目录和说明文件。已有配置和记录会保留。
 
-GIDD creates the data directory and its notice when authorizing an account or registering a task. It retains existing configuration and records.
+GIDD creates the data directory and its notice as needed when creating or registering a task. It retains existing configuration and records.
 
 仓库改名、搬移或数据损坏时，根据诊断报告人工检查目录和 Git 关联。修复后，重新运行 `gidd doctor`。需要移除本地数据时，先阅读数据目录内的 `README.md`，按其中的安全移除步骤处理。
 

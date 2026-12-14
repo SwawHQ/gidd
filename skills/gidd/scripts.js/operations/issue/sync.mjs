@@ -5,18 +5,14 @@ import { usesIssuePull } from '../../shared/contract/steps.mjs';
 import { issueParts, isIssueTemplate } from '../../shared/local-tasks.mjs';
 import { resolveLanguage } from '../../shared/language.mjs';
 import { taskState, updateState } from '../../shared/task-directory.mjs';
-import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue } from '../../shared/issue-sync.mjs';
+import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue, verifyIssueBinding } from '../../shared/issue-sync.mjs';
 import { readIssue, patchIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
+import { pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
 import { remoteIdentity } from '../../shared/remote-binding.mjs';
 
 const reviewHint = '请复核变更后的需求和验收清单，判断是否需要调整开发计划或补做自验。';
-
-function verifyIssueBinding(saved, number, url) {
-  if (saved && (saved.number !== number || typeof saved.url !== 'string' || (url && saved.url.toLowerCase() !== url.toLowerCase())))
-    throw new Error('issue_binding_mismatch');
-}
 
 // A publish contract can also establish a common hash before registration.
 // Only a successful issue_pull, including an equal copy, starts the pull workflow.
@@ -102,19 +98,22 @@ export async function checkDeliveryIssue(directory, record, { localOnly, execute
 async function checkTaskIssue(directory, contract, { record, git, execute, signal, sync, transfer, confirm }) {
   const state = taskState(directory), saved = state.issue_sync;
   const number = contract.github?.issue?.number ?? state.issue;
-  if ((saved && saved.number !== number) || (state.issue && state.issue !== number))
-    throw new Error('issue_binding_mismatch');
+  verifyIssueBinding(saved, number);
+  if (state.issue && state.issue !== number) throw new Error('issue_binding_mismatch');
   if (!number && transfer) throw new Error('issue_binding_required');
   if (!number) return { status: 'unbound' };
   const pullOnly = usesIssuePull(contract);
   if (pullOnly && transfer === 'push') throw new Error('delivery_not_applicable');
   if (pullOnly && sync && !hasPulledIssue(saved)) pullRequired(directory);
   const repository = contract.target.repository;
-  const connection = await repositoryConnection(repository, { execute, signal, github: true,
-    record: record ?? { target_branch: contract.target.branch, contract, github_account: contract.github?.account,
-      delivery: { remote: remoteIdentity(await inspectContractRepository(contract, git)) } } });
-  const url = connection.target.repository + '/issues/' + number;
+  if (!record) {
+    const remote = remoteIdentity(await inspectContractRepository(contract, git));
+    const account = pendingIssueAccount(directory, { issue: number, remote });
+    record = { target_branch: contract.target.branch, contract, github_account: account, delivery: { remote } };
+  }
+  const url = record.delivery.remote.push.repository + '/issues/' + number;
   verifyIssueBinding(saved, number, url);
+  const connection = await repositoryConnection(repository, { execute, signal, github: true, record });
   const issue = await readIssue(connection, number, { document: true });
   if (transfer === 'pull') requireIssueBody(issue, url);
   if (!transfer && !sync && !issue.body.trim())

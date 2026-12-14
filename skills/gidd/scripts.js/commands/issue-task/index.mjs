@@ -15,6 +15,7 @@ export function parseIssueTaskArguments(route, args) {
     return { action: 'new', replaces: args[1] };
   const id = route.split('.')[0];
   if (!validTaskId(id)) fail('invalid_arguments');
+  if (route === id + '.gh.auth' && !args.length) return { action: 'gh.auth', taskId: id };
   if (route === id + '.issue.pull') {
     if (args.length && !(args.length === 2 && args[0] === '--confirm' && /^[a-f0-9]{64}$/.test(args[1]))) fail('invalid_arguments');
     return { action: 'issue.check', transfer: route.split('.')[2], taskId: id, confirm: args[1] };

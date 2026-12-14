@@ -2,9 +2,10 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd help en                                  #Show English help
   gidd help zh                                  #显示中文帮助
   gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
-  gidd doctor [--offline] [--lang zh|en]        #检查本地环境和远端访问，--offline 仅查本地
-  gidd gh.auth                                  #交互登录并选择本仓库的 GitHub 账号
-  gidd gh.auth.git                              #让本仓库 Git 的 HTTPS 操作使用 gh 授权
+  gidd doctor [--offline]                       #检查本地环境、远端访问和 gh 默认账号
+  gidd <任务编号>.doctor [--offline]            #检查任务合同、远端约定和 GitHub 账号
+  两条 doctor 命令均支持 --lang zh|en。--offline 仅查本地。
+
   gidd task.new [--replace <旧任务编号>]        #新建任务，或取得旧任务的待接替目录
   gidd task.new.helper                          #查看近期合同和可用模板目录
   gidd task [--issue <编号> | --pr <编号>]      #列出当前任务，可按已登记的 Issue 或 PR 编号筛选
@@ -12,6 +13,7 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
   gidd <任务编号>                               #查看任务和工作区的本地状态
   gidd <任务编号>.steps                         #只读检查本地 issue.md，列出合同步骤、授权和命令
+  gidd <任务编号>.gh.auth                       #按合同核验 GitHub 账号，缺少凭据时登录
   gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
   gidd <任务编号>.workspace.prepare             #按任务合同准备工作区
   gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地
@@ -28,12 +30,12 @@ GIDD（Windows x64 / PowerShell 5.1）
 
   gidd git [参数...]                            #运行已准备的 Git
   gidd gh [参数...]                             #运行已准备的 GitHub CLI
+  gidd gh auth login                            #登录 GitHub 账号
+  gidd gh auth status                           #查看 GitHub 登录状态
   gidd bun [参数...]                            #运行已准备的 Bun
   gidd node [参数...]                           #运行已准备的 Node.js
   gidd git remote add for.swaw.gidd <url>       #为 GIDD 添加专用远端
 
-当前仓库设置（在仓库目录执行）：
-  HTTPS 授权与提交署名分别设置。以下清理命令以 github.com 为例。
-  gidd git config --local user.name "<姓名>"            #设置本仓库的提交姓名
-  gidd git config --local user.email "<邮箱>"           #设置本仓库的提交邮箱
-  gidd git config --local --unset-all credential.https://github.com.helper  #清理本仓库的 GitHub 凭据助手
+当前仓库的提交署名（在仓库目录执行）：
+  gidd git config --local user.name "<姓名>"    #设置本仓库的提交姓名
+  gidd git config --local user.email "<邮箱>"   #设置本仓库的提交邮箱

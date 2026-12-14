@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
+import { issueDocument } from './local-tasks.mjs';
+import { sameRemoteBinding } from './remote-binding.mjs';
 import { atomicWrite, readJson, samePath } from './managed-storage.mjs';
 import { validTask } from './task-records.mjs';
 
@@ -31,6 +33,37 @@ export function readCreatePending(storage) {
   try { record = readJson(path, maxRecordBytes); } catch { fail(); }
   if (!validRecord(record)) fail();
   return record;
+}
+function creationForTask(directory) {
+  const pending = readCreatePending({ path: dirname(dirname(directory)) });
+  if (pending && samePath(pending.source, join(directory, 'contract.toml'))) return pending;
+}
+export function assertNoIssueBinding(directory, state) {
+  if (state.issue || state.issue_sync || creationForTask(directory)) throw new Error('issue_binding_mismatch');
+}
+function pendingIssueTask(directory, issue, sha256) {
+  const pending = creationForTask(directory);
+  if (!pending) return;
+  // A lost response permits manual numbering. A confirmed response fixes the number.
+  if (pending.phase === 'creating') return pending.task;
+  if (pending.phase === 'created') {
+    // Editing the contract cannot change the owner or destination of a completed POST.
+    if (issue !== undefined && pending.task.issue !== issue) throw Object.assign(new Error('issue_binding_mismatch'), {
+      details: { expected_issue: pending.task.issue, actual_issue: issue },
+    });
+    return pending.task;
+  }
+  // Before POST, editing either file starts a fresh request.
+  if (pending.phase === 'planned' && !issue && pending.sha256 === sha256 &&
+      pending.document.hash === issueDocument(directory).hash) return pending.task;
+}
+// An interrupted request binds the login and the repository together. Check
+// the destination before trying credentials, including after manual numbering.
+export function pendingIssueAccount(directory, { issue, remote, sha256 }) {
+  const task = pendingIssueTask(directory, issue, sha256);
+  if (!task) return;
+  if (!sameRemoteBinding(task.delivery.remote, remote)) throw new Error('delivery_remote_changed');
+  return task.github_account;
 }
 export function saveCreatePending(storage, record) {
   if (!validRecord(record)) fail();

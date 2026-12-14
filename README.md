@@ -27,7 +27,7 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 npx skills add SwawHQ/gidd --skill gidd
 ```
 
-
+首次使用时请先准备工具并运行 `gidd doctor --offline`。如何检查和安装更新、保留本地修改，见[安装与更新](skills/gidd/references/install.md)。
 
 ## 使用
 
@@ -47,15 +47,19 @@ GIDD 会引导 Agent：
 
 可在合同里单独授权每个步骤，决定是否让 Agent 自动执行。合并、推送和同步任务目标分支时的错误处理也可单独授权。不同合同模板约定的步骤不尽相同，有的先编写本地需求，有的先从已有 GitHub Issue 拉取需求（便于多种 Agent 协作，各自负责不同的部分）
 
+### GitHub 任务账号
+
+要为任务 `001` 指定 GitHub 账号，请在 `<目标仓库>.gidd/tasks/001/contract.toml` 的 `[github]` 下填写 `account = "octocat"`，将 `octocat` 换成实际登录名。省略 `account` 时使用该主机的 gh 默认账号。
+
+运行 `gidd 001.gh.auth` 在线核验账号。缺少凭据时，按 gh 提示在浏览器中登录。登录可能改变该主机的 gh 活动账号。只想核验账号和检查能否读取仓库信息时，运行 `gidd 001.doctor`。详见[GitHub 账号与 Git 凭据](skills/gidd/references/data.md#github-账号与-git-凭据--github-accounts-and-git-credentials)。
+
 ### 特性
 
-使用的 gh 账号随仓库绑定，因此每个仓库可能会需要做一次 gh 授权。
-
-gh 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
+配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
 
 git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
 
-## 合同模板
+## 已提供的合同模板
 
 运行 `gidd task.new.helper` 可查看近期任务合同和[内置合同模板目录](skills/gidd/references/contract/)。
 
@@ -74,7 +78,7 @@ github-issue.pull.merge-push.toml      #从 GitHub Issue 拉取需求，在专�
 github-issue.pull.pr-merge.toml        #从 GitHub Issue 拉取需求，在专用工作区开发，通过 PR 合并
 ```
 
-## 内置命令
+## 已提供的内置命令
 
 ```text
 gidd> .agents/skills/gidd/gidd help zh
@@ -82,9 +86,10 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd help en                                  #Show English help
   gidd help zh                                  #显示中文帮助
   gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
-  gidd doctor [--offline] [--lang zh|en]        #检查本地环境和远端访问，--offline 仅查本地
-  gidd gh.auth                                  #交互登录并选择本仓库的 GitHub 账号
-  gidd gh.auth.git                              #让本仓库 Git 的 HTTPS 操作使用 gh 授权
+  gidd doctor [--offline]                       #检查本地环境、远端访问和 gh 默认账号
+  gidd <任务编号>.doctor [--offline]            #检查任务合同、远端约定和 GitHub 账号
+  两条 doctor 命令均支持 --lang zh|en。--offline 仅查本地。
+
   gidd task.new [--replace <旧任务编号>]        #新建任务，或取得旧任务的待接替目录
   gidd task.new.helper                          #查看近期合同和可用模板目录
   gidd task [--issue <编号> | --pr <编号>]      #列出当前任务，可按已登记的 Issue 或 PR 编号筛选
@@ -92,6 +97,7 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
   gidd <任务编号>                               #查看任务和工作区的本地状态
   gidd <任务编号>.steps                         #只读检查本地 issue.md，列出合同步骤、授权和命令
+  gidd <任务编号>.gh.auth                       #按合同核验 GitHub 账号，缺少凭据时登录
   gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
   gidd <任务编号>.workspace.prepare             #按任务合同准备工作区
   gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地
@@ -108,15 +114,15 @@ GIDD（Windows x64 / PowerShell 5.1）
 
   gidd git [参数...]                            #运行已准备的 Git
   gidd gh [参数...]                             #运行已准备的 GitHub CLI
+  gidd gh auth login                            #登录 GitHub 账号
+  gidd gh auth status                           #查看 GitHub 登录状态
   gidd bun [参数...]                            #运行已准备的 Bun
   gidd node [参数...]                           #运行已准备的 Node.js
   gidd git remote add for.swaw.gidd <url>       #为 GIDD 添加专用远端
 
-当前仓库设置（在仓库目录执行）：
-  HTTPS 授权与提交署名分别设置。以下清理命令以 github.com 为例。
-  gidd git config --local user.name "<姓名>"            #设置本仓库的提交姓名
-  gidd git config --local user.email "<邮箱>"           #设置本仓库的提交邮箱
-  gidd git config --local --unset-all credential.https://github.com.helper  #清理本仓库的 GitHub 凭据助手
+当前仓库的提交署名（在仓库目录执行）：
+  gidd git config --local user.name "<姓名>"    #设置本仓库的提交姓名
+  gidd git config --local user.email "<邮箱>"   #设置本仓库的提交邮箱
 ```
 
 ```text

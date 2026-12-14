@@ -11,7 +11,7 @@
         "gh"
       ],
       "default": "native",
-      "description": "省略或选 native 时沿用 Git 的凭据配置。选 gh 时，本任务的 HTTPS 操作使用任务选定的 GitHub 账号，SSH 仍沿用 Git 配置。",
+      "description": "默认值 native 沿用 Git 的凭据配置。仅 GitHub 合同可选 gh，让本任务的 Git HTTPS 操作临时使用任务选定的 GitHub 账号。SSH 始终沿用 Git 配置。",
       "examples": [
         "gh"
       ]

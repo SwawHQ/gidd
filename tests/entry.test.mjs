@@ -532,8 +532,8 @@ test('installed shell entry provides help and doctor reuse a PATH runtime withou
     for (const language of ['en', 'zh']) {
       help[language] = ok(s.invoke(['help', language])).stdout;
       assert.equal(help[language].trim(), readFileSync(join(s.skill, 'references/gidd.help.' + (language === 'zh' ? 'zh-CN' : 'en') + '.md'), 'utf8').trim());
-      assert.match(help[language], /gidd gh\.auth/);
-      assert.doesNotMatch(help[language], /gidd auth\b/);
+      assert.match(help[language], /gidd gh auth login\b/);
+      assert.doesNotMatch(help[language], /gidd (?:gh\.)?auth\b/);
     }
     assert.match(help.zh, /^GIDD（Windows x64/);
     assert.match(help.en, /GIDD \(Windows x64/);

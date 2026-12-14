@@ -1,9 +1,10 @@
 import { fixtureContract } from './support/task-contract.mjs';
+import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { test } from 'node:test';
 import { repositoryCommandContext } from '../skills/gidd/scripts.js/shared/repository-command.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../skills/gidd/scripts.js/commands/issue-task/index.mjs';
-import { parseGhArguments, ghCommand } from '../skills/gidd/scripts.js/commands/gh/index.mjs';
 import { repositoryConnection } from '../skills/gidd/scripts.js/shared/repository-remote.mjs';
+import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
 import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
 import { readTasks, validTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { assert, existsSync, join, readFileSync, until, write } from './support/helpers.mjs';
@@ -89,28 +90,84 @@ test('task records require delivery and reject the retired field', () => {
   assert.equal(validTask({ ...task, workflow: delivery }), false);
 });
 
-test('repository authorization shares the target profile from a linked worktree and preserves task records', async (t) => {
+test('a named task uses the caller gh configuration and ignores environment tokens in a linked worktree', async (t) => {
   const s = installation(t);
   try {
-    const prepared = await s.command('workspace', ['8']);
+    process.env.GH_CONFIG_DIR = join(s.root, 'caller gh');
+    process.env.GITHUB_TOKEN = 'ignored-token';
+    const file = join(s.root, 'named', 'contract.toml');
+    const contract = fixtureContract(s.target, 'github-issue.merge-push', { number: 8 });
+    contract.github.account = 'Tester';
+    write(file, stringify(contract));
+    const prepared = await s.prepareContract(file);
     const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), before = readFileSync(state, 'utf8');
+    assert.equal(prepared.github_account, 'tester');
+    assert.doesNotMatch(before, /fixture-token|ignored-token/);
     s.native(['remote', 'add', 'other', 'https://github.example.test/other/repo']);
     s.native(['config', 'branch.gidd-issue-8.pushRemote', 'other']);
     const configBefore = readFileSync(join(s.target, '.git/config'), 'utf8');
-    const report = await s.track(ghCommand(prepared.workspace.path, { action: 'auth' }, {
-      execute: s.execute, cwd: prepared.workspace.path, signal: s.signal,
-      login: async (exe, args, options) => {
-        assert.equal(args[args.indexOf('--hostname') + 1], 'github.com');
-        assert.equal(options.env.GH_CONFIG_DIR, join(s.target + '.gidd', 'gh'));
-        write(join(options.env.GH_CONFIG_DIR, 'hosts.yml'), 'repository profile fixture');
-        return 0;
-      },
-    }));
-    assert.equal(report.github.account, 'tester');
-    assert.equal(report.github.config_directory, join(s.target + '.gidd', 'gh'));
-    assert.equal(report.issue, undefined);
+    s.control.calls.length = 0;
+    await s.invoke('issue.check', ['8'], prepared.workspace.path);
+    assert.deepEqual(s.control.calls.filter(args => args[0] === 'auth'),
+      [['auth', 'token', '--hostname', 'github.com', '--user', 'Tester']]);
+    assert.equal(existsSync(join(s.target + '.gidd', 'gh')), false);
     assert.equal(readFileSync(state, 'utf8'), before);
     assert.equal(readFileSync(join(s.target, '.git/config'), 'utf8'), configBefore);
+  } finally { await s.dispose(); }
+});
+
+test('gh HTTPS transports reuse only the verified caller token for the selected host', async t => {
+  const s = installation(t);
+  try {
+    process.env.GITHUB_TOKEN = 'caller-cloud';
+    process.env.GITHUB_ENTERPRISE_TOKEN = 'caller-enterprise';
+    process.env.GH_HOST = 'github.example.test';
+    for (const [host, name, token] of [['github.com', 'GH_TOKEN', 'caller-cloud'],
+      ['github.example.test', 'GH_ENTERPRISE_TOKEN', 'caller-enterprise']]) {
+      const repository = 'https://' + host + '/test/repo';
+      s.native(['remote', 'set-url', 'origin', repository + '.git']);
+      const record = { contract: { git: { credential_provider: 'gh' } }, github_account: 'Tester',
+        target_branch: 'main', delivery: { remote: { fetch: { repository, branch: 'main' }, push: { repository } } } };
+      let verified = false, filled = false;
+      s.control.intercept = async (exe, args, { env }) => {
+        const tokenKeys = Object.keys(env).filter(key => /^(GH|GITHUB)(_ENTERPRISE)?_TOKEN$/i.test(key));
+        if (exe !== process.execPath && !args.includes('ls-remote')) {
+          assert.deepEqual(tokenKeys, []);
+          return;
+        }
+        assert.deepEqual(tokenKeys, [name]);
+        assert.equal(env[name], token);
+        assert.ok(!args.join(' ').includes(token));
+        if (exe === process.execPath) {
+          assert.ok(args[0] === 'api' && args.includes('user'));
+          verified = true;
+          return { ok: true, text: s.control.account ?? 'tester' };
+        }
+        assert.ok(verified);
+        const result = await runCommand(s.git, [...args.slice(0, args.indexOf('-C')), 'credential', 'fill'],
+          { cwd: s.root, env, input: 'protocol=https\nhost=' + host + '\n\n', signal: s.signal });
+        assert.equal(result.ok, true);
+        assert.match(result.text, /username=tester/);
+        assert.ok(result.text.includes('password=' + token));
+        filled = true;
+        return { ok: true, text: '' };
+      };
+      const connect = () => repositoryConnection(s.target, { record, execute: s.execute, signal: s.signal });
+      if (name === 'GH_ENTERPRISE_TOKEN') {
+        process.env.GH_HOST = 'gh.company.test';
+        await assert.rejects((await connect()).branchHead('main'), /enterprise_token_host_mismatch/);
+        assert.equal(verified, false);
+        assert.equal(filled, false);
+        process.env.GH_HOST = host;
+      }
+      assert.equal(await (await connect()).branchHead('main'), null);
+      assert.ok(filled);
+      filled = false;
+      s.control.account = 'another';
+      await assert.rejects((await connect()).branchHead('main'), /unexpected_account/);
+      assert.equal(filled, false);
+      s.control.account = undefined;
+    }
   } finally { await s.dispose(); }
 });
 
@@ -187,8 +244,6 @@ test('Issue task routes accept numbered commands and reject other command domain
   assert.throws(() => parseIssueTaskArguments('007.workspace', []), /invalid_arguments/);
   assert.deepEqual(parseIssueTaskArguments('007', []), { action: 'status', taskId: '007', args: [] });
   assert.equal(parseIssueTaskArguments('1000.steps', []).taskId, '1000');
-  assert.throws(() => parseGhArguments('007', []), /invalid_arguments/);
-  assert.throws(() => parseGhArguments('issue', []), /invalid_arguments/);
   for (const flag of ['--merge', '--squash', '--rebase'])
     assert.throws(() => parseIssueTaskArguments('007.merge', [flag]), /invalid_arguments/);
   assert.throws(() => parseIssueTaskArguments('007.merge', ['--restart']), /invalid_arguments/);
@@ -208,31 +263,31 @@ test('Issue task routes accept numbered commands and reject other command domain
   ]) assert.throws(() => parseIssueTaskArguments(route, args), /invalid_arguments/);
 });
 
-test('task contracts and accounts remain independent of later selections and active gh accounts', async (t) => {
+test('a changed default login blocks remote actions without selecting credentials by recorded login', async (t) => {
   const s = installation(t);
   try {
     const registered = await s.command('workspace', ['8', 'github-issue.merge-push']);
     assert.equal(registered.github_account, 'tester');
     const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), original = readFileSync(state, 'utf8');
-    s.control.intercept = (exe, args, options) => {
-      if (exe !== process.execPath) return;
-      if (args[0] === 'config') return { ok: true, text: 'another' };
-      if (args[0] === 'auth') return { ok: true, text: args.at(-1) === 'tester' ? 'fixture-token' : 'another-token' };
-      if (args.includes('user')) return { ok: true, text: options.env.GH_TOKEN === 'fixture-token' ? 'tester' : 'another' };
-      // Fixture API accepts either authenticated identity.
-      if (options.env.GH_TOKEN === 'another-token') options.env.GH_TOKEN = 'fixture-token';
-    };
+    s.control.account = 'another';
     const second = await s.create('3', 'github-issue.pr-merge');
     assert.equal(second.github_account, 'another');
     assert.equal(readFileSync(state, 'utf8'), original);
     assert.equal((await s.invoke('status', ['8'])).github_account, 'tester');
     s.control.calls.length = 0;
+    const plan = await s.invoke('steps', ['8']);
+    assert.deepEqual(plan.github, { source: 'gh_default', recorded_account: 'tester', hint: plan.github.hint });
+    assert.deepEqual(plan.git, { credential_provider: 'native' });
+    assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])));
     const prepared = await s.command('workspace', ['8']);
     assert.equal(prepared.workspace.delivery_mode, 'github-issue.merge-push');
     assert.ok(s.control.calls.every(args => args[0] !== 'auth'));
-    s.control.intercept = (exe, args) => exe === process.execPath && args.includes('user') ? { ok: true, text: 'another' } : undefined;
     await assert.rejects(s.command('close-issue', ['8']), /unexpected_account/);
+    assert.deepEqual(s.control.calls.filter(args => args[0] === 'auth'), [['auth', 'token', '--hostname', 'github.com']]);
+    assert.ok(s.control.calls.every(args => args[0] !== 'api' || args.includes('user')));
     assert.equal(JSON.parse(readFileSync(state)).github_account, 'tester');
+    s.control.account = 'TESTER';
+    assert.equal((await s.invoke('issue.check', ['8'])).issue_sync.status, 'equal');
     await s.command('cleanup', ['8']);
   } finally { await s.dispose(); }
 });

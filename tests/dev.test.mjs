@@ -26,7 +26,7 @@ test('test command executes every suite and rejects failures or premature zero e
     write(join(f.root,'dev/node-test.cjs'),readFileSync(join(repo,'dev/node-test.cjs'),'utf8'));
     for (const name of ['test-process.mjs', 'test-process.cs', 'compile-test-process.ps1'])
       write(join(f.root, 'dev', name), readFileSync(join(repo, 'dev', name), 'utf8'));
-    const suites = ['doctor','setup','process','dev','skill','config','remotes','github','execution','entry','repository-entry','task-contract','contract-registration','worktree','repository-auth','issues','gh','issue','issue-task','issue-task-create','issue-task-prepare','issue-task-delivery','issue-task-merge','data','init'];
+    const suites = ['doctor','task-doctor','setup','process','dev','skill','config','remotes','github','execution','entry','repository-entry','task-contract','contract-registration','worktree','issues','gh','issue','issue-task','issue-task-create','issue-task-prepare','issue-task-delivery','issue-task-merge','data','init'];
     for (const suite of suites) {
       const marker=join(f.root,`${suite}.ran`);
       write(join(f.root,`tests/${suite}.test.mjs`),
@@ -42,7 +42,8 @@ test('test command executes every suite and rejects failures or premature zero e
       assert.equal(existsSync(join(f.root,`${suite}.ran`)),true,`${suite} must actually execute, including after a failure`);
     }
     const selected=ok(run(process.execPath,[runner,'.test','doctor']));
-    assert.match(selected.stdout,/Suite summary: 1 passed, 0 failed/);
+    assert.match(selected.stdout,/Suite summary: 2 passed, 0 failed/);
+    assert.match(selected.stdout,/PASS tests\/task-doctor\.test\.mjs/);
     assert.doesNotMatch(selected.stdout,/Rerun \(PowerShell\):/);
     const tasks = ok(run(process.execPath, [runner, '.test', 'issue-task']));
     assert.match(tasks.stdout, /Suite summary: 5 passed, 0 failed/);
@@ -60,7 +61,9 @@ test('test command executes every suite and rejects failures or premature zero e
     const timedOut = run(process.execPath, [runner, '.test', 'doctor'], { env: { GIDD_TEST_SUITE_TIMEOUT_MS: '1500' } });
     assert.equal(timedOut.status, 1);
     assert.match(timedOut.stderr, /Test command timed out/);
-    assert.match(timedOut.stdout, /Suite summary: 0 passed, 1 failed/);
+    assert.match(timedOut.stdout, /FAIL tests\/doctor\.test\.mjs/);
+    assert.match(timedOut.stdout, /PASS tests\/task-doctor\.test\.mjs/);
+    assert.match(timedOut.stdout, /Suite summary: 1 passed, 1 failed/);
     const pid = Number(readFileSync(locked + '.pid', 'utf8'));
     assert.throws(() => process.kill(pid, 0), 'Timed-out suites must not leave their descendants');
   } finally { f.dispose(); }

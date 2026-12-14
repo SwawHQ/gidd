@@ -43,6 +43,16 @@
 
 `push_from` 选择本地推送来源。`git.push_branch` 选择远端接收分支。例如，工作分支合入 `main` 后将 `main` 推送至远端的 `release` 分支，合同使用 `push_from = "target"` 和 `git.push_branch = "release"`。
 
+## GitHub 账号与 Git 凭据
+
+GitHub 任务每次按合同的 `github.account` 选择账号（`source = "contract"`）。省略时使用 gh 默认账号（`source = "gh_default"`）。登记时将核验过的登录名写入 `state.json` 的 `github_account`。后续操作只用该字段核对身份，账号不一致时停止。
+
+`.steps` 只显示合同约定和已登记的账号信息。`gidd doctor` 检查 gh 默认账号。`gidd <任务编号>.doctor` 检查任务合同和远端约定。对 GitHub 合同，联网时还要核验任务账号并通过 GitHub API 读取仓库信息。诊断不发起登录。
+
+`gidd <任务编号>.gh.auth` 独立于合同步骤。它沿用 gh 的配置，优先在线核验已有凭据。缺少凭据时才引导用户在浏览器中登录，随后核验刚登录的账号。登录名与合同或登记记录不符时停止。登录可能改变该主机的 gh 活动账号。环境令牌冲突时不自动切换账号。
+
+`git.credential_provider` 默认为 `native`。仅 GitHub 合同选用 `gh` 时，Git HTTPS 操作才在当前进程中临时使用任务账号。保留仓库和全局 Git 配置。SSH 沿用 Git 配置。
+
 ## GitHub Issue 的创建、关联和同步
 
 [操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。

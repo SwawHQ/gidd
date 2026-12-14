@@ -1,9 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { runAttachedCommand } from '../../shared/attached-process.mjs';
-import { withoutEnvironment } from '../../shared/execution-env.mjs';
-import { parseList } from '../../shared/git-worktrees.mjs';
 import { skillPath } from '../../shared/paths.mjs';
 import { withSignals } from '../../shared/signals.mjs';
 import { managedExecutable, readConfigurationText, toolsRoot } from '../../shared/storage.mjs';
@@ -40,31 +36,12 @@ function readLauncher(tool) {
     git: tool === 'gh' ? launcherPath(root, text, 'GIDD_GH_GIT', 'git') : undefined };
 }
 
-function ghEnvironment(git) {
-  let env = toolEnvironment(git);
-  if (Object.entries(env).some(([key, value]) => key.toUpperCase() === 'GH_CONFIG_DIR' && value)) return env;
-  try {
-    // Match gh.link.cmd discovery, including the caller's Git environment.
-    const result = spawnSync(git, ['worktree', 'list', '--porcelain', '-z'], {
-      env, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000,
-    });
-    const main = result.status === 0 ? parseList(result.stdout)[0] : undefined;
-    if (main?.path && !main.bare) {
-      const profile = join(main.path + '.gidd', 'gh');
-      if (statSync(profile, { throwIfNoEntry: false })?.isDirectory()) {
-        env = { ...withoutEnvironment(env, ['GH_CONFIG_DIR']), GH_CONFIG_DIR: profile };
-      }
-    }
-  } catch { /* Optional discovery keeps gh defaults outside a readable worktree. */ }
-  return env;
-}
-
 export async function runTool(tool, args) {
   try {
     if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('unsupported_platform');
     return await withSignals(signal => {
       const { executable, git } = readLauncher(tool);
-      return runAttachedCommand(executable, args, { signal, env: git ? ghEnvironment(git) : process.env });
+      return runAttachedCommand(executable, args, { signal, env: git ? toolEnvironment(git) : process.env });
     });
   } catch (error) {
     const reason = /^(?:tool_launcher_(?:missing|invalid):(?:git|gh|bun|node)|unsupported_platform|process_start_failed)$/.test(error.message)

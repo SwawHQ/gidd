@@ -10,5 +10,8 @@ while IFS= read -r line && test -n "$line"; do
     esac
 done
 test "$protocol" = https && test "$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')" = "$2" || exit 0
-token=$("$1" auth token --hostname "$2" --user "$3") || exit 1
+token=${GH_TOKEN:-$GH_ENTERPRISE_TOKEN}
+if test -z "$token"; then
+    token=$("$1" auth token --hostname "$2" --user "$3") || exit 1
+fi
 printf 'username=%s\npassword=%s\n' "$3" "$token"

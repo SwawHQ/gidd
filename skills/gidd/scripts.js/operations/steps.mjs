@@ -119,6 +119,22 @@ function stepsHint({ format, changed }, first, { id, sync, english }) {
     '若内容已齐但尚未确认，按 issue_confirm 核对。按合同顺序和各步的检查、授权约定继续。';
 }
 
+function credentialSummary(contract, { mode, recordedAccount }, id, english) {
+  if (!mode.startsWith('github-issue.')) return {};
+  const account = contract.github?.account;
+  return {
+    github: {
+      source: account ? 'contract' : 'gh_default',
+      ...(account && { account }),
+      ...(recordedAccount && { recorded_account: recordedAccount }),
+      hint: english
+        ? `Run gidd ${id}.doctor to verify the GitHub account. If you need to sign in, run gidd ${id}.gh.auth.`
+        : `运行 gidd ${id}.doctor 核验 GitHub 账号。需登录时，运行 gidd ${id}.gh.auth。`,
+    },
+    git: { credential_provider: contract.git?.credential_provider ?? 'native' },
+  };
+}
+
 export function taskSteps(directory, contract, { issue_sync, baseline }, display) {
   const id = basename(directory);
   const english = resolveLanguage() === 'en';
@@ -127,6 +143,7 @@ export function taskSteps(directory, contract, { issue_sync, baseline }, display
   const note = 'gidd ' + id + '.note';
   return {
     hint: stepsHint(document, steps[0], { id, sync: issue_sync, english }),
+    ...credentialSummary(contract, display, id, english),
     issue_format: document.format, ...(issue_sync && { issue_sync }), steps_prompt: contract.steps_prompt, steps,
     notes: { hint: english ? 'Read notes with ' + note + ' or append one with ' + note + ' "<text>".'
       : '用 ' + note + ' 查看笔记，用 ' + note + ' "<text>" 追加笔记。' },

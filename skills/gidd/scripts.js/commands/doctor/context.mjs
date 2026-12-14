@@ -10,7 +10,7 @@ import { inspectWorktree } from './shared/worktree.mjs';
 import { inspectAccount } from './shared/account.mjs';
 import { check, safeReason } from './shared/result.mjs';
 
-export function createContext(target, { offline, fixedRepository, execute, catalog, lang }, entries) {
+export function createContext(target, { offline, fixedRepository, execute, catalog, lang, taskId }, entries) {
   if (target !== undefined && (!target || !isAbsolute(target))) throw new Error('repository_must_be_absolute');
   target = target === undefined ? null : resolve(target);
   let configRoot, targetExists = false, targetError;
@@ -31,7 +31,7 @@ export function createContext(target, { offline, fixedRepository, execute, catal
     return reason ? check(id, 'not_checked', reason) : null;
   };
   const context = {
-    target, configRoot, targetExists, targetError, offline, fixedRepository, execute, catalog, lang,
+    target, configRoot, targetExists, targetError, offline, fixedRepository, execute, catalog, lang, taskId, skipped,
     // Populated only by folder.gidd. Account checks reuse validated registrations.
     githubHosts: new Set(),
     configuration: () => memo('configuration', () => {
@@ -48,6 +48,7 @@ export function createContext(target, { offline, fixedRepository, execute, catal
       return result ? { result, env: (await context.environment()).env } : inspectAccount(context);
     }),
     apiTarget: () => memo('apiTarget', async () => {
+      if (taskId !== undefined) return context.taskTarget;
       const remote = await context.run('folder.git.remote');
       return remote.status === 'ready' && remote.details.push.repository ? remoteTarget(remote.details) : null;
     }),

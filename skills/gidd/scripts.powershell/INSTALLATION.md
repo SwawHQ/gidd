@@ -7,7 +7,6 @@ Run `tools.ensure.cmd --help` for more usage information.
 
 - `bun/`, `node/`, `gh/`, `git/`: Downloaded tools and related information.
 - `bun.link.cmd`, `node.link.cmd`, `git.link.cmd`, `gh.link.cmd`: Independent tool launchers.
-- `gh.link.ps1`: Local repository configuration discovery for `gh.link.cmd` when Git is prepared.
 - `tool-bindings.json`: Git/gh bindings for GIDD commands.
 - `config.toml`: Optional user language preference, shared by all repositories.
 - `.cache/`: Data related to downloads, locking, recovery, etc.

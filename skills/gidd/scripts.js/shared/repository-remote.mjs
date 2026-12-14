@@ -1,12 +1,9 @@
 import { boundExecutor, boundTools } from './bindings.mjs';
 import { resolveRemoteBinding, remoteTarget, verifyRemoteBinding, sameRemoteBinding } from './remote-binding.mjs';
-import { selectRepositoryAccount } from './repository-auth.mjs';
-import { locateStorage } from './managed-storage.mjs';
-import { toolEnvironment } from './tools.mjs';
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { toolsRoot } from './storage.mjs';
 import { remoteAddress } from './config.mjs';
-import { githubEnvironment } from './execution-env.mjs';
+import { githubEnvironment, isGitHubCloud, selectGitHubAccount, verifyRecordedAccount } from './execution-env.mjs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
@@ -43,44 +40,44 @@ async function transportHeaders(git, url) {
   return headers;
 }
 
-// Delivery operations verify repository identities and resolve current
-// transports. Git inherits native credentials; API identity is discovered or task-bound.
+// Only the contract can name a credential. The recorded login guards retries
+// when the caller changes gh's active account or supplies a different token.
 export async function repositoryConnection(repository, { execute, signal, github = false, prefix = 'delivery', record, branch } = {}) {
   const useGh = record?.contract?.git?.credential_provider === 'gh';
   const bindings = boundTools(toolsRoot(), ['git']);
   const invoke = boundExecutor(bindings, execute);
+  const env = noninteractiveEnvironment(bindings.git.path, process.env);
+  const gitEnv = useGh ? githubEnvironment(remoteTarget(record.delivery.remote), env) : env;
   const inspect = async (path, args) => {
     const result = await invoke(bindings.git.path, ['-C', path, ...args],
-      { env: noninteractiveEnvironment(bindings.git.path, process.env), signal, timeoutMs: 60000 });
+      { env: gitEnv, signal, timeoutMs: 60000 });
     if (!result.ok) throw new Error(prefix + '_remote_failed');
     return result.text;
   };
   const remote = record ? await verifyRemoteBinding(inspect, repository, record) : await resolveRemoteBinding(inspect, repository, branch);
-  const target = remoteTarget(remote, record?.github_account);
-  let env = noninteractiveEnvironment(bindings.git.path,
-    toolEnvironment(bindings.git.path, process.env));
-  let gh;
+  const account = record?.contract?.github?.account;
+  const target = remoteTarget(remote, account);
+  let gh, selected;
   async function authorize() {
     if (gh) return;
     const executable = boundTools(toolsRoot(), ['gh']).gh.path;
-    const storage = await locateStorage(repository, inspect);
-    const selected = await selectRepositoryAccount({ gh: executable, ...target },
-      { storage, env, cwd: repository, signal, execute: invoke });
-    env = selected.env;
+    selected = await selectGitHubAccount({ gh: executable, ...target },
+      { env, cwd: repository, signal, execute: invoke });
+    verifyRecordedAccount(selected.identity, record?.github_account);
     target.account = selected.identity.details.actual;
     gh = executable;
   }
   if (github) await authorize();
   const call = async (tool, args, cwd = repository, input) => {
-    let commandEnv = tool === 'git' ? noninteractiveEnvironment(bindings.git.path, toolEnvironment(bindings.git.path, process.env)) : env;
-    if (tool === 'git' && useGh) commandEnv = githubEnvironment(target, commandEnv);
+    if (tool === 'gh') await authorize();
+    const commandEnv = tool === 'git' ? { ...gitEnv } : selected.env;
     const url = tool === 'git' && useGh && [remote.push.url, remote.fetch.url].find(
       value => remoteAddress(value)?.protocol === 'https' && args.includes(value));
     if (url) {
       if (new URL(url).hostname !== target.hostname) throw new Error('credential_host_mismatch');
       await authorize();
       const key = 'credential.https://' + target.hostname + '.helper';
-      const command = [helper, gh, target.hostname, target.account].map(quote).join(' ');
+      const command = [helper, gh, target.hostname, account ?? target.account].map(quote).join(' ');
       // Git can send a configured Authorization header before consulting the credential helper.
       const headerKey = 'http.' + url + '.extraHeader';
       const headers = await transportHeaders(query => inspect(args[0] === '-C' ? args[1] : cwd, query), url);
@@ -91,7 +88,12 @@ export async function repositoryConnection(repository, { execute, signal, github
         headerArgs.push('--config-env=' + headerKey + '=' + variable);
       }
       args = [...headerArgs, '-c', key + '=', '-c', key + '=!sh ' + command, ...args];
-      commandEnv.GH_CONFIG_DIR = env.GH_CONFIG_DIR;
+      // Only a caller-supplied token may pass through to this HTTPS transport.
+      // The helper reads stored credentials directly from gh by verified login.
+      if (selected.inherited) {
+        const name = isGitHubCloud(target.hostname) ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN';
+        commandEnv[name] = selected.env[name];
+      }
     }
     const sshPush = tool === 'git' && args[2] === 'push' && remoteAddress(remote.push.url)?.protocol === 'ssh';
     let writeDenied = false;

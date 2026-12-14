@@ -82,10 +82,6 @@ function Test-GiddPreparedLauncher {
     param([string]$Root, $Candidate)
     $git = Get-GiddLauncherGit $Root $Candidate
     $link = Join-Path $Root ($Candidate.id.Substring(5) + '.link.cmd')
-    if ($git) {
-        $source = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../lib/gh-link.ps1'))
-        if (-not (Test-GiddLauncherFile (Join-Path $Root 'gh.link.ps1') $source)) { return $false }
-    }
     return (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $Candidate)) -and
         (-not $git -or (Test-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $git))) -and
         (Test-GiddLauncherFile $link (Get-GiddLauncherBytes $Candidate $git))
@@ -96,18 +92,6 @@ function Write-GiddPreparedLauncher {
     $git = Get-GiddLauncherGit $Root $Candidate
     Write-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $Candidate)
     if ($git) { Write-GiddRuntimeBinding $Root (Get-GiddRuntimeBinding $git) }
-    if ($git) {
-        $helper = Join-Path $Root 'gh.link.ps1'
-        $source = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../lib/gh-link.ps1'))
-        if (-not (Test-GiddLauncherFile $helper $source)) {
-            $temporary = Join-Path $Root ('.gh-link-' + [guid]::NewGuid() + '.tmp')
-            try {
-                Write-GiddDurableFile $temporary $source
-                if ([IO.File]::Exists($helper)) { [IO.File]::Replace($temporary,$helper,[System.Management.Automation.Language.NullString]::Value) }
-                else { [IO.File]::Move($temporary,$helper) }
-            } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
-        }
-    }
     [void](Write-GiddLauncher $Root (Get-GiddLauncherBytes $Candidate $git) $Candidate.id.Substring(5))
 }
 

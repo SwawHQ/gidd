@@ -87,11 +87,13 @@ export function fixture() {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'gidd-js-')));
   // Disable Bun's own cache writes when testing read-only GIDD operations.
   const isolated = { USERPROFILE: root, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
-  const previous = Object.fromEntries(Object.keys(isolated).map(key => [key, process.env[key]]));
+  const ghKeys = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_CONFIG_DIR', 'GH_HOST'];
+  const previous = Object.fromEntries([...Object.keys(isolated), ...ghKeys].map(key => [key, process.env[key]]));
   // Supply the ordinary empty profile directories before taking read-only snapshots.
   mkdirSync(join(root, 'AppData/Roaming'), { recursive: true });
   // Tests run serially within each worker; every subprocess gets this private home.
   Object.assign(process.env, isolated);
+  for (const key of ghKeys) delete process.env[key];
   const workers = new Set();
   let restored = false;
   const resource = { root, workers, closed: false, dispose() {

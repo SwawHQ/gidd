@@ -79,11 +79,10 @@ export function installation(t) {
     signal.throwIfAborted();
     if (intercepted) return intercepted;
     if (exe === (control.gh ?? process.execPath)) {
-      assert.equal(options.env.GH_CONFIG_DIR, join(target + '.gidd', 'gh'));
-      if (args[0] === 'config') return { ok: true, text: 'tester' };
+      assert.equal(options.env.GH_CONFIG_DIR, process.env.GH_CONFIG_DIR);
       if (args[0] === 'auth') return { ok: true, text: 'fixture-token' };
       assert.equal(options.env.GH_TOKEN, 'fixture-token');
-      if (args.includes('user')) return { ok: true, text: 'tester' };
+      if (args.includes('user')) return { ok: true, text: control.account ?? 'tester' };
       const endpoint = args.at(-1);
       if (args[0] === 'pr' && args[1] === 'ready') {
         assert.equal(endpoint, 'https://github.com/test/repo/pull/' + control.pr.number);

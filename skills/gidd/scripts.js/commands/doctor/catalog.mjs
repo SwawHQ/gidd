@@ -5,7 +5,8 @@ export const catalogPath = skillPath('references/doctor.toml');
 const reportKeys = ['needs_attention', 'local_ready', 'checks_passed', 'checks_incomplete', 'online_incomplete', 'warning', 'offline', 'push'];
 const languages = ['en', 'zh-CN'];
 const translatedKeys = key => languages.map(lang => key + '.' + lang);
-const placeholders = new Set(['id', 'reason', 'blocked_by', 'config_key', 'configured', 'repository']);
+const placeholders = new Set(['id', 'reason', 'blocked_by', 'config_key', 'configured', 'repository',
+  'task', 'hostname', 'expected', 'actual']);
 const string = String.raw`(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\btnfr]|u[0-9a-fA-F]{4}))*"|'[^'\x00-\x1f]*')`;
 const decode = value => value.startsWith("'") ? value.slice(1, -1) : JSON.parse(value);
 const fail = (reason, line) => { throw new Error('doctor_catalog_' + reason + (line ? ':' + line : '')); };

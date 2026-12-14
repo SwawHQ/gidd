@@ -15,4 +15,4 @@ ID 后有 `..online`，表示会联网检查的实际状态（默认不要求联
 
 ## 命令模块
 
-`commands/gh/` 处理 `gidd gh.*`；`commands/issue/` 处理 `gidd <任务编号>.workspace.prepare`；`commands/issue-task/` 处理 `gidd <任务编号>` 及其子命令，包括 `.steps` 和交付命令。各模块维护自己的参数解析和执行入口，入口文件只分流命令。共用的仓库检查和任务登记检查放在 `shared/`，不通过另一个命令入口调用。
+`commands/tool/` 将 `gidd git`、`gidd gh`、`gidd bun` 和 `gidd node` 的参数转发给对应工具。`commands/issue/` 处理 `gidd <任务编号>.workspace.prepare` 和 `gidd <任务编号>.issue.push`。`commands/issue-task/` 处理 `gidd <任务编号>` 及其子命令，包括 `.steps` 和交付命令。各模块维护自己的参数解析和执行入口，入口文件只分流命令。共用的仓库检查和任务登记检查放在 `shared/`，不通过另一个命令入口调用。

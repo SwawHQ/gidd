@@ -182,6 +182,31 @@ test('account selection isolates parallel accounts and supports Enterprise token
   assert.throws(() => gitConfigurationEnvironment({ GIT_CONFIG_COUNT: '1' }, []), /git_config_environment_invalid/);
 });
 
+test('Enterprise environment tokens require a matching caller host before any gh call', async () => {
+  const target = { gh: 'fixture-gh', hostname: 'git.example.test' };
+  const execute = async () => assert.fail('A mismatched token must never reach gh');
+  for (const key of ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) {
+    for (const host of [undefined, 'gh.company.test', 'git.example.test.other']) {
+      const env = { [key]: 'fixture-private', ...(host && { GH_HOST: host }) };
+      await assert.rejects(selectGitHubAccount(target, { env, execute }), error => {
+        assert.equal(error.message, 'enterprise_token_host_mismatch');
+        assert.equal(error.details.hostname, target.hostname);
+        assert.doesNotMatch(JSON.stringify(error), /fixture-private/);
+        return true;
+      });
+    }
+    const env = { [key]: 'fixture-private', gh_host: 'GIT.EXAMPLE.TEST' };
+    const selected = await selectGitHubAccount(target, { env, execute: async (_, args, options) => {
+      assert.equal(args[0], 'api');
+      assert.equal(options.env.GH_ENTERPRISE_TOKEN, env[key]);
+      assert.equal(options.env.GH_HOST, target.hostname);
+      return { ok: true, text: 'Alice' };
+    } });
+    assert.equal(selected.inherited, true);
+    assert.equal(selected.identity.details.actual, 'Alice');
+  }
+});
+
 test('credential helper verifies explicitly selected accounts and supplied tokens', async () => {
   const calls = [];
   const execute = async (exe, args, options) => {
@@ -199,7 +224,10 @@ test('credential helper verifies explicitly selected accounts and supplied token
   const token = await selectGitHubAccount(target, { env: supplied, execute });
   assert.equal(token.identity.details.actual, 'token-account');
   assert.equal(calls.some(args => args[0] === 'auth'), false);
-  await assert.rejects(selectGitHubAccount({ ...target, account: 'stored-account' }, { env: supplied, execute }), error => {
+  const named = await selectGitHubAccount({ ...target, account: 'stored-account' }, { env: supplied, execute });
+  assert.equal(named.identity.details.actual, 'stored-account');
+  assert.deepEqual(calls.at(-2), ['auth', 'token', '--hostname', 'github.com', '--user', 'stored-account']);
+  await assert.rejects(selectGitHubAccount({ ...target, account: 'other' }, { env: supplied, execute }), error => {
     assert.equal(error.message, 'unexpected_account');
     assert.doesNotMatch(JSON.stringify(error), /supplied-token/);
     return true;

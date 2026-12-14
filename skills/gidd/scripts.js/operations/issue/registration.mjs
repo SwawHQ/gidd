@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { checkIssueCopy, requireIssueBody, requirePulledIssue } from './sync.mjs';
 import { usesIssuePull } from '../../shared/contract/steps.mjs';
-import { issueText } from '../../shared/issue-sync.mjs';
+import { issueText, verifyIssueBinding } from '../../shared/issue-sync.mjs';
+import { pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { readIssue } from '../../shared/issues.mjs';
 import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
@@ -21,13 +22,13 @@ export async function registerExistingIssue({ repository, commandContext, execut
   await verifyRemoteBinding(git, repository, task);
   await ensureData();
   prepareTaskStorage(storage);
-  const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
-  task.github_account = connection.target.account;
   const directory = taskDirectory(storage, task.issue);
-  const checked = taskState(directory).issue_sync;
+  const url = task.delivery.remote.push.repository + '/issues/' + task.issue;
+  verifyIssueBinding(taskState(directory).issue_sync, task.issue, url);
+  task.github_account = pendingIssueAccount(directory, { issue: task.issue, remote: task.delivery.remote });
+  const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
+  task.github_account ??= connection.target.account;
   const pull = usesIssuePull(task.contract);
-  const url = connection.target.repository + '/issues/' + task.issue;
-  if (checked && checked.url?.toLowerCase() !== url.toLowerCase()) throw new Error('issue_binding_mismatch');
   const missingCopy = !existsSync(issuePath(storage, task.issue));
   const issue = await readWorkspaceIssue(connection, task.issue, pull || missingCopy || Boolean(storage.registrationId));
   if (task.delivery.mode === 'github-issue.commit-push' && tasks.some(item => item.workspace === 'target'))

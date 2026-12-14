@@ -199,7 +199,6 @@ export async function prepareTaskRegistration(repository, options, { storage, gi
   const task = newTask(options.issue, delivery, base);
   if (base !== contract.target.branch) throw new Error('delivery_target_branch_mismatch');
   task.contract = JSON.parse(JSON.stringify(contract));
-  task.github_account = contract.github?.account;
   checkPushBranchOwner(task, tasks, storage);
   return { task, tasks };
 }

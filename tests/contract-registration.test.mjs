@@ -573,6 +573,10 @@ test('first steps follows English language setting and first workspace reports c
     const ready = cli(draft.task + '.steps');
     assert.match(ready.hint, /issue_write.*ask.*issue\.md/);
     assert.doesNotMatch(ready.hint, /[\u3400-\u9fff]|\.note/);
+    assert.deepEqual(ready.github, { source: 'gh_default', hint: ready.github.hint });
+    assert.match(ready.github.hint, /gidd 001\.doctor.*verify.*sign in.*gidd 001\.gh\.auth/);
+    assert.deepEqual(ready.git, { credential_provider: 'native' });
+    assert.equal(ready.workspace, undefined);
     assert.match(ready.notes.hint, /gidd 001\.note/);
     assert.equal(ready.next, undefined);
     const local = '# Local title\n\nLocal acceptance criteria';
@@ -587,6 +591,7 @@ test('first steps follows English language setting and first workspace reports c
 test('steps distinguishes missing inputs, manual checks and an unverified pull without inferring progress', async t => {
   const s = installation(t);
   try {
+    assert.equal(taskCli(s.target)('lang.set', 'zh').code, 0);
     const draft = await s.loadContract(s.contractFile('local', {}, 'local-issue.commit'));
     const read = () => s.invoke('steps', [draft.task]);
     const local = parse(readFileSync(draft.contract_path, 'utf8'));
@@ -598,6 +603,8 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     write(draft.contract_path, stringify(local));
     const initial = await read();
     assert.match(initial.hint, /issue_write.*before.*auto/);
+    assert.equal(initial.github, undefined);
+    assert.equal(initial.git, undefined);
     assert.doesNotMatch(initial.hint, /询问用户|user approval/);
     assert.equal(initial.next, undefined);
     assert.equal(initial.steps[0].before, 'Check the brief');
@@ -612,12 +619,17 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     assert.equal(partial.next, undefined);
 
     const pull = fixtureContract(s.target, 'github-issue.pr-merge', { number: 7 }, 'pull');
+    pull.github.account = 'Example';
+    pull.git.credential_provider = 'gh';
     pull.steps[0].before = 'Verify the Issue number';
     write(draft.contract_path, stringify(pull));
     const text = '# Draft\n\nKeep this change.';
     write(draft.issue_path, text);
     const filled = await read();
     assert.equal(filled.issue_format.template, false);
+    assert.deepEqual(filled.github, { source: 'contract', account: 'Example', hint: filled.github.hint });
+    assert.match(filled.github.hint, /gidd 001\.doctor.*核验.*登录.*gidd 001\.gh\.auth/);
+    assert.deepEqual(filled.git, { credential_provider: 'gh' });
     assert.match(filled.hint, /issue_pull.*before.*ask.*gidd 001\.issue\.pull/);
     assert.equal(filled.next, undefined);
     assert.equal(readFileSync(draft.issue_path, 'utf8'), text);
@@ -630,7 +642,7 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     const blocked = await read();
     assert.equal(blocked.issue_format.valid, false);
     assert.doesNotMatch(blocked.hint, /\.issue\.pull/);
-    assert.ok(!s.control.calls.some(args => args.includes('api')));
+    assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])));
   } finally { await s.dispose(); }
 });
 
@@ -1102,7 +1114,22 @@ test('numbered commands recover a lost Issue response and allow the next task to
     write(first.contract_path, stringify(local));
     await assert.rejects(s.invoke('workspace.prepare', [first.task]), /issue_binding_mismatch/);
     write(first.contract_path, source.replace('# issue.number = 123', 'issue.number = 11'));
+    const saved = readFileSync(journal, 'utf8'), beforeRecovery = s.control.calls.length;
+    s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
+    for (const action of ['issue.check', 'issue.push', 'workspace.prepare'])
+      await assert.rejects(s.invoke(action, [first.task]), /delivery_remote_changed/);
+    assert.ok(s.control.calls.slice(beforeRecovery).every(args => !['auth', 'api'].includes(args[0])));
+    assert.equal(readFileSync(journal, 'utf8'), saved);
+    s.native(['remote', 'set-url', 'origin', 'https://github.com/test/repo.git']);
+    s.control.account = 'another';
+    for (const action of ['issue.check', 'issue.push', 'workspace.prepare'])
+      await assert.rejects(s.invoke(action, [first.task]), /unexpected_account/);
+    assert.equal(readFileSync(journal, 'utf8'), saved);
+    assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
+    assert.ok(s.control.calls.slice(beforeRecovery).every(args => args[0] !== 'api' || args.includes('user')));
+    s.control.account = 'TESTER';
     assert.equal((await s.invoke('workspace.prepare', [first.task])).issue.number, 11);
+    assert.equal(readTask({ path: s.target + '.gidd' }, 11).github_account, 'tester');
     assert.equal(s.control.calls.filter(args => args.includes('POST')).length, 1);
     const next = await s.invoke('issue.push', [second.task]);
     assert.equal(next.issue_created, true);
@@ -1407,13 +1434,12 @@ test('PR verification and cleanup use the receiving branch', async t => {
     });
     await assert.rejects(s.invoke('pr-create', ['7', '--ready', '41']), /pr_changed/);
     assert.equal(s.control.pr.draft, true);
-    s.control.intercept = (_, args) => {
-      if (args[0] === 'config') return { ok: true, text: 'another-account' };
-      if (args[0] === 'auth') assert.ok(args.includes('tester'));
-    };
+    s.control.account = 'another-account';
+    await assert.rejects(s.invoke('pr-create', ['7', '--ready', '42']), /unexpected_account/);
+    assert.equal(s.control.pr.draft, true);
+    s.control.account = 'tester';
     for (let i = 0; i < 2; i++) assert.equal((await s.invoke('pr-create', ['7', '--ready', '42'])).pr, 42);
     assert.equal(s.control.calls.filter(args => args[0] === 'pr' && args[1] === 'ready').length, 1);
-    s.control.intercept = null;
     // A manually created PR can reach merge before its number is registered.
     const statePath = taskPath({ path: s.target + '.gidd' }, 7);
     const state = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -1774,9 +1800,10 @@ test('SSH delivery verifies the Issue before push and implicit rebase rejects a 
   } finally { await s.dispose(); }
 });
 
-test('task HTTPS helper retrieves the recorded account without exporting its token to Git', async t => {
+test('task HTTPS helper retrieves the verified gh login without exporting a stored token to Git', async t => {
   const s = installation(t);
   try {
+    process.env.GH_CONFIG_DIR = join(s.root, 'caller gh');
     const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
     s.control.gh = nodeExecutable();
     bindings.tools.gh.path = s.control.gh;
@@ -1799,7 +1826,7 @@ test('task HTTPS helper retrieves the recorded account without exporting its tok
       assert.ok(!args.join(' ').includes('fixture-token'));
       // The bound Node binary executes this script when Git's helper calls gh auth.
       write(join(s.root, 'auth'), `if (process.argv.slice(2).join(' ') !== 'token --hostname github.com --user tester') process.exit(1);
-        if (process.env.GH_CONFIG_DIR !== ${JSON.stringify(join(s.target + '.gidd', 'gh'))}) process.exit(2);
+        if (process.env.GH_CONFIG_DIR !== ${JSON.stringify(process.env.GH_CONFIG_DIR)}) process.exit(2);
         process.stdout.write('fixture-token');`);
       const config = args.slice(0, args.indexOf('-C'));
       assert.deepEqual(config.filter(arg => arg.startsWith('--config-env=')).map(arg => options.env[arg.split('=').at(-1)]),
@@ -2054,6 +2081,36 @@ function switchToPull(draft) {
   const contract = fixtureContract(target.repository, 'github-issue.commit-push', github.issue, 'pull');
   write(draft.contract_path, stringify(contract));
 }
+
+test('a pulled Issue binds the number and repository before registration or authentication', async t => {
+  const s = installation(t);
+  try {
+    const draft = await issuePullDraft(s);
+    const cli = taskCli(s.target);
+    const diagnose = () => cli(draft.task + '.doctor', '--offline');
+    assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
+    const state = join(draft.directory, 'state.json'), before = readFileSync(state);
+    const original = readFileSync(draft.contract_path, 'utf8');
+    const changed = parse(original);
+    changed.github.issue.number = 2;
+    for (const field of ['number', 'repository']) {
+      write(draft.contract_path, field === 'number' ? stringify(changed) : original);
+      if (field === 'repository') s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
+      s.control.calls.length = 0;
+      const report = diagnose();
+      assert.equal(report.status, 'needs_attention', field);
+      assert.equal(report.checks[0].details.code, 'issue_binding_mismatch');
+      for (const action of ['gh.auth', 'issue.check', 'issue.pull', 'workspace.prepare'])
+        await assert.rejects(s.invoke(action, [draft.task]), /issue_binding_mismatch/, action);
+      assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])), field);
+      assert.deepEqual(readFileSync(state), before);
+    }
+    s.native(['remote', 'set-url', 'origin', 'git@github.com:Test/Repo.git']);
+    assert.equal(diagnose().status, 'local_ready');
+    assert.equal((await s.invoke('gh.auth', [draft.task])).status, 'success');
+    assert.deepEqual(readFileSync(state), before);
+  } finally { await s.dispose(); }
+});
 
 test('issue_pull template guides the user to fill in the Issue number before the first pull', async t => {
   const s = installation(t);

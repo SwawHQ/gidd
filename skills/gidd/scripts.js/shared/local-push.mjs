@@ -12,8 +12,7 @@ export async function resolveLocalPushRemote(git, repository, branch) {
   return { url, pushName, digest: createHash('sha256').update(url).digest('hex') };
 }
 
-async function localPushTarget(repository, contract, context, saved, id) {
-  const { git, storage } = context;
+export async function inspectLocalPushTarget(repository, contract, git, saved, id) {
   const branch = contract.target.branch;
   const { url, pushName, digest } = await resolveLocalPushRemote(git, repository, branch);
   // Git expands the remote name for push, but resolves the resulting URL again for reads.
@@ -29,10 +28,16 @@ async function localPushTarget(repository, contract, context, saved, id) {
       hint: '请恢复已登记的推送地址，或运行 gidd ' + id + '.workspace.prepare 核对新地址。'
     } });
   const identity = remoteAddress(url)?.identity;
+  return { url, record: { name: pushName, digest, branch: destination, repository: identity } };
+}
+
+async function localPushTarget(repository, contract, { git, storage }, saved, id) {
+  const target = await inspectLocalPushTarget(repository, contract, git, saved, id);
+  const { repository: identity, digest } = target.record;
   const mode = contract.workspace === 'worktree' ? 'local-issue.merge-push' : 'local-issue.commit-push';
   const delivery = { mode, remote: { push: { repository: identity } } };
-  checkPushBranchOwner({ delivery, contract, target_branch: branch }, identity ? readTasks(storage) : [], storage, digest);
-  return { url, record: { name: pushName, digest, branch: destination, repository: identity } };
+  checkPushBranchOwner({ delivery, contract, target_branch: contract.target.branch }, identity ? readTasks(storage) : [], storage, digest);
+  return target;
 }
 
 export async function prepareLocalPush(repository, contract, context, workspace, confirm) {
