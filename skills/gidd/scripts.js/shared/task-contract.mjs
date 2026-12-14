@@ -122,7 +122,7 @@ export function validateTaskContract(contract) {
   return plan.title;
 }
 
-export async function inspectContractRepository(contract, git, mode) {
+export async function inspectContractRepository(contract, git, mode = validateTaskContract(contract)) {
   const { repository, branch } = contract.target;
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !samePath(main.path, repository)) invalid('target.repository');
@@ -146,7 +146,9 @@ export async function inspectContractRepository(contract, git, mode) {
       catch { invalid('git.' + key); }
     }
   }
-  if (!contract.push_from || mode?.startsWith('local-issue.')) return;
+  // GitHub API calls use the push repository even when no Git push is planned.
+  // Local Issue tasks resolve their optional Git destination in local-push.mjs.
+  if (mode.startsWith('local-issue.')) return;
   const remote = await resolveRemoteBinding(git, repository, branch);
   checkCredentialHost(remote, options.credential_provider);
   for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {

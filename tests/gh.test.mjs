@@ -1,5 +1,6 @@
 import { test } from 'node:test';
-import { assert, bindNodeFixture, compile, fixture, join, json, repo, snapshot, toolsRoot, write,
+import { pathToFileURL } from 'node:url';
+import { assert, bindNodeFixture, compile, copySkill, fixture, join, json, repo, snapshot, toolsRoot, write,
   findGit, initializeDataFixture, ok, run, readFileSync, existsSync } from './support/helpers.mjs';
 import { fixtureContract } from './support/task-contract.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
@@ -9,7 +10,7 @@ import { runRepositoryCommand } from './support/repository.mjs';
 
 const entry = join(repo, 'skills/gidd/gidd.cmd');
 
-function taskFixture(home) {
+function taskFixture(home, launcher = entry) {
   bindNodeFixture(home);
   const target = join(home, 'project'), git = findGit(), gh = compile(home, 'wrapper-gh.cs');
   const gitRun = args => ok(run(git, ['-C', target, ...args]));
@@ -34,7 +35,7 @@ function taskFixture(home) {
     const config = join(home, 'caller', id);
     write(join(config, 'marker'), '');
     const before = snapshot(path);
-    const result = runRepositoryCommand(target, [id + '.' + action], { entry, env: {
+    const result = runRepositoryCommand(target, [id + '.' + action], { entry: launcher, env: {
       GH_CONFIG_DIR: config, GIDD_TEST_BROWSER_USER: browser, ...env,
     } });
     assert.deepEqual(snapshot(path), before);
@@ -75,6 +76,70 @@ test('steps and doctor lead to explicit sign-in and a successful recheck without
     assert.equal(after.report.status, 'checks_passed', after.stdout);
     assert.equal(after.report.checks.find(check => check.id === 'tool.gh.account..online').details.actual, 'Alice');
     assert.equal(invoke('001', 'Alice').report.github.login_performed, false);
+  } finally { f.dispose(); }
+});
+
+test('GitHub identity checks work without a development workspace or Git push', { timeout: 90000 }, async () => {
+  const f = fixture();
+  try {
+    // Exercise the real CLI with a test-only plan. The installed plans stay unchanged.
+    const skill = join(f.root, 'skill');
+    copySkill(skill);
+    const file = join(skill, 'references/contract/schema/contract.json');
+    const schema = JSON.parse(readFileSync(file, 'utf8'));
+    const actions = ['issue_write', 'issue_confirm', 'issue_push', 'cleanup'];
+    schema.properties.workspace.enum.push('none');
+    schema.oneOf.push({ title: 'github-issue.publish', properties: {
+      workspace: { const: 'none' }, push_from: false, git: false,
+      steps: { minItems: 4, maxItems: 4, prefixItems: actions.map(action => ({ properties: { action: { const: action } } })) },
+    } });
+    write(file, JSON.stringify(schema));
+    const { put, path, invoke, gitRun, endpoint } = taskFixture(f.root, join(skill, 'gidd.cmd'));
+    const { target, github } = put('001', 'Alice');
+    const contract = { schema: 'gidd.task-contract/v1', target, github, workspace: 'none',
+      steps: actions.map(action => ({ action, authorization: 'ask' })) };
+    write(join(path, 'tasks/001/contract.toml'), stringify(contract));
+    gitRun(['remote', 'add', 'other', 'https://github.com/test/other']);
+    gitRun(['config', 'branch.main.remote', 'other']);
+    gitRun(['config', 'branch.main.pushRemote', 'origin']);
+    const storage = { path, initialized: true };
+    const remote = { fetch: { repository: endpoint, branch: 'main' }, push: { repository: endpoint } };
+    saveTask(storage, { schema: 'gidd.task/v1', target_branch: 'main', issue: 2, github_account: 'Other',
+      contract: put('002'), delivery: { mode: 'github-issue.commit-push', remote },
+      workspace: 'target', start_commit: gitRun(['rev-parse', 'HEAD']).stdout.trim() });
+    write(join(target.repository, 'untracked.txt'), 'keep');
+    const before = snapshot(target.repository);
+    const data = snapshot(path);
+    const { prepareTaskRegistration } = await import(pathToFileURL(join(skill, 'scripts.js/shared/task-registration.mjs')).href);
+    const git = async (cwd, args) => {
+      assert.equal(cwd, target.repository);
+      assert.ok(['worktree', 'config', 'remote'].includes(args[0]), args.join(' '));
+      return gitRun(args).stdout.trimEnd();
+    };
+    const { task, tasks } = await prepareTaskRegistration(target.repository,
+      { mode: 'github-issue.publish', contract }, { storage, git });
+    assert.equal(tasks[0].workspace, 'target');
+    assert.equal(task.delivery.remote.push.repository, endpoint);
+    assert.equal(task.delivery.remote.fetch.repository, 'https://github.com/test/other');
+    assert.equal(task.workspace, undefined);
+    assert.deepEqual(snapshot(path), data);
+    const steps = invoke('001', '', {}, 'steps').report;
+    assert.equal(steps.github.account, 'Alice');
+    assert.equal(steps.git, undefined);
+    assert.deepEqual(steps.steps.map(step => step.command).filter(Boolean), ['gidd 001.issue.push']);
+    const auth = invoke('001', 'Alice');
+    assert.equal(auth.report.github.account, 'Alice', auth.stdout);
+    const result = invoke('001', 'Alice', {}, 'doctor');
+    assert.equal(result.report.status, 'checks_passed', result.stdout);
+    assert.equal(result.report.checks[0].details.repository, endpoint);
+    assert.equal(result.report.checks[0].details.credential_provider, undefined);
+    assert.doesNotMatch(result.report.hint, /Push permission|推送权限/);
+    const catalog = join(skill, 'references/doctor.toml');
+    write(catalog, readFileSync(catalog, 'utf8').replace(/(\[checks\."folder\.git\.remote"\]\s+enabled = )true/, '$1false'));
+    const disabled = invoke('001', 'Alice', {}, 'doctor').report;
+    assert.equal(disabled.status, 'checks_incomplete');
+    assert.ok(!disabled.checks.some(item => item.id === 'tool.gh.account..online'));
+    assert.deepEqual(snapshot(target.repository), before);
   } finally { f.dispose(); }
 });
 

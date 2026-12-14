@@ -58,6 +58,7 @@ function workBranch(task) {
 }
 
 function receivingBranch(task) {
+  if (!task.contract.push_from) return;
   if (task.contract.push_from === 'target') return task.contract.git?.push_branch ?? task.target_branch;
   return task.contract.git?.push_branch ?? workBranch(task);
 }
@@ -93,6 +94,7 @@ export function editedBranchWarning(task, id, owner, edited) {
 
 // Called under the repository lease. A saved preparation reserves the branch through retries.
 export function checkPushBranchOwner(task, tasks, storage, digest) {
+  if (!task.contract.push_from) return;
   const branch = receivingBranch(task);
   if (storage && branch) {
     for (const id of activeTaskIds(storage)) {
@@ -184,20 +186,25 @@ export async function checkReceivingBranch(destination, allowExisting, listBranc
   }
 }
 
-// Creation and first workspace preparation validate the same saved task plan.
-export async function prepareTaskRegistration(repository, options, { storage, git }) {
-  const tasks = readTasks(storage);
-  const { contract, mode } = options;
-  const remote = await inspectContractRepository(contract, git);
+async function checkDevelopmentBase(repository, branch, git) {
   const rows = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   const base = rows.find(row => samePath(row.path, repository))?.branch;
   if (!base) throw new Error('delivery_target_branch_required');
   if (/^[-/.]|[\x00-\x20\x7f\\:]/.test(base) || base.startsWith('refs/')) throw new Error('delivery_context_invalid');
   await git(repository, ['check-ref-format', 'refs/heads/' + base]);
   await git(repository, ['rev-parse', '--verify', 'refs/heads/' + base + '^{commit}']);
+  if (base !== branch) throw new Error('delivery_target_branch_mismatch');
+}
+
+// Every GitHub task binds its repository. Only development needs a base commit.
+export async function prepareTaskRegistration(repository, options, { storage, git }) {
+  const tasks = readTasks(storage);
+  const { contract, mode } = options;
+  const remote = await inspectContractRepository(contract, git, mode);
+  const branch = contract.target.branch;
+  if (contract.workspace !== 'none') await checkDevelopmentBase(repository, branch, git);
   const delivery = { mode, remote: remoteIdentity(remote) };
-  const task = newTask(options.issue, delivery, base);
-  if (base !== contract.target.branch) throw new Error('delivery_target_branch_mismatch');
+  const task = newTask(options.issue, delivery, branch);
   task.contract = JSON.parse(JSON.stringify(contract));
   checkPushBranchOwner(task, tasks, storage);
   return { task, tasks };

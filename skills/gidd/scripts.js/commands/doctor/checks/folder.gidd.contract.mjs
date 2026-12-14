@@ -34,8 +34,9 @@ export async function run(context) {
     const { mode, contract, state } = selected;
     details.mode = mode;
     details.target_branch = contract.target.branch;
-    if (contract.push_from && context.skipped('folder.git.remote')) return blocked('folder.git.remote');
-    if (mode.startsWith('local-issue.')) {
+    const local = mode.startsWith('local-issue.');
+    if ((!local || contract.push_from) && context.skipped('folder.git.remote')) return blocked('folder.git.remote');
+    if (local) {
       await inspectContractRepository(contract, git, mode);
       if (contract.push_from) {
         const { record: push } = await inspectLocalPushTarget(storage.main, contract, git, state.local_workspace?.push, task);
@@ -43,9 +44,11 @@ export async function run(context) {
       }
     } else {
       const { remote, target } = await taskGitHubTarget(selected, git);
-      details.credential_provider = contract.git?.credential_provider ?? 'native';
-      details.fetch_protocol = remoteAddress(remote.fetch.url).protocol;
-      details.push_protocol = remoteAddress(remote.push.url).protocol;
+      if (contract.push_from) {
+        details.credential_provider = contract.git?.credential_provider ?? 'native';
+        details.fetch_protocol = remoteAddress(remote.fetch.url).protocol;
+        details.push_protocol = remoteAddress(remote.push.url).protocol;
+      }
       details.repository = target.repository;
       details.account_source = target.account ? 'contract' : 'gh_default';
       if (target.account) details.account = target.account;

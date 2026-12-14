@@ -78,7 +78,8 @@ export function report(context, results) {
   const hints = [catalog.report[summary + '.' + lang]];
   if (checks.some(item => item.severity === 'warning')) hints.push(catalog.report['warning.' + lang]);
   if (offline) hints.push(catalog.report['offline.' + lang]);
-  if (!localTask || checks.some(item => item.details?.push_branch)) hints.push(catalog.report['push.' + lang]);
+  if (context.taskId === undefined || checks.some(item => item.details?.push_branch || item.details?.push_protocol))
+    hints.push(catalog.report['push.' + lang]);
   return { schema: 'gidd.doctor/v1', mode: offline ? 'offline' : 'online', status,
     hint: hints.join(' '), folder: target, checks: checks.map(item => {
       // Only normalized repository URLs are safe to include in a public report.

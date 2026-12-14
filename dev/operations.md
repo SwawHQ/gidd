@@ -53,6 +53,10 @@ GitHub 任务每次按合同的 `github.account` 选择账号（`source = "contr
 
 `git.credential_provider` 默认为 `native`。仅 GitHub 合同选用 `gh` 时，Git HTTPS 操作才在当前进程中临时使用任务账号。保留仓库和全局 Git 配置。SSH 沿用 Git 配置。
 
+GitHub 任务按 `target.branch` 的远端配置解析 API 仓库，使用推送地址对应的仓库。省略 `push_from` 时仍要核验 GitHub 账号和仓库，但不检查远端接收分支的占用。只有需要开发工作区的任务才校验起始提交。
+
+目前仅在[临时技能副本的测试](../tests/gh.test.mjs)中使用 `workspace = "none"`，验证主工作区已被其他任务占用时的登记准备、步骤提示、账号核验和诊断。内置合同尚不接受该值。
+
 ## GitHub Issue 的创建、关联和同步
 
 [操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。

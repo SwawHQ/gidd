@@ -131,7 +131,7 @@ function credentialSummary(contract, { mode, recordedAccount }, id, english) {
         ? `Run gidd ${id}.doctor to verify the GitHub account. If you need to sign in, run gidd ${id}.gh.auth.`
         : `运行 gidd ${id}.doctor 核验 GitHub 账号。需登录时，运行 gidd ${id}.gh.auth。`,
     },
-    git: { credential_provider: contract.git?.credential_provider ?? 'native' },
+    ...(contract.push_from && { git: { credential_provider: contract.git?.credential_provider ?? 'native' } }),
   };
 }
 
