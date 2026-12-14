@@ -1,10 +1,16 @@
 # GIDD
 
-GIDD 是一个 AI Agent Skill，为要求先立验收合同、可安全并行、可多 Agent 交叉协作……的开发方式，提供基于 Git/GitHub 的实现；自带 git、gh、bun/node 准备；也适用于 clone、Issue、PR、Release 等普通操作。
+一个 AI Agent Skill。
+
+为要求：先立验收合同、可安全并行、可多 Agent 交叉协作……的开发方式，提供基于 Git/GitHub 的实现。
+
+自带 git、gh、bun/node 准备。
+
+也适用于 clone、Issue、PR、Release 等普通操作。
 
 ## 安装
 
-下面方式任选一种。
+下面方式**任选一种**。
 
 1. 与 Agent 对话，安装到单个项目/仓库：
 ```text
@@ -27,7 +33,6 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 npx skills add SwawHQ/gidd --skill gidd
 ```
 
-首次使用时请先准备工具并运行 `gidd doctor --offline`。如何检查和安装更新、保留本地修改，见[安装与更新](skills/gidd/references/install.md)。
 
 ## 使用
 
@@ -45,15 +50,14 @@ GIDD 会引导 Agent：
 3. **确认需求**　再次运行 `gidd 001.steps` 可能提醒完善任务`issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
 4. **开发和交付**　可包含按合同准备工作区、开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
 
-可在合同里单独授权每个步骤，决定是否让 Agent 自动执行。合并、推送和同步任务目标分支时的错误处理也可单独授权。不同合同模板约定的步骤不尽相同，有的先编写本地需求，有的先从已有 GitHub Issue 拉取需求（便于多种 Agent 协作，各自负责不同的部分）
+每个步骤，以及合并、推送、同步分支等步骤遇到错误时，是否让 Agent 自动处理，可在合同里单独授权。
 
-### GitHub 任务账号
+为便于多种 Agent 协作，各自负责不同的部分，不同合同模板约定的步骤不尽相同（例如，有的只提 Issue，有的从拉取 GitHub Issue 开始）
 
-要为任务 `001` 指定 GitHub 账号，请在 `<目标仓库>.gidd/tasks/001/contract.toml` 的 `[github]` 下填写 `account = "octocat"`，将 `octocat` 换成实际登录名。省略 `account` 时使用该主机的 gh 默认账号。
-
-运行 `gidd 001.gh.auth` 在线核验账号。缺少凭据时，按 gh 提示在浏览器中登录。登录可能改变该主机的 gh 活动账号。只想核验账号和检查能否读取仓库信息时，运行 `gidd 001.doctor`。详见[GitHub 账号与 Git 凭据](skills/gidd/references/data.md#github-账号与-git-凭据--github-accounts-and-git-credentials)。
 
 ### 特性
+
+合同中未做相关配置时，会直接沿用 git、gh 自身机制，如账号、授权、remote url……
 
 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
 
