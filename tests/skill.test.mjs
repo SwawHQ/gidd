@@ -26,6 +26,14 @@ test('GIDD skill metadata and local Markdown links are valid', () => {
   assert.deepEqual(errors, [], errors.join('\n'));
 });
 
+test('the standalone skill includes both licenses and its Windows entry points', () => {
+  const root = join(repo, 'skills/gidd');
+  const license = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(license(join(root, 'LICENSE')), license(join(repo, 'LICENSE')));
+  for (const name of ['scripts.js/vendor/toml.LICENSE', '.gitattributes', 'tools.ensure.cmd', 'gidd.cmd'])
+    assert.ok(readFileSync(join(root, name), 'utf8').trim(), name);
+});
+
 test('GIDD modules keep shared capabilities independent of operations and command entries', () => {
   const root = join(repo, 'skills/gidd/scripts.js');
   const checked = new Set();

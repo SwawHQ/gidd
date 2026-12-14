@@ -1,89 +1,144 @@
-基于 Git Worktree、GitHub Issue 为要求可审计（过程留痕）、外包式（先立验收契约再开发）、多任务安全并行、流水线式协作的开发，提供任务登记、工作区管理与交付等工具。
+# GIDD
 
-## GIDD 会要求 Agent 遵守以下流程规范
-
-① 新建任务后，按任务合同在 `issue.md` 中编写需求和验收项，或从已有的 GitHub Issue 拉取。核对内容后，按合同继续执行
-
-② 目标变更或进展更新，也必须先在 Issue 上做登记或追评
-
-③ 让你指定或为你推荐交付模式
-
-运行 `gidd task.new.helper` 查看近期合同和[内置合同模板](skills/gidd/references/contract/)。先按需求来源选择模板，再按交付方式选择文件。例如，同样通过 PR 合并，从本地发布需求选 `github-issue.publish.pr-merge.toml`，领取已有 Issue 选 `github-issue.pull.pr-merge.toml` 并填写 Issue 编号。需求只保存在本地时选 `local-issue.*`。
-
-单 Agent 交付模式：
-```
-直接提交
-新建工作分支和 worktree 开发后本地合并
-新建工作分支和 worktree 开发后走 PR 合并
-```
-
-多 Agent（正在完善中）协作交付模式：
-```
-需求提出者：只提出问题或需求，建立 issue，以及收到 Issue 评论时，决定是否修订 issue
-任务猎人：扫描领取 issue ，执行开发或修复后创建 PR
-审查验收者：扫描领取已处理的 issue，执行审查：验收 PR 后关闭 issue，或追评后退回重修
-```
-
-④ 让你指定或为你推荐步骤授权
-
-Agent 接受在下面任何一个或多个环节前暂停，等你授意后，再继续（交付模式若不包含的则自然不适用）：
-```
-编写本地需求或拉取已有 GitHub Issue
-确认需求和验收清单
-发布或更新 GitHub Issue
-准备工作区
-开始开发
-开发者按 Issue 验收清单逐项自验
-git add
-git commit
-git merge
-merge 报错
-git push
-push 报错
-pr merge
-pr merge 报错
-pr merge 后同步任务目标分支
-同步任务目标分支出错
-关闭 issue
-执行清理（为下一轮任务准备）
-```
-
-
-## 特性
-
-① 自带 git、gh（GitHub CLI）、bun/node 准备：先执行 `tools.ensure.cmd`，会优先沿用系统已存在的，缺少时下载/设置便携版；放置于：~/.agents/skills.tools/gidd/
-
-② 也可用于 Git/GitHub 操作，如 clone、Issue、PR、Release 等。
-
-③ 对 Issue 任务的领取情况、任务专用工作分支的 worktree 会放置于 <目标仓库>.gidd/ 中（没有时会新建）。
-
-④ 会沿用 git 命令原生的配置，只是若存在 for.swaw.gidd 的 git remote 时候优先使用。
-
-⑤ gh 授权账号需按仓库指定：当一个仓库目录启用 GIDD 时，Agent 会提示让你做一次账号登录与授权。
-
-
+GIDD 是一个 AI Agent Skill，为要求先立验收合同、可安全并行、可多 Agent 交叉协作……的开发方式，提供基于 Git/GitHub 的实现；自带 git、gh、bun/node 准备；也适用于 clone、Issue、PR、Release 等普通操作。
 
 ## 安装
 
-使用 [skills CLI](https://github.com/vercel-labs/skills#readme)：
+下面方式任选一种。
 
+1. 与 Agent 对话，安装到单个项目/仓库：
 ```text
-npx skills add swawhq/gidd --skill gidd
+请从 https://github.com/SwawHQ/gidd 安装 GIDD 技能到当前项目/仓库（仅供当前项目/仓库使用）
 ```
 
-或使用支持技能安装的 [GitHub CLI](https://cli.github.com/manual/gh_skill_install)：
-
+2. 安装到用户目录：
 ```text
-gh skill install swawhq/gidd skills/gidd
+请从 https://github.com/SwawHQ/gidd 安装 GIDD 技能到用户目录（所有项目/仓库可见）
 ```
 
-## 详细帮助
+3. 使用 gh 手动安装：
+```powershell
+gh skill install SwawHQ/gidd skills/gidd --scope project
+```
 
-- [命令与参数](skills/gidd/references/gidd.help.zh-CN.md)：任务、交付和工具命令。
-- [工具准备参数](skills/gidd/references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。
-- [本地数据目录](skills/gidd/references/data.md)：任务记录、工作树、恢复与清理。
-- [卸载与清理](skills/gidd/references/disable.md)：技能、共享工具和本地数据的移除说明。
+4. 或 npm：
 
-## 扩展阅读
+```powershell
+npx skills add SwawHQ/gidd --skill gidd
+```
 
+
+
+## 使用
+
+与 AI Agent 对话，例如：
+
+> 请并行处理 XXX 开发需求\
+> 对 XXX 需求，建立 GitHub Issue，然后着手推进\
+> 检查当前仓库，提交 GitHub Issue\
+> 检查未处理的 GitHub Issue，领取一个，着手推进
+
+GIDD 会引导 Agent：
+
+1. **查询或新建任务**　用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
+2. **约定交付方式**　运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
+3. **确认需求**　再次运行 `gidd 001.steps` 可能提醒完善任务`issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
+4. **开发和交付**　可包含按合同准备工作区、开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
+
+可在合同里单独授权每个步骤，决定是否让 Agent 自动执行。合并、推送和同步任务目标分支时的错误处理也可单独授权。不同合同模板约定的步骤不尽相同，有的先编写本地需求，有的先从已有 GitHub Issue 拉取需求（便于多种 Agent 协作，各自负责不同的部分）
+
+### 特性
+
+使用的 gh 账号随仓库绑定，因此每个仓库可能会需要做一次 gh 授权。
+
+gh 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
+
+git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
+
+## 合同模板
+
+运行 `gidd task.new.helper` 可查看近期任务合同和[内置合同模板目录](skills/gidd/references/contract/)。
+
+```text
+local-issue.commit.toml                #本地管理需求，在任务目标分支提交，不推送
+local-issue.commit-push.toml           #本地管理需求，在任务目标分支提交并推送
+local-issue.merge.toml                 #本地管理需求，在专用工作区开发，本地合并，不推送
+local-issue.merge-push.toml            #本地管理需求，在专用工作区开发，本地合并后推送
+
+github-issue.publish.commit-push.toml  #发布需求到 GitHub Issue，在任务目标分支提交并推送
+github-issue.publish.merge-push.toml   #发布需求到 GitHub Issue，在专用工作区开发，本地合并后推送
+github-issue.publish.pr-merge.toml     #发布需求到 GitHub Issue，在专用工作区开发，通过 PR 合并
+
+github-issue.pull.commit-push.toml     #从 GitHub Issue 拉取需求，在任务目标分支提交并推送
+github-issue.pull.merge-push.toml      #从 GitHub Issue 拉取需求，在专用工作区开发，本地合并后推送
+github-issue.pull.pr-merge.toml        #从 GitHub Issue 拉取需求，在专用工作区开发，通过 PR 合并
+```
+
+## 内置命令
+
+```text
+gidd> .agents/skills/gidd/gidd help zh
+GIDD（Windows x64 / PowerShell 5.1）
+  gidd help en                                  #Show English help
+  gidd help zh                                  #显示中文帮助
+  gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
+  gidd doctor [--offline] [--lang zh|en]        #检查本地环境和远端访问，--offline 仅查本地
+  gidd gh.auth                                  #交互登录并选择本仓库的 GitHub 账号
+  gidd gh.auth.git                              #让本仓库 Git 的 HTTPS 操作使用 gh 授权
+  gidd task.new [--replace <旧任务编号>]        #新建任务，或取得旧任务的待接替目录
+  gidd task.new.helper                          #查看近期合同和可用模板目录
+  gidd task [--issue <编号> | --pr <编号>]      #列出当前任务，可按已登记的 Issue 或 PR 编号筛选
+  gidd <任务编号>.note ["<text>"]               #查看笔记或追加一条笔记
+  gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
+  gidd <任务编号>                               #查看任务和工作区的本地状态
+  gidd <任务编号>.steps                         #只读检查本地 issue.md，列出合同步骤、授权和命令
+  gidd <任务编号>.issue.check [--sync]          #比较本地和远端 Issue；--sync 安全更新本地副本
+  gidd <任务编号>.workspace.prepare             #按任务合同准备工作区
+  gidd <任务编号>.issue.pull                    #将关联 Issue 的标题和正文拉到本地
+  gidd <任务编号>.issue.push                    #首次发布 Issue，或更新已关联 Issue
+  gidd <任务编号>.push                          #按交付模式推送工作分支或任务目标分支
+  gidd <任务编号>.pr-create [--ready <PR编号>]  #创建草稿 PR，或将指定 PR 标记为可审查
+  gidd <任务编号>.merge [--message <标题>]      #按合同约定的方式合并
+  gidd <任务编号>.target-sync                   #PR 合并后，同步任务目标分支
+  gidd <任务编号>.close-issue                   #按交付模式核验无误后关闭 Issue
+  gidd <任务编号>.cleanup                       #清理本地任务；已登记任务按交付情况清理工作区
+  gidd <任务编号>.discard                       #放弃待接替任务
+  gidd worktree [<目录>]                        #列出其他工作树，或查看指定工作区的任务和 Git 状态
+  gidd worktree.remove <目录>                   #移除已释放的工作区及其登记信息
+
+  gidd git [参数...]                            #运行已准备的 Git
+  gidd gh [参数...]                             #运行已准备的 GitHub CLI
+  gidd bun [参数...]                            #运行已准备的 Bun
+  gidd node [参数...]                           #运行已准备的 Node.js
+  gidd git remote add for.swaw.gidd <url>       #为 GIDD 添加专用远端
+
+当前仓库设置（在仓库目录执行）：
+  HTTPS 授权与提交署名分别设置。以下清理命令以 github.com 为例。
+  gidd git config --local user.name "<姓名>"            #设置本仓库的提交姓名
+  gidd git config --local user.email "<邮箱>"           #设置本仓库的提交邮箱
+  gidd git config --local --unset-all credential.https://github.com.helper  #清理本仓库的 GitHub 凭据助手
+```
+
+```text
+gidd> .agents/skills/gidd/tools.ensure.cmd help zh
+GIDD 工具准备（Windows x64）
+
+  tools.ensure.cmd help zh                  #显示中文帮助
+  tools.ensure.cmd help en                  #Show English help
+  tools.ensure.cmd                          #准备 JS 运行时、Git 和 gh
+  tools.ensure.cmd git  [--check | --force] #准备、检查或重新安装 Git
+  tools.ensure.cmd gh   [--check | --force] #准备、检查或重新安装 gh
+  tools.ensure.cmd node [--check | --force] #准备、检查或重新安装 Node
+  tools.ensure.cmd bun  [--check | --force] #准备、检查或重新安装 Bun
+
+  --check 只检查；--force 重新安装指定工具的便携版。
+```
+
+## 参考
+
+[命令与参数](skills/gidd/references/gidd.help.zh-CN.md)\
+[工具准备](skills/gidd/references/tools.ensure.help.zh-CN.md)\
+[本地数据目录](skills/gidd/references/data.md)\
+[卸载与清理](skills/gidd/references/disable.md)\
+[GIDD 术语](skills/gidd/references/glossary.md)\
 [NVIDIA Agora：Git 作为集体自主研究的共享内存](https://arxiv.org/abs/2609.18094)

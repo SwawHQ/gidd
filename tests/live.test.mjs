@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { runRepositoryCommand } from './support/repository.mjs';
-import { toolsRoot, assert, copySkill, existsSync, fixture, join, json, ok, run, write, mkdirSync, dirname, findGit } from './support/helpers.mjs';
+import { toolsRoot, assert, copySkill, existsSync, fixture, join, json, ok, run, write, mkdirSync, dirname, findGit, executionFailure } from './support/helpers.mjs';
 import { toolEnvironment } from '../skills/gidd/scripts.js/shared/tools.mjs';
 
 function createRepository(root) {
@@ -86,23 +86,24 @@ live('official gidd cold startup, post-install doctor and reuse', { timeout: 300
   try {
     createRepository(f.root);
     const cmd=join(process.env.SystemRoot || process.env.SYSTEMROOT,'System32/cmd.exe');
-    const prepared=ok(runRepositoryCommand(f.root,['help','zh'],{env:{PATH:''},timeout:300000}));
-    assert.match(prepared.stdout,/^GIDD（Windows x64/);
-    const installed=JSON.parse(prepared.stderr.trim().split(/\r?\n/).at(-1));
-    assert.deepEqual(installed.tools.map(t=>[t.name,t.action]),[['bun','installed'],['git','installed'],['gh','installed']]);
-    const reused=ok(runRepositoryCommand(f.root,['help','zh'],{env:{PATH:''}}));
-    assert.equal(reused.stdout,prepared.stdout);
-    assert.equal(reused.stderr,'');
+    const help=()=>runRepositoryCommand(f.root,['help','zh'],{env:{PATH:''}});
+    assert.equal(executionFailure(help()).code,'runtime_unavailable');
+    assert.equal(existsSync(toolsRoot(f.root)),false);
     const invoke=() => run(cmd,['/d','/s','/c',`""${join(f.root,'.agents/skills/gidd/tools.ensure.cmd')}""`],
       {windowsVerbatimArguments:true,env:{PATH:''},timeout:300000});
+    const installed=json(ok(invoke()));
+    assert.deepEqual(installed.tools.map(t=>[t.name,t.action]),[['bun','installed'],['git','installed'],['gh','installed']]);
+    const reused=ok(help());
+    assert.match(reused.stdout,/^GIDD（Windows x64/);
+    assert.equal(reused.stderr,'');
+    assert.equal(existsSync(f.root+'.gidd'),false);
     const report=json(ok(invoke()));
     assert.deepEqual(report.tools.map(t=>[t.name,t.action]),[['bun','reused'],['git','reused'],['gh','reused']]);
     assert.equal(existsSync(join(toolsRoot(f.root),'node')),false);
     assert.equal(existsSync(join(toolsRoot(f.root),'bun')),true,'PowerShell prepares the runtime and native tools');
     const diagnosis=json(runRepositoryCommand(f.root,['doctor','--offline'],{env:{PATH:''}}));
     for (const id of ['tool.js_runtime','tool.gh']) assert.equal(diagnosis.checks.find(x=>x.id===id).status,'ready');
-    const again=json(ok(invoke()));
-    assert.deepEqual(again.tools.map(t=>[t.name,t.action]),[['bun','reused'],['git','reused'],['gh','reused']]);
+    assert.equal(ok(help()).stdout,reused.stdout);
   } finally { f.dispose(); }
 });
 
