@@ -28,11 +28,13 @@ export function recordIssueCopy(directory, task, text) {
   updateState(directory, { issue_sync: { number, url, sha256 } });
 }
 
-export function cleanupIssueConfirmation(directory, task, confirm, replacement) {
+export function cleanupIssueConfirmation(directory, task, confirm, replacement, source = directory) {
+  // Recheck the isolated files without changing the reviewed path or confirmation token.
   const path = join(directory, 'issue.md');
-  plainPath(path);
-  const bytes = existsSync(path) ? fs.readFileSync(path) : null;
-  const saved = taskState(directory).issue_sync;
+  const copy = join(source, 'issue.md');
+  plainPath(copy);
+  const bytes = existsSync(copy) ? fs.readFileSync(copy) : null;
+  const saved = taskState(source).issue_sync;
   const url = task.delivery.remote.push.repository + '/issues/' + task.issue;
   const id = basename(directory), create = 'gidd task.new --replace ' + id;
   const baseline = saved?.number === task.issue && saved.url.toLowerCase() === url.toLowerCase() && saved.sha256;

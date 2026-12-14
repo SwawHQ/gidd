@@ -16,7 +16,7 @@ async function fetchIssue(connection, number) {
   return parseIssue(text, target, number);
 }
 
-export async function createIssue(connection, title, body, { beforeWrite = async () => {} } = {}) {
+export async function createIssue(connection, title, body, { beforeWrite = async () => {}, document = false } = {}) {
   const { target } = connection, repository = new URL(target.repository).pathname.slice(1);
   await connection.verifyRemote();
   await beforeWrite();
@@ -30,8 +30,9 @@ export async function createIssue(connection, title, body, { beforeWrite = async
   let number;
   try { number = JSON.parse(text)?.number; } catch { fail('issue_creation_unconfirmed'); }
   if (!Number.isSafeInteger(number) || number <= 0) fail('issue_creation_unconfirmed');
-  try { parseIssue(text, target, number); } catch { fail('issue_creation_unconfirmed'); }
-  return { number };
+  let issue;
+  try { issue = parseIssue(text, target, number); } catch { fail('issue_creation_unconfirmed'); }
+  return document ? { number, state: issue.state, title: issue.title, body: issue.body } : { number };
 }
 
 export async function patchIssue(connection, number, patch) {
@@ -40,11 +41,12 @@ export async function patchIssue(connection, number, patch) {
     '--input', '-', `repos/${repository}/issues/${number}`], undefined, JSON.stringify(patch));
 }
 
-export async function readIssue(connection, number, { document = false } = {}) {
+export async function readIssue(connection, number, { document = false, author = false } = {}) {
   const issue = await fetchIssue(connection, number);
   if (document && (typeof issue.title !== 'string' || !issue.title.trim() || /[\r\n]/.test(issue.title) ||
       issue.body != null && typeof issue.body !== 'string')) fail('issue_response_invalid');
-  return { number, state: issue.state, ...(document ? { title: issue.title, body: issue.body ?? '' } : {}) };
+  return { number, state: issue.state, ...(document ? { title: issue.title, body: issue.body ?? '' } : {}),
+    ...(author && { author: issue.user?.login }) };
 }
 
 const nodeId = value => typeof value === 'string' && !!value && value.length <= 512;

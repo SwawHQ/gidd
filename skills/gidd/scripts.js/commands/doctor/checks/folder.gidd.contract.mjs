@@ -58,7 +58,8 @@ export async function run(context) {
     return check(id, 'ready', undefined, details);
   } catch (error) {
     if (error.message === 'task_required') return check(id, 'missing', 'task_required');
-    const { field, problem, expected_issue, actual_issue } = error.details ?? {};
-    return check(id, 'invalid', safeReason(error, 'task_invalid'), { ...details, field, problem, expected_issue, actual_issue });
+    const { field, problem, expected_issue, actual_issue, directory, staged_directory } = error.details ?? {};
+    return check(id, 'invalid', safeReason(error, 'task_invalid'),
+      { ...details, field, problem, expected_issue, actual_issue, directory, staged_directory });
   }
 }

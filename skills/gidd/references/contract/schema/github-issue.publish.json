@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "github-issue.publish",
+  "properties": {
+    "workspace": { "const": "none" },
+    "push_from": false,
+    "git": false,
+    "steps": {
+      "minItems": 4,
+      "maxItems": 4,
+      "prefixItems": [
+        { "properties": { "action": { "const": "issue_write" } } },
+        { "properties": { "action": { "const": "issue_confirm" } } },
+        { "properties": { "action": { "const": "issue_push" } } },
+        { "properties": { "action": { "const": "cleanup" } } }
+      ]
+    }
+  }
+}

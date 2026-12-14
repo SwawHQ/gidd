@@ -82,23 +82,12 @@ test('steps and doctor lead to explicit sign-in and a successful recheck without
 test('GitHub identity checks work without a development workspace or Git push', { timeout: 90000 }, async () => {
   const f = fixture();
   try {
-    // Exercise the real CLI with a test-only plan. The installed plans stay unchanged.
+    // Change the diagnostic switches only in this temporary installation.
     const skill = join(f.root, 'skill');
     copySkill(skill);
-    const file = join(skill, 'references/contract/schema/contract.json');
-    const schema = JSON.parse(readFileSync(file, 'utf8'));
-    const actions = ['issue_write', 'issue_confirm', 'issue_push', 'cleanup'];
-    schema.properties.workspace.enum.push('none');
-    schema.oneOf.push({ title: 'github-issue.publish', properties: {
-      workspace: { const: 'none' }, push_from: false, git: false,
-      steps: { minItems: 4, maxItems: 4, prefixItems: actions.map(action => ({ properties: { action: { const: action } } })) },
-    } });
-    write(file, JSON.stringify(schema));
     const { put, path, invoke, gitRun, endpoint } = taskFixture(f.root, join(skill, 'gidd.cmd'));
-    const { target, github } = put('001', 'Alice');
-    const contract = { schema: 'gidd.task-contract/v1', target, github, workspace: 'none',
-      steps: actions.map(action => ({ action, authorization: 'ask' })) };
-    write(join(path, 'tasks/001/contract.toml'), stringify(contract));
+    const contract = put('001', 'Alice', 'github-issue.publish');
+    const { target } = contract;
     gitRun(['remote', 'add', 'other', 'https://github.com/test/other']);
     gitRun(['config', 'branch.main.remote', 'other']);
     gitRun(['config', 'branch.main.pushRemote', 'origin']);

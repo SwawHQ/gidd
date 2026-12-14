@@ -17,10 +17,11 @@
     "workspace": {
       "type": "string",
       "enum": [
+        "none",
         "target",
         "worktree"
       ],
-      "description": "开发工作区：target 使用目标仓库主工作区；worktree 使用从任务目标分支建立的专用工作区。"
+      "description": "none 仅发布 Issue，不占用工作区。target 使用目标仓库主工作区。worktree 使用从任务目标分支建立的专用工作区。"
     },
     "push_from": {
       "type": "string",
@@ -161,6 +162,9 @@
     }
   },
   "oneOf": [
+    {
+      "$ref": "github-issue.publish.json"
+    },
     {
       "$ref": "github-issue.commit-push.json"
     },

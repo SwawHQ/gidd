@@ -9,7 +9,8 @@ import { resolveLanguage } from '../shared/language.mjs';
 import { deliverLocalPush } from '../shared/local-push.mjs';
 import { cleanupLocalTask } from '../shared/local-task-cleanup.mjs';
 import { newLocalTask, taskNotes } from '../shared/local-tasks.mjs';
-import { activeTaskIds, localWorkspaceOwner, taskState, updateState } from '../shared/task-directory.mjs';
+import { activeTaskIds, pendingPublicationIds, publicationStage, taskArchiveConflict, checkTaskArchive,
+  localWorkspaceOwner, taskState, updateState } from '../shared/task-directory.mjs';
 import { pendingReplacements, authorizeReplacement, recoverReplacements, discardReplacement, interruptedDiscards } from '../shared/task-replacements.mjs';
 import { readTaskContract } from '../shared/task-contract.mjs';
 import { existsSync } from 'node:fs';
@@ -25,7 +26,7 @@ import { dirtyCheckoutVersion, inspectWorkspace, workspaceState } from '../share
 import { registryLocation, updateRegistry, samePath as same } from '../shared/managed-storage.mjs';
 import { localDeliveryCommit } from '../shared/local-delivery.mjs';
 import { verifyRemoteBinding, sameRemoteBinding } from '../shared/remote-binding.mjs';
-import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage } from '../shared/task-records.mjs';
+import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, recoverPublicationArchive, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage } from '../shared/task-records.mjs';
 import { repositoryCommandContext } from '../shared/repository-command.mjs';
 import { prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, editedBranchWarning } from '../shared/task-registration.mjs';
 import { parseList } from '../shared/git-worktrees.mjs';
@@ -33,6 +34,7 @@ import { cleanupIssueConfirmation } from '../shared/issue-sync.mjs';
 import { inspectTaskIssue, checkDeliveryIssue } from './issue/sync.mjs';
 import { registerExistingIssue, resumeIssueRegistration, workspaceIssueConnection } from './issue/registration.mjs';
 import { reconcileIssueCreation, completeIssueCreation } from './issue/creation.mjs';
+import { creationForTask } from '../shared/create-pending.mjs';
 
 const schema = 'gidd.task-command/v1';
 const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
@@ -42,10 +44,10 @@ const fail = reason => { throw new Error(reason); };
 function templateGuidance(hasRecent, english) {
   if (english) {
     const recent = hasRecent ? 'Check recent[].path first. Verify the Issue number and authorizations for this task. ' : '';
-    return recent + 'In contract_template_directory, choose local-issue for local requirements, github-issue.publish to create or update an Issue from issue.md, or github-issue.pull to read an existing Issue (github.issue.number required). Then choose the delivery method.';
+    return recent + 'In contract_template_directory, choose github-issue.publish.toml to create an Issue without development. For development, choose local-issue for local requirements, github-issue.publish.* to create or update an Issue from issue.md, or github-issue.pull to read an existing Issue (github.issue.number required). Then choose the delivery method.';
   }
   const recent = hasRecent ? '优先参考 recent[].path 中的合同，核对本次任务的 Issue 编号和授权。' : '';
-  return recent + '在 contract_template_directory 中，需求只保存在本地选 local-issue，从 issue.md 新建或更新 Issue 选 github-issue.publish，从已有 Issue 拉取需求选 github-issue.pull（必填 github.issue.number）。再按交付方式选择模板。';
+  return recent + '在 contract_template_directory 中，仅新建 Issue 选 github-issue.publish.toml。需要开发时，需求只保存在本地选 local-issue，从 issue.md 新建或更新 Issue 选 github-issue.publish.*，从已有 Issue 拉取需求选 github-issue.pull（必填 github.issue.number）。再按交付方式选择模板。';
 }
 
 export async function executeTaskOperation(repository, options, { execute, signal, cwd = process.cwd(), context: suppliedContext } = {}) {
@@ -61,10 +63,14 @@ export async function executeTaskOperation(repository, options, { execute, signa
   // Supplied contexts can span GitHub requests; refresh their repository path.
   const common = suppliedContext ? await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir']) : storage.common;
   const localId = options.taskId;
+  if (localId || options.replaces) checkTaskArchive(storage, localId ?? options.replaces);
+  const archived = options.action === 'cleanup' && localId && recoverPublicationArchive(storage, localId);
   const recovered = storage.initialized && ['list', 'new', 'cleanup', 'discard'].includes(options.action) ? recoverReplacements(storage) : [];
   if (options.action === 'discard') return { schema, ...discardReplacement(storage, localId, options.confirm) };
   const resumed = options.action === 'cleanup' && recovered.find(row => row.replaces === localId);
   if (resumed) return { schema, status: 'ready', task: localId, replacement: resumed, next: 'gidd ' + resumed.task + '.steps' };
+  if (archived)
+    return { schema, task: localId, status: 'ready', registration_removed: true };
   if (options.action === 'cleanup' && localId && existsSync(join(storage.path, 'tasks', localId + '-local-removing')))
     return { schema, ...cleanupLocalTask(storage, localId, options.confirm) };
   if (options.action === 'cleanup' && localId && pendingRemovals(storage).includes(localId)) {
@@ -72,6 +78,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
     return { schema, task: localId, status: 'ready', registration_removed: true };
   }
   if (localId && !existsSync(join(storage.path, 'tasks', localId))) {
+    const staged = publicationStage(storage, localId);
+    if (options.action === 'status' && existsSync(staged))
+      return { schema, task: localId, status: 'ready', state: 'cleanup_pending', issue: taskState(staged).issue,
+        next: 'gidd ' + localId + '.cleanup' };
     const pending = pendingReplacements(storage).find(row => row.task === localId);
     if (pending) throw Object.assign(new Error('replacement_pending'), { details: pending });
   }
@@ -252,8 +262,12 @@ export async function executeTaskOperation(repository, options, { execute, signa
   }
   if (options.action === 'list') {
     const seen = new Set(), stateWarnings = [];
-    const tasks = activeTaskIds(storage).flatMap(id => {
-      const directory = join(storage.path, 'tasks', id);
+    const archiving = new Set(pendingPublicationIds(storage));
+    const ids = activeTaskIds(storage);
+    // An editor may recreate the old path while the task is isolated.
+    const listed = archiving.size ? [...new Set([...ids, ...archiving])].sort((a, b) => Number(a) - Number(b)) : ids;
+    const tasks = listed.flatMap(id => {
+      const directory = archiving.has(id) ? publicationStage(storage, id) : join(storage.path, 'tasks', id);
       let state;
       try {
         state = taskState(directory);
@@ -273,6 +287,11 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const linked = issue ?? state.issue_sync?.number;
       if (options.filter && (options.filter === 'issue' ? linked : pr) !== options.number) return [];
       const identity = { task: id, ...(linked ? { issue: linked } : {}), ...(pr ? { pr } : {}) };
+      if (archiving.has(id)) {
+        const conflict = taskArchiveConflict(storage, id);
+        return [{ ...identity, delivery_mode: 'github-issue.publish', state: 'cleanup_pending',
+          ...(conflict ? { details: conflict } : { next: 'gidd ' + id + '.cleanup' }) }];
+      }
       const path = join(directory, 'contract.toml');
       let record;
       try {
@@ -338,16 +357,31 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const cleanupDirectory = () => boundDirectory || taskDirectory(storage, task.issue);
   const replacement = options.action === 'cleanup' &&
     pendingReplacements(storage).find(row => row.replaces === basename(cleanupDirectory()));
-  const cleanupCheck = () => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, replacement);
+  const cleanupCheck = source => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, replacement, source);
   function retireTask(archive) {
     if (replacement) authorizeReplacement(storage, replacement.replaces);
     // A replacement relies on the old directory leaving the active set in
     // one rename, including when its workspace was never prepared.
-    removeTask(storage, task.issue, { archive: archive || Boolean(replacement) });
+    const changed = removeTask(storage, task.issue, { archive: archive || Boolean(replacement), cleanupCheck });
+    if (changed) return changed;
     if (!replacement) return {};
     const promoted = recoverReplacements(storage).find(row => row.task === replacement.task);
     if (!promoted) fail('replacement_promotion_pending');
     return { replacement: promoted, next: 'gidd ' + promoted.task + '.steps' };
+  }
+  if (task.delivery.mode === 'github-issue.publish') {
+    if (!['status', 'cleanup'].includes(options.action)) fail('delivery_not_applicable');
+    const directory = cleanupDirectory();
+    const complete = task.registration?.complete && taskState(directory).issue_sync?.sha256 &&
+      creationForTask(directory)?.phase !== 'created';
+    if (options.action === 'status') return { ...taskReport(task),
+      next: 'gidd ' + basename(directory) + (complete ? '.cleanup' : '.issue.push') };
+    if (!complete) fail('issue_publication_incomplete');
+    const confirmation = cleanupCheck();
+    if (confirmation) return report(confirmation);
+    const result = retireTask(true);
+    if (result.status) return report(result);
+    return { schema, task: basename(directory), status: 'ready', registration_removed: true, ...result };
   }
   if (options.action === 'workspace' && task.registration?.complete === false)
     task = await resumeIssueRegistration(deliveryContext(), task);

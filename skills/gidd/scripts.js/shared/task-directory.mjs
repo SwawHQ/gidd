@@ -6,12 +6,29 @@ import { plainPath } from './storage.mjs';
 export const taskId = n => String(n).padStart(3, '0');
 export const validTaskId = id => /^[0-9]+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0 && taskId(Number(id)) === id;
 
-export function activeTaskIds(storage) {
-  const root = join(storage.path, 'tasks');
+function taskIds(root) {
   plainPath(root);
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && validTaskId(entry.name)).map(entry => entry.name)
     .sort((a, b) => Number(a) - Number(b));
+}
+
+export const activeTaskIds = storage => taskIds(join(storage.path, 'tasks'));
+export const publicationStage = (storage, id = '') => join(storage.path, 'tasks', '.archiving', id);
+export const pendingPublicationIds = storage => taskIds(publicationStage(storage));
+
+// An editor can recreate the active path after cleanup isolates a publication.
+// Neither directory may be used as a new task or overwritten during recovery.
+export function taskArchiveConflict(storage, id) {
+  const staged_directory = publicationStage(storage, id);
+  const directory = join(storage.path, 'tasks', id);
+  if (existsSync(staged_directory) && existsSync(directory))
+    return { code: 'task_archive_conflict', directory, staged_directory };
+}
+
+export function checkTaskArchive(storage, id) {
+  const details = taskArchiveConflict(storage, id);
+  if (details) throw Object.assign(new Error(details.code), { details });
 }
 
 export function taskState(directory) {

@@ -12,7 +12,7 @@
 
 **合同模板**：编写任务合同时可采用的底稿。`gidd task.new.helper` 给出内置模板目录，也列出可供参考的近期任务合同。
 
-四份 `local-issue.*` 模板在本地维护需求。三种 GitHub 交付模式各有两份模板，文件名中的 `publish` 和 `pull` 指明需求的同步方向。
+四份 `local-issue.*` 模板在本地维护需求。`github-issue.publish.toml` 只新建 GitHub Issue。其余三种 GitHub 交付模式各有两份开发模板，文件名中的 `publish` 和 `pull` 指明需求的同步方向。
 
 - `publish` 从本地 `issue.md` 新建或更新 GitHub Issue。新建时省略编号。
 - `pull` 从已有 GitHub Issue 拉取需求到 `issue.md`。必须填写 `github.issue.number`。
@@ -33,7 +33,9 @@
 
 `local-issue.merge-push` 按 `local-issue.merge` 的方式在本地合并，再运行 `gidd <任务编号>.push` 推送任务目标分支。默认推送到远端同名分支，可用 `git.push_branch` 指定接收分支。清理前检查远端接收分支是否包含本次合并结果。
 
-**`github-issue`**：需求关联 GitHub Issue。以下模式都包含推送步骤。
+**`github-issue`**：需求关联 GitHub Issue。
+
+`github-issue.publish` 从本地需求文件新建 GitHub Issue。发布后可归档任务，保留开放的 Issue。该模式不占用开发工作区，也不推送代码。
 
 `github-issue.commit-push` 在主工作区的任务目标分支提交后推送。
 
@@ -43,7 +45,7 @@
 
 **本地需求文件**：任务目录中的 `issue.md`，用于填写需求和验收项。尚未关联 GitHub Issue 时也可编写。
 
-**关联 Issue**：已与本地任务绑定的 GitHub Issue。可用 `gidd <任务编号>.issue.check` 比对本地需求文件和关联 Issue。
+**关联 Issue**：已与本地任务绑定的 GitHub Issue。开发任务可用 `gidd <任务编号>.issue.check` 比对本地需求文件和关联 Issue。
 
 ## 工作区与分支
 

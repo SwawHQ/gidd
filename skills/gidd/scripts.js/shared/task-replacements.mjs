@@ -1,6 +1,6 @@
 import fs, { openSync, readSync, closeSync, existsSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { validTaskId, taskState } from './task-directory.mjs';
+import { validTaskId, taskState, publicationStage } from './task-directory.mjs';
 import { join } from 'node:path';
 import { atomicWrite, readJson } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
@@ -146,7 +146,8 @@ export function recoverReplacements(storage) {
   for (const pending of pendingReplacements(storage)) {
     const source = join(root, pending.replaces);
     plainPath(source);
-    if (existsSync(source) || !replacementMetadata(pending).cleanup_authorized) continue;
+    if (existsSync(source) || existsSync(publicationStage(storage, pending.replaces)) ||
+        !replacementMetadata(pending).cleanup_authorized) continue;
     const directory = join(root, pending.task);
     plainPath(directory);
     fs.renameSync(pending.directory, directory);

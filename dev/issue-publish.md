@@ -1,6 +1,6 @@
 # 仅发布 GitHub Issue
 
-本方案供下一轮开发讨论。当前十份合同模板保持不变。
+使用[仅发布合同](../skills/gidd/references/contract/github-issue.publish.toml)和[对应的 Schema](../skills/gidd/references/contract/schema/github-issue.publish.json)。发布及中断恢复的测试见 [issue-publish.test.mjs](../tests/issue-publish.test.mjs)。
 
 ## 交付约定
 
@@ -10,7 +10,7 @@
 
 ## 合同与命令
 
-建议使用 `workspace = "none"`，省略 `push_from`。保留 `target.repository` 和 `target.branch`，按现有仓库约定解析 GitHub 远端。任务不占用主工作区、工作分支或远端接收分支。允许指定 `github.account`。首版只新建 Issue，不接受更新已有 Issue 的请求。
+使用 `workspace = "none"`，省略 `push_from` 和 `[git]`。保留 `target.repository` 和 `target.branch`，按现有仓库约定解析 GitHub 远端。任务不占用主工作区、工作分支或远端接收分支。允许指定 `github.account`。只新建 Issue，不接受更新已有 Issue 的请求。
 
 | 固定步骤 | 执行约定 |
 | --- | --- |
@@ -26,9 +26,11 @@
 复用 [创建请求记录](../skills/gidd/scripts.js/shared/create-pending.mjs)，不增加开发进度字段。
 
 - `planned` 表示请求尚未发出。重试前核对合同、仓库、账号和待发布内容。
-- `creating` 表示结果不明。暂停发布与清理。由用户核对 GitHub 后提供原 Issue 编号。建议仅在原任务恢复时允许补填 `github.issue.number`，再运行 `.issue.push`。核对原请求、仓库、作者、编号和发布内容，只补登记。证据不足时保留记录，禁止重发。
-- `created` 表示已取得编号。重试时按原请求补齐本地登记和同步基准，保留此后编辑的 `issue.md`。
-- `ready` 表示登记完成。清理中断后重试 `.cleanup`，不得再次创建或关闭 Issue。
+- `creating` 表示结果不明。暂停发布与清理。由用户核对 GitHub 后提供原 Issue 编号。在原任务中补填 `github.issue.number`，再运行 `.issue.push`。核对原请求、仓库、账号、作者、编号、开放状态和发布内容，只补登记。证据不足时保留记录，禁止重发。
+- `created` 表示已取得编号。首次发布时，核对创建响应中的开放状态、标题和正文。核对不通过时保留编号，暂停登记。重试 `.issue.push` 时，读取同一条 Issue，核对通过后按原请求补齐登记和同步基准，保留此后编辑的 `issue.md`。
+- `ready` 表示登记完成。清理时先隔离任务目录，再核对 `issue.md`。若出现未确认的差异，恢复原目录并提示重新确认。清理中断后重试 `.cleanup`。若已写入归档摘要并替换完整登记，完成归档即可。清理不创建或关闭 Issue。
+
+归档中断时，`tasks/.archiving/<任务编号>/` 中的记录仍保留任务编号和 Issue 占用。只有该任务的 `.cleanup` 可以恢复归档。归档成功后才能启用待接替任务。归档前删除写入 `state.json` 或 `state.json.archive` 时遗留的 UUID 临时文件。遇到其他未知文件则暂停并报告路径。
 
 ## 实现与验收
 

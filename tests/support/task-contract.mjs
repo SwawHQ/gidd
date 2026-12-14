@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
 
 export function templateName(mode, direction = 'publish') {
+  if (mode === 'github-issue.publish') return mode;
   return mode.replace('github-issue.', 'github-issue.' + direction + '.');
 }
 

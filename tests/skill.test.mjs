@@ -10,6 +10,7 @@ import { remoteAddress } from '../skills/gidd/scripts.js/shared/config.mjs';
 
 const directory = join(repo, 'skills/gidd/references/contract');
 const deliveryActions = {
+  'github-issue.publish': [],
   'github-issue.commit-push': ['push'],
   'github-issue.merge-push': ['direct_merge', 'push'],
   'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'],
@@ -56,7 +57,7 @@ test('GIDD modules keep shared capabilities independent of operations and comman
   }
 });
 
-test('ten task templates keep the seven delivery plans and their authorization rules', () => {
+test('task templates keep the fixed delivery plans and their authorization rules', () => {
   const schema = readContractSchema();
   assert.equal(schema.additionalProperties, false);
   for (const key of ['mode', 'authorization']) {
@@ -84,9 +85,10 @@ test('ten task templates keep the seven delivery plans and their authorization r
   const actions = new Set(), files = [];
   for (const { title: mode, properties } of schema.oneOf) {
     const github = mode.startsWith('github-issue.');
+    const only = mode === 'github-issue.publish';
     const delivery = deliveryActions[mode];
-    const setup = github ? [['issue_write', 'issue_confirm', 'issue_push'], ['issue_pull', 'issue_confirm']]
-      : [['issue_write', 'issue_confirm']];
+    const setup = [github ? ['issue_write', 'issue_confirm', 'issue_push'] : ['issue_write', 'issue_confirm']];
+    if (github && !only) setup.push(['issue_pull', 'issue_confirm']);
     const sequences = properties.steps.oneOf ?? [properties.steps];
     assert.equal(sequences.length, setup.length);
     for (const [i, start] of setup.entries()) {
@@ -97,12 +99,12 @@ test('ten task templates keep the seven delivery plans and their authorization r
       assert.equal(contract.schema, schema.properties.schema.const);
       assert.equal(contract.mode, undefined);
       assert.equal(contract.authorization, undefined);
-      assert.equal(contract.workspace, mode.includes('.commit') ? 'target' : 'worktree');
+      assert.equal(contract.workspace, only ? 'none' : mode.includes('.commit') ? 'target' : 'worktree');
       const pushFrom = mode === 'github-issue.pr-merge' ? 'work' : 'target';
       assert.equal(contract.push_from, delivery.includes('push') ? pushFrom : undefined);
       assert.equal(properties.workspace.const, contract.workspace);
       assert.deepEqual(properties.push_from, contract.push_from ? { const: contract.push_from } : false);
-      const order = [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit',
+      const order = only ? [...start, 'cleanup'] : [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit',
         ...delivery, ...(github ? ['close_issue'] : []), 'cleanup'];
       assert.deepEqual(contract.steps.map(step => step.action), order, file);
       assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
@@ -114,7 +116,7 @@ test('ten task templates keep the seven delivery plans and their authorization r
       }
       if (github) {
         assert.deepEqual(contract.github, {}, file);
-        assert.deepEqual(contract.git, {}, file);
+        assert.deepEqual(contract.git, only ? undefined : {}, file);
         const linked = parse(text.replace('# issue.number = 123', 'issue.number = 42'));
         assert.equal(linked.github.issue?.number, 42, file);
         assert.equal(validateTaskContract(linked), mode, file);
@@ -139,7 +141,7 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
   assert.equal(schema.required.includes('github'), false);
   for (const rule of schema.oneOf) {
     const mode = rule.title;
-    if (!mode.startsWith('github-issue.')) continue;
+    if (!mode.startsWith('github-issue.') || rule.properties.git === false) continue;
     const filled = parse(readFileSync(join(directory, templateName(mode) + '.toml'), 'utf8'));
     for (const [key, field] of Object.entries(schema.properties.git.properties)) {
       if (rule.properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];

@@ -8,7 +8,7 @@ import { taskState, updateState } from '../../shared/task-directory.mjs';
 import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue, verifyIssueBinding } from '../../shared/issue-sync.mjs';
 import { readIssue, patchIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
-import { pendingIssueAccount } from '../../shared/create-pending.mjs';
+import { checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
 import { remoteIdentity } from '../../shared/remote-binding.mjs';
 
@@ -23,6 +23,14 @@ function saveIssueSync(directory, number, url, sha256, pulled) {
 }
 
 export async function inspectTaskIssue(directory, contract, record, options, { git, execute, signal }) {
+  const only = contract.workspace === 'none';
+  if (only && options.action !== 'steps') throw new Error('delivery_not_applicable');
+  if (only || (!record && options.action !== 'steps')) {
+    const pending = creationForTask(directory);
+    checkPublicationBinding(contract, taskState(directory), pending);
+    if (only && ['creating', 'created'].includes(pending?.phase))
+      return { recovery: pending.phase === 'creating' && !contract.github?.issue ? 'number' : 'register' };
+  }
   if (options.action === 'steps') {
     const saved = taskState(directory).issue_sync;
     const number = contract.github?.issue?.number ?? record?.issue;

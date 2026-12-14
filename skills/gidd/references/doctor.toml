@@ -182,6 +182,10 @@ hint.zh-CN = "请运行 gidd task 查看活动任务编号。"
 hint.en = "Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original contract and verify the result on GitHub before retrying."
 hint.zh-CN = "请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端仓库。若创建 Issue 时中断，请先恢复原合同并在 GitHub 核实创建结果，再重试。"
 
+[checks."folder.gidd.contract".reasons."task_archive_conflict"]
+hint.en = "Review the recreated folder at directory and move it outside tasks. Leave staged_directory in place, then retry the task’s .cleanup."
+hint.zh-CN = "请核对 directory 指向的重建目录，将其移到 tasks 之外。保留 staged_directory 指向的归档暂存目录，再重试该任务的 .cleanup。"
+
 [checks."folder.gidd.contract".reasons."data_locked"]
 hint.en = "Wait for the current GIDD operation to finish, then retry the task check."
 hint.zh-CN = "请等待当前 GIDD 操作结束，再重试任务诊断。"

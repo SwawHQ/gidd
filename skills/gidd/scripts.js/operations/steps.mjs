@@ -135,14 +135,34 @@ function credentialSummary(contract, { mode, recordedAccount }, id, english) {
   };
 }
 
-export function taskSteps(directory, contract, { issue_sync, baseline }, display) {
+function publicationHint(document, steps, recovery, english) {
+  if (recovery) {
+    const push = steps.find(step => step.action === 'issue_push');
+    const inspect = recovery === 'number' ? (english
+      ? 'Check GitHub for the original Issue. Only after verifying it, set github.issue.number in this contract. '
+      : '创建结果不明。请在 GitHub 核对原请求创建的 Issue，确认后在本合同补填 github.issue.number。') : '';
+    return inspect + authorizationHint(push, english) + (english
+      ? 'Run ' + push.command + ' to finish registration without creating another Issue.'
+      : '运行 ' + push.command + ' 补登记，不会再次创建 Issue。');
+  }
+  const cleanup = steps.at(-1);
+  const changed = document.changed || !document.format.valid;
+  return (english
+    ? 'Issue published. ' + (changed ? 'Review the local issue.md before cleanup. The GitHub Issue will not be updated. ' : '')
+    : 'Issue 已发布。' + (changed ? '本地 issue.md 有变动或无法读取。请先核对，远端 Issue 不会更新。' : '')) +
+    authorizationHint(cleanup, english) + (english ? 'Run ' + cleanup.command + ' to archive the task.' : '运行 ' + cleanup.command + ' 归档任务。');
+}
+
+export function taskSteps(directory, contract, { issue_sync, baseline, recovery }, display) {
   const id = basename(directory);
   const english = resolveLanguage() === 'en';
   const document = inspectDocument(directory, baseline);
   const steps = stepsWithCommands(contract, id, display);
   const note = 'gidd ' + id + '.note';
   return {
-    hint: stepsHint(document, steps[0], { id, sync: issue_sync, english }),
+    hint: contract.workspace === 'none' && (recovery || display.showCleanup)
+      ? publicationHint(document, steps, recovery, english)
+      : stepsHint(document, steps[0], { id, sync: issue_sync, english }),
     ...credentialSummary(contract, display, id, english),
     issue_format: document.format, ...(issue_sync && { issue_sync }), steps_prompt: contract.steps_prompt, steps,
     notes: { hint: english ? 'Read notes with ' + note + ' or append one with ' + note + ' "<text>".'

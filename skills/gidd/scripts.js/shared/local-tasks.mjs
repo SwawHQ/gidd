@@ -5,7 +5,7 @@ import { atomicWrite, readJson } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
 
-import { activeTaskIds, taskId } from './task-directory.mjs';
+import { activeTaskIds, pendingPublicationIds, taskId } from './task-directory.mjs';
 import { pendingReplacements, prepareReplacement, newReplacementResult } from './task-replacements.mjs';
 
 export function issueTemplate() {
@@ -28,7 +28,8 @@ export function newLocalTask(storage, replaces) {
   const counter = join(root, 'last-id.json');
   const last = existsSync(counter) ? readJson(counter) : 0;
   if (!Number.isSafeInteger(last) || last < 0) throw new Error('draft_counter_invalid');
-  const number = Math.max(last, Number(ids.at(-1) ?? 0), Number(pending.at(-1)?.task ?? 0)) + 1;
+  const number = Math.max(last, Number(ids.at(-1) ?? 0), Number(pending.at(-1)?.task ?? 0),
+    Number(pendingPublicationIds(storage).at(-1) ?? 0)) + 1;
   if (!Number.isSafeInteger(number)) throw new Error('draft_counter_invalid');
   const id = taskId(number), directory = join(root, replaces ? id + '-replaces-' + replaces + '-pending' : id);
   atomicWrite(counter, JSON.stringify(number));

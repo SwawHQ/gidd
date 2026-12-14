@@ -2,16 +2,17 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { plainPath } from './storage.mjs';
 import { samePath } from './managed-storage.mjs';
-import { validTaskId, taskState } from './task-directory.mjs';
+import { validTaskId, taskState, checkTaskArchive } from './task-directory.mjs';
 import { readTaskContract, inspectContractRepository } from './task-contract.mjs';
 import { registeredTask } from './task-records.mjs';
 import { verifyIssueBinding } from './issue-sync.mjs';
-import { assertNoIssueBinding, pendingIssueAccount } from './create-pending.mjs';
+import { assertNoIssueBinding, checkPublicationBinding, creationForTask, pendingIssueAccount } from './create-pending.mjs';
 import { remoteTarget, verifyRemoteBinding } from './remote-binding.mjs';
 
 // Read the selected task only. Neither a diagnostic nor a login registers it.
 export function readTaskTarget(storage, id) {
   if (!validTaskId(id)) throw new Error('invalid_arguments');
+  checkTaskArchive(storage, id);
   const root = join(storage.path, 'tasks'), directory = join(root, id);
   plainPath(root);
   plainPath(directory);
@@ -22,7 +23,10 @@ export function readTaskTarget(storage, id) {
   const { mode, contract } = snapshot;
   if (!samePath(contract.target.repository, storage.main)) throw new Error('repository_root_mismatch');
   if (mode.startsWith('local-issue.')) assertNoIssueBinding(directory, state);
-  else verifyIssueBinding(state.issue_sync, contract.github?.issue?.number ?? state.issue);
+  else {
+    if (!state.issue) checkPublicationBinding(contract, state, creationForTask(directory));
+    verifyIssueBinding(state.issue_sync, contract.github?.issue?.number ?? state.issue);
+  }
   const record = state.issue ? registeredTask(directory, state, snapshot) : undefined;
   return { directory, state, mode, contract, sha256: snapshot.sha256, record };
 }

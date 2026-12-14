@@ -34,9 +34,22 @@ export function readCreatePending(storage) {
   if (!validRecord(record)) fail();
   return record;
 }
-function creationForTask(directory) {
-  const pending = readCreatePending({ path: dirname(dirname(directory)) });
+export function creationForTask(directory, pending = readCreatePending({ path: dirname(dirname(directory)) })) {
   if (pending && samePath(pending.source, join(directory, 'contract.toml'))) return pending;
+}
+// A manual number can recover this task's original POST. It cannot turn a
+// publish-only request into an update or a development task.
+export function checkPublicationBinding(contract, state, pending) {
+  const only = contract.workspace === 'none';
+  const interrupted = pending?.phase === 'creating' || pending?.phase === 'created';
+  if (interrupted && only !== (pending.task.contract.workspace === 'none'))
+    throw new Error('issue_binding_mismatch');
+  if (!only || state.issue) return;
+  if (state.issue_sync || state.local_workspace) throw new Error('issue_binding_mismatch');
+  const number = contract.github?.issue?.number;
+  if (!number) return;
+  if (!interrupted) throw new Error('issue_publication_number_invalid');
+  if (pending.task.issue && pending.task.issue !== number) throw new Error('issue_binding_mismatch');
 }
 export function assertNoIssueBinding(directory, state) {
   if (state.issue || state.issue_sync || creationForTask(directory)) throw new Error('issue_binding_mismatch');

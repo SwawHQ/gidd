@@ -45,21 +45,22 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 合同就绪后，按 `steps` 中的顺序、检查和授权约定执行。各步的 `command` 只供该步使用。`issue_format.valid` 只表示文件格式是否有效。若 `issue_format.template` 为 `true`，`issue.md` 仍与初始模板相同。只改标题也会使该字段变为 `false`。结合对话和实际工作核对进度。`notes.hint` 说明如何查看和追加笔记。
 
-`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。若格式有效的 `issue.md` 与同步基准不同，`hint` 会提示运行 `gidd <任务编号>.issue.check` 核对差异。
+`issue_sync.status` 为 `unverified` 表示当前流程还缺少同步基准或首次拉取记录，`cached` 表示已有可用的本地基准。两者都没有核对 GitHub 的当前内容。开发任务中，若格式有效的 `issue.md` 与同步基准不同，`hint` 会提示运行 `gidd <任务编号>.issue.check` 核对差异。
 
 `.issue.check` 返回 `equal` 表示两端内容一致。若同步基准已过期，请按 `issue_sync.hint` 和合同授权运行 `.issue.check --sync` 更新基准。拉取合同尚未完成首次拉取时，仍须先执行 `.issue.pull`。
 
 运行 `gidd task.new.helper` 查看近期合同和模板目录。选定[模板](contract/)后，用它填写任务目录中的 `contract.toml`，核对仓库、任务目标分支和各步授权。参考旧合同时，先核对本次任务是否要关联同一个 Issue。
 
 - `local-issue.*` 只在本地 `issue.md` 中维护需求。是否推送代码取决于模板中的 `push` 步骤。
-- `github-issue.publish.*` 按 `issue_write → issue_confirm → issue_push` 发布本地需求。新建 Issue 时保留编号示例的注释。更新已有 Issue 时，在 `[github]` 下填写 `issue.number`。
+- `github-issue.publish.toml` 只新建 Issue。省略 `github.issue.number`，按约定确认标题和正文后运行 `gidd <任务编号>.issue.push`。若 GitHub 返回的 Issue 已关闭或内容与原请求不符，GIDD 保留编号并暂停登记。核对后重试同一命令，只读取原 Issue。发布成功后返回编号和链接。再次执行只返回原发布结果，并提示本地差异。运行 `.cleanup` 归档任务，保留开放的 Issue。
+- `github-issue.publish.<交付方式>.toml` 按 `issue_write → issue_confirm → issue_push` 发布本地需求后继续开发。新建 Issue 时保留编号示例的注释。更新已有 Issue 时，在 `[github]` 下填写 `issue.number`。
 - `github-issue.pull.*` 按 `issue_pull → issue_confirm` 拉取并核对已有需求。在 `[github]` 下取消 `issue.number` 一行的注释，填入实际编号。首次拉取用 `gidd <任务编号>.issue.pull`。后续可用 `.issue.check --sync` 安全更新副本。两条命令都按 `issue_pull` 的约定执行。该流程不提供 `.issue.push`。
 
 执行 `issue_pull` 前先完成 `before` 检查。`ask` 要求执行者取得用户本次授权，`auto` 允许按约定直接执行。覆盖本地修改仍须核对差异并确认。需求有变时，重新核对需求和验收清单，再运行 `.workspace.prepare`。
 
 请在登记前选择发布或拉取。若在登记前改为拉取，即使两端内容相同，也须先运行 `.issue.pull`。若修改已登记的合同后收到 `contract_hash_mismatch`，请用 `state.json` 中的 `registered_contract_text` 原文恢复 `contract.toml`，再重试。
 
-GitHub Issue 正文为空时，GIDD 不会用空正文覆盖 `issue.md` 或更新同步基准。运行 `.issue.check` 查看处理提示。使用发布合同时，可核对本地需求和验收清单，按 `issue_push` 的授权约定运行 `.issue.push` 补回正文。使用拉取合同时，请先在 GitHub 补全正文，再按 `issue_pull` 的授权约定运行 `.issue.pull`。
+GitHub Issue 正文为空时，GIDD 不会用空正文覆盖 `issue.md` 或更新同步基准。开发任务可运行 `.issue.check` 查看处理提示。使用发布并开发的合同时，可核对本地需求和验收清单，按 `issue_push` 的授权约定运行 `.issue.push` 补回正文。使用拉取合同时，请先在 GitHub 补全正文，再按 `issue_pull` 的授权约定运行 `.issue.pull`。
 
 拉取合同首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
 
@@ -69,21 +70,22 @@ If the result includes `phase = "configure_contract"`, the contract still needs 
 
 Once the contract is ready, follow the order, checks and authorizations in `steps`. Use each `command` only at its step. The `issue_format.valid` field checks file format only. If `issue_format.template` is `true`, `issue.md` still matches the initial template. Changing only the title sets this field to `false`. Check the conversation and the work already done to determine progress. See `notes.hint` to read or add notes.
 
-The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue. If a valid `issue.md` differs from the baseline, `hint` suggests running `gidd <task-id>.issue.check` to compare the copies.
+The `issue_sync.status` value is `unverified` if the workflow lacks a baseline or a required initial pull. It is `cached` when a local baseline is available for this workflow. Neither value verifies the current GitHub Issue. For development tasks, if a valid `issue.md` differs from the baseline, `hint` suggests running `gidd <task-id>.issue.check` to compare the copies.
 
 When `.issue.check` returns `equal`, both copies match. If the baseline is out of date, follow `issue_sync.hint` and the contract authorization to run `.issue.check --sync` and refresh it. A pull contract still requires an initial `.issue.pull`.
 
 Run `gidd task.new.helper` to find recent contracts and the template directory. Use the selected [template](contract/) to fill in the task's `contract.toml`. Check the repository, target branch and step authorizations. If you reuse a contract, verify that the Issue number applies to this task.
 
 - `local-issue.*` keeps requirements in the local `issue.md`. A `push` step determines whether to push code.
-- `github-issue.publish.*` publishes local requirements with `issue_write → issue_confirm → issue_push`. Leave the example number commented out to create an Issue. To update an existing Issue, set `issue.number` under `[github]`.
+- `github-issue.publish.toml` only creates an Issue. Omit `github.issue.number`. Confirm the title and body as agreed, then run `gidd <task-id>.issue.push`. If the returned Issue is closed or its content differs from the request, GIDD saves the number and pauses registration. After checking the Issue, retry the same command. GIDD reads the original Issue without creating another one. Successful publication returns the number and URL. Repeating the command then returns the original result and flags local changes. Run `.cleanup` to archive the task and leave the Issue open.
+- `github-issue.publish.<delivery>.toml` publishes local requirements with `issue_write → issue_confirm → issue_push` before development. Leave the example number commented out to create an Issue. To update an existing Issue, set `issue.number` under `[github]`.
 - `github-issue.pull.*` uses `issue_pull → issue_confirm` to retrieve and review existing requirements. Uncomment `issue.number` under `[github]` and enter the actual Issue number. Use `gidd <task-id>.issue.pull` for the initial pull. Later, `.issue.check --sync` can apply safe local updates. Both commands follow the `issue_pull` authorization. This sequence does not allow `.issue.push`.
 
 Complete any `before` check before `issue_pull`. With `ask`, get user approval for this invocation. With `auto`, proceed within the agreed scope. Overwriting local edits still requires confirmation. Review changed requirements and acceptance criteria before `.workspace.prepare`.
 
 Choose whether to publish or pull before registration. If you switch to a pull contract before registration, run `.issue.pull` even if the copies match. If you get `contract_hash_mismatch` after editing a registered contract, restore `contract.toml` from the exact text in `state.json` under `registered_contract_text` and retry.
 
-GIDD does not overwrite `issue.md` or update the sync baseline with an empty GitHub Issue body. Run `.issue.check` for guidance. For a publish contract, review the local requirements and acceptance criteria, then follow the `issue_push` authorization to restore the body with `.issue.push`. For a pull contract, complete the body on GitHub first, then follow the `issue_pull` authorization to run `.issue.pull`.
+GIDD does not overwrite `issue.md` or update the sync baseline with an empty GitHub Issue body. For development tasks, run `.issue.check` for guidance. For a contract that publishes before development, review the local requirements and acceptance criteria, then follow the `issue_push` authorization to restore the body with `.issue.push`. For a pull contract, complete the body on GitHub first, then follow the `issue_pull` authorization to run `.issue.pull`.
 
 For a pull contract, the first successful pull records `issue_sync.pulled = true` in `state.json`. Resuming interrupted preparation checks the remote Issue again. Once preparation is complete, you can run `.workspace.prepare` offline to inspect the workspace.
 
@@ -115,9 +117,9 @@ For tasks linked to an Issue, dedicated worktree preparation saves its intent in
 
 Before creating an Issue, `create-pending.json` saves the request ID, absolute contract path, content hash and contract snapshot. Its phases are `planned`, `creating`, `created` and `ready`. After receiving an Issue number, the command saves that number before task registration; completion retains the latest request. A request with the same contract path and contents uses the confirmed number without creating another Issue. An unfinished creation request prevents another request from replacing its record.
 
-已有编号时，优先用 `gidd <任务编号>.workspace.prepare` 继续。准备成功后，匹配的已确认创建记录标记为 `ready`，可以开始下一次创建。创建结果不明时先核对交付仓库；记录不能证明远端没有创建 Issue，命令不会自动重复提交创建请求。只有确认远端结果后，才可人工移除这份创建记录。
+若创建结果不明，请先在 GitHub 核对原请求。找到原 Issue 后，在原任务合同补填 `github.issue.number`。仅发布任务运行 `gidd <任务编号>.issue.push`，核对仓库、账号、编号、作者、开放状态、标题和正文后补登记。开发任务运行 `gidd <任务编号>.workspace.prepare`。若命令已取得编号，直接重试对应命令即可。只有确认远端结果后，才可人工移除创建记录。
 
-With a known number, use `gidd <task-id>.workspace.prepare` to continue. Successful preparation marks the matching confirmed creation record `ready`, so a new creation request can start. An unknown creation result requires checking the delivery repository first. The record cannot prove that no remote Issue was created; the command does not automatically repeat the creation request. Remove this creation record manually only after confirming the remote result.
+If the result is unknown, check the original request on GitHub first. If you find the Issue, set `github.issue.number` in the original contract. For publish-only tasks, run `gidd <task-id>.issue.push`. It verifies the repository, account, number, author, open state, title and body before completing registration. For development tasks, run `gidd <task-id>.workspace.prepare`. If GIDD already recorded the number, retry the applicable command directly. Remove the creation record manually only after confirming the remote result.
 
 
 
@@ -169,9 +171,21 @@ By default, Git uses its own credentials (`git.credential_provider = "native"`).
 
 Creating or registering an Issue saves its title and body to `tasks/<task-id>/issue.md`. Repeated preparation retains the existing copy. The local copy and GitHub Issue do not synchronize automatically. The local task directory retains the confirmed issue.md.
 
-尚未保存准备意图且未分配工作区时，`<任务编号>.cleanup` 撤销未准备的任务登记，删除该任务目录。若匹配的创建记录已确认该 Issue，则将它标记为 `ready`，可以开始下一次创建。GitHub 上的 Issue 保留。
+仅发布任务交付后，`.cleanup` 归档合同、参考偏好和已有笔记。归档的 `state.json` 还保留 `issue` 编号和 `issue_url`。若本地需求已变化，先核对差异，再使用命令给出的 `--confirm` 参数清理。归档成功后，可另建开发任务，选用 `github-issue.pull.*` 模板领取同一条 Issue。
 
-Before a preparation intent or workspace allocation exists, `<任务编号>.cleanup` removes the unprepared task registration and its numbered directory. If the matching creation record confirms that Issue, cleanup marks it `ready` so a new creation request can start. The GitHub Issue remains.
+After publication, `.cleanup` archives the publish-only contract, reference preference and any notes. The archived `state.json` also retains the Issue number in `issue` and its URL in `issue_url`. If the local copy changed, review the differences before using the supplied `--confirm` argument. After archival, another task can claim the Issue with a `github-issue.pull.*` template.
+
+若归档中断，`gidd task` 会标出 `cleanup_pending`。该任务仍占用原 Issue。解除文件占用或修复目录权限后，运行该任务的 `.cleanup` 重试。其他任务可以继续。若收到 `archive_unexpected_file`，请核对并移出提示路径中的文件，再重试。
+
+If archival stops, `gidd task` shows `cleanup_pending`. The task retains its Issue. Release any file locks or restore directory permissions, then retry that task’s `.cleanup`. Other tasks can continue. For `archive_unexpected_file`, inspect the reported file and move it outside the task directory before retrying.
+
+若编辑器在归档中断后重建了原任务目录，GIDD 会报告 `task_archive_conflict` 并保留两个目录。核对 `directory` 中的文件，将该目录移到 `tasks` 之外。保留 `staged_directory` 原位，再重试该任务的 `.cleanup`。
+
+If an editor recreates the original task directory during interrupted archival, GIDD reports `task_archive_conflict` and keeps both directories. Review the files in `directory` and move that folder outside `tasks`. Leave `staged_directory` in place and retry the task’s `.cleanup`.
+
+开发任务尚未保存准备意图且未分配工作区时，`<任务编号>.cleanup` 撤销未准备的任务登记，删除该任务目录。若匹配的创建记录已确认该 Issue，则将它标记为 `ready`，可以开始下一次创建。GitHub 上的 Issue 保留。
+
+For development tasks without a preparation intent or workspace allocation, `<task-id>.cleanup` removes the unprepared task registration and its numbered directory. If the matching creation record confirms that Issue, cleanup marks it `ready` so a new creation request can start. The GitHub Issue remains.
 
 已保存准备意图后中断时，`<任务编号>.cleanup` 可以撤销未完成的工作区准备，保留任务和 Issue 副本。新建工作树仅在没有用户文件或修改时移除；复用工作树恢复原释放状态。资源不安全时停止。修复后，再次执行 `gidd <任务编号>.workspace.prepare` 继续准备。
 

@@ -22,7 +22,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "关联推送目标 GitHub 仓库中的已有 Issue。issue_pull 必须指定此编号。新建 Issue 时省略 github.issue，标题和正文从 issue.md 读取。",
+          "description": "目标 GitHub 仓库中的 Issue 编号。issue_pull 必须指定编号。新建时省略 github.issue。仅发布合同只允许在创建结果不明时补填原请求创建的 Issue 编号。",
           "examples": [
             123
           ]

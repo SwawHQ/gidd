@@ -75,6 +75,17 @@ function checkStepOrder(mode, contract) {
   } finally { f.dispose(); }
 }
 
+test('publish-only fixes four steps and accepts an account without Git delivery options', () => {
+  const mode = 'github-issue.publish';
+  const { contract } = readTaskContract(templatePath(mode));
+  contract.github.account = 'example';
+  Object.assign(contract.steps[2], { authorization: 'auto', before: 'Review the Issue' });
+  checkStepOrder(mode, contract);
+  assert.deepEqual(deliveryOperations(contract), { merge: undefined, push: undefined });
+  for (const field of [{ git: {} }, { push_from: 'target' }, { workspace: 'target' }])
+    assert.throws(() => validateTaskContract({ ...contract, ...field }), /task_contract_invalid/);
+});
+
 for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
   const { contract } = readTaskContract(templatePath(mode));
   checkStepOrder(mode, contract);

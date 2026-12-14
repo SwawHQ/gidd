@@ -1,0 +1,19 @@
+#全部字段见 schema/contract.json
+schema = "gidd.task-contract/v1"
+description = "新建 GitHub Issue，归档本地任务，保留开放的 Issue"
+workspace = "none"
+
+steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
+steps = [
+  { action = "issue_write",   authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
+  { action = "issue_confirm", authorization = "ask", description = "请用户确认即将发布的标题和正文" },
+  { action = "issue_push",    authorization = "ask", description = "从 issue.md 新建 GitHub Issue，核对编号和链接" },
+  { action = "cleanup",       authorization = "ask", description = "核对本地需求并归档任务，保留开放的 Issue" },
+]
+
+[target]
+repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
+branch     = "main" #填写登记时主工作区检出的任务目标分支。
+
+[github]
+# issue.number = 123  #仅当创建结果不明时，核对 GitHub 后补填原请求创建的 Issue 编号。

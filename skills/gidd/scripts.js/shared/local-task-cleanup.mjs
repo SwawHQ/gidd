@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPendingPath, readCreatePending } from './create-pending.mjs';
+import { createPendingPath, creationForTask } from './create-pending.mjs';
 import { moveToTaskArchive } from './task-records.mjs';
-import { atomicWrite, samePath } from './managed-storage.mjs';
+import { atomicWrite } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { issueTemplate } from './local-tasks.mjs';
 import { pendingReplacements } from './task-replacements.mjs';
@@ -37,11 +37,13 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
   if (Object.keys(state).some(key => !['reference', 'issue_sync', 'local_workspace'].includes(key) && !(state.local_workspace && key === 'registered_contract_text') && !(retry && key === 'contract_sha256')) ||
       pendingReplacements(storage).some(row => row.replaces === task))
     throw new Error('task_invalid');
-  const journal = readCreatePending(storage);
-  const own = journal && samePath(journal.source, join(original, 'contract.toml')) ? journal : null;
+  const own = creationForTask(original);
   if (own && own.phase !== 'planned') return { task, status: 'cleanup_blocked', phase: own.phase,
     ...(own.task.issue ? { issue: own.task.issue } : {}), directory,
-    hint: '此任务的 Issue 创建请求可能已经生效。请先核对远端 Issue 并恢复任务登记，再清理。' };
+    ...(own.task.contract.workspace === 'none' && { next: 'gidd ' + task + '.steps' }),
+    hint: own.task.contract.workspace === 'none'
+      ? '仅发布任务尚未完成登记。请先按 .steps 的提示核对原请求并补登记，再清理。'
+      : '此任务的 Issue 创建请求可能已经生效。请先核对远端 Issue 并恢复任务登记，再清理。' };
   const files = snapshot(directory);
   if ((state.local_workspace || archiveHash !== undefined) &&
       (!archiveHash || !files.some(([name, digest]) => name === 'contract.toml' && digest === archiveHash)))

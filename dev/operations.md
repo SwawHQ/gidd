@@ -55,13 +55,15 @@ GitHub 任务每次按合同的 `github.account` 选择账号（`source = "contr
 
 GitHub 任务按 `target.branch` 的远端配置解析 API 仓库，使用推送地址对应的仓库。省略 `push_from` 时仍要核验 GitHub 账号和仓库，但不检查远端接收分支的占用。只有需要开发工作区的任务才校验起始提交。
 
-目前仅在[临时技能副本的测试](../tests/gh.test.mjs)中使用 `workspace = "none"`，验证主工作区已被其他任务占用时的登记准备、步骤提示、账号核验和诊断。内置合同尚不接受该值。
+[GitHub 账号测试](../tests/gh.test.mjs)使用内置合同模板 `github-issue.publish.toml`，验证主工作区已被其他任务占用时的登记准备、步骤提示、账号核验和诊断。
 
 ## GitHub Issue 的创建、关联和同步
 
 [操作入口](../skills/gidd/scripts.js/operations/issue/index.mjs) 读取任务合同，取得仓库锁。它把同一把锁传给后续操作，等操作结束后释放。四种 `local-issue.*` 模式直接进入 [本地工作区准备](../skills/gidd/scripts.js/operations/workspace/prepare-local.mjs)。
 
-三种 GitHub 交付模式各有一份 `github-issue.publish.<交付方式>.toml` 和一份 `github-issue.pull.<交付方式>.toml`。两份模板共用 `schema/github-issue.<交付方式>.json`，登记时使用同一个 `delivery.mode`。例如两个 PR 模板都登记为 `github-issue.pr-merge`。
+仅发布合同 `github-issue.publish.toml` 使用 `workspace = "none"`。[publication.mjs](../skills/gidd/scripts.js/operations/issue/publication.mjs) 处理新建、补登记和返回原发布结果。该合同不允许更新 Issue。发布后可直接归档。
+
+以下约定适用于开发任务。三种 GitHub 开发模式各有一份 `github-issue.publish.<交付方式>.toml` 和一份 `github-issue.pull.<交付方式>.toml`。两份模板共用 `schema/github-issue.<交付方式>.json`，登记时使用同一个 `delivery.mode`。例如两个 PR 模板都登记为 `github-issue.pr-merge`。
 
 同步方向由合同中的步骤顺序决定。发布流程使用 `issue_write → issue_confirm → issue_push`，包括指定已有编号的更新和创建恢复。拉取流程使用 `issue_pull → issue_confirm`，必须填写 `github.issue.number`，禁止 `.issue.push`。首次拉取必须执行 `.issue.pull`。
 
@@ -96,4 +98,4 @@ GitHub 任务按 `target.branch` 的远端配置解析 API 仓库，使用推送
 3. 核对登记、步骤提示、执行、交付核验和清理是否使用一致的约定。区分用户填写的 Issue 编号与创建请求恢复时确认的编号。
 4. 在 [合同测试](../tests/task-contract.test.mjs) 中登记预期操作。用临时仓库验证正常交付、拒绝错误操作、中断重试和清理。
 
-下一份候选合同见[仅发布 GitHub Issue 的方案](issue-publish.md)。该方案尚未实现。
+仅发布任务的中断恢复与验收场景见[仅发布 GitHub Issue](issue-publish.md)。

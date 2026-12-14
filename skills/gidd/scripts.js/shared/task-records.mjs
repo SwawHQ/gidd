@@ -1,4 +1,4 @@
-import { activeTaskIds, taskState, taskId, validTaskId, updateState } from './task-directory.mjs';
+import { activeTaskIds, pendingPublicationIds, publicationStage, taskState, taskId, validTaskId, updateState } from './task-directory.mjs';
 import { existsSync, lstatSync, mkdirSync, renameSync, readdirSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +25,11 @@ export function taskDirectory(storage, issue) {
   }
   const ids = activeTaskIds(storage).filter(id => taskState(join(storage.path, 'tasks', id)).issue === Number(issue));
   if (ids.length > 1) fail();
+  // A publication still owns its Issue until the archive rename succeeds.
+  if (!ids.length) for (const id of pendingPublicationIds(storage)) {
+    if (taskState(publicationStage(storage, id)).issue === Number(issue))
+      throw Object.assign(new Error('issue_registered'), { details: { task: id, next: 'gidd ' + id + '.cleanup' } });
+  }
   const requested = storage.registrationIssue === Number(issue) && storage.registrationId;
   if (requested && ids.length && ids[0] !== requested) throw new Error('issue_registered');
   const path = join(storage.path, 'tasks', ids[0] || requested || taskId(issue));
@@ -59,7 +64,8 @@ export function validTask(record) {
     typeof record.target_branch === 'string' && !!record.target_branch &&
     !/^[-/.]|[\x00-\x20\x7f\\:]/.test(record.target_branch) && !record.target_branch.startsWith('refs/') &&
     record.delivery && Object.keys(record.delivery).length === 2 &&
-    ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(record.delivery.mode) && validRemoteBinding(record.delivery.remote) &&
+    ['github-issue.publish', 'github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(record.delivery.mode) && validRemoteBinding(record.delivery.remote) &&
+    (record.delivery.mode !== 'github-issue.publish' || record.workspace === undefined && record.preparation === undefined) &&
     Number.isSafeInteger(record.issue) && record.issue > 0 &&
     (record.workspace === undefined ? record.start_commit === undefined :
       record.delivery.mode === 'github-issue.commit-push' ? record.workspace === 'target' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.start_commit) :
@@ -276,18 +282,96 @@ export function finishRemoval(storage, id) {
   rmdirSync(directory);
 }
 
-export function moveToTaskArchive(storage, directory, id) {
+function archiveRoot(storage) {
   const root = join(storage.path, 'archive');
   plainPath(root);
   mkdirSync(root, { recursive: true });
+  return root;
+}
+
+export function moveToTaskArchive(storage, directory, id) {
+  const root = archiveRoot(storage);
   const destination = join(root, id + '-' + Date.now() + '-' + randomUUID());
   renameSync(directory, destination);
   return destination;
 }
 
-export function removeTask(storage, issue, { archive = false } = {}) {
+function checkPublicationFiles(staged, active) {
+  for (const name of readdirSync(staged)) {
+    const file = join(staged, name);
+    plainPath(file);
+    if (lstatSync(file).isFile()) {
+      if (['contract.toml', 'state.json', 'notes.json'].includes(name)) continue;
+      if (active && ['issue.md', 'replacement.json', 'state.json.archive'].includes(name)) continue;
+      // Only discard interrupted atomic writes with a GIDD-generated suffix.
+      const temporary = /^state\.json(?:\.archive)?\.(.+)\.tmp$/.exec(name);
+      if (temporary && uuid(temporary[1])) { unlinkSync(file); continue; }
+    }
+    throw Object.assign(new Error('archive_unexpected_file'), { details: { path: join(active ?? staged, name) } });
+  }
+}
+
+// Only the original task's cleanup may restore or finish its interrupted archive.
+export function recoverPublicationArchive(storage, id) {
+  if (!validTaskId(id)) fail();
+  const staged = publicationStage(storage, id), active = join(storage.path, 'tasks', id);
+  if (!existsSync(staged)) return;
+  plainPath(staged);
+  plainPath(active);
+  if (existsSync(active)) fail();
+  const state = taskState(staged);
+  if (state.cleanup_pending === true && state.delivery?.mode === 'github-issue.publish') {
+    renameSync(staged, active);
+    return;
+  }
+  const snapshot = readTaskContract(join(staged, 'contract.toml'));
+  if (snapshot.mode !== 'github-issue.publish' || snapshot.sha256 !== state.contract_sha256 ||
+      !Number.isSafeInteger(state.issue) || state.issue < 1 || typeof state.issue_url !== 'string' ||
+      !state.issue_url.endsWith('/issues/' + state.issue)) fail();
+  checkPublicationFiles(staged);
+  moveToTaskArchive(storage, staged, id);
+  return true;
+}
+
+function archivePublication(storage, directory, task, cleanupCheck) {
+  const id = basename(directory), root = publicationStage(storage), staged = publicationStage(storage, id);
+  archiveRoot(storage);
+  plainPath(root);
+  mkdirSync(root, { recursive: true });
+  if (existsSync(staged)) fail();
+  let compacted = false;
+  renameSync(directory, staged);
+  try {
+    const state = taskState(staged);
+    registeredTask(staged, state);
+    checkPublicationFiles(staged, directory);
+    const { reference, contract_sha256 } = state;
+    const summary = { reference, contract_sha256, issue: task.issue,
+      issue_url: task.delivery.remote.push.repository + '/issues/' + task.issue };
+    // Prepare the summary before removing the reviewed copy. Keep the full
+    // registration usable until the last atomic replacement of state.json.
+    const prepared = join(staged, 'state.json.archive');
+    atomicWrite(prepared, JSON.stringify(summary) + '\n');
+    const changed = cleanupCheck(staged);
+    if (changed) {
+      unlinkSync(prepared);
+      return changed;
+    }
+    for (const name of ['replacement.json', 'issue.md']) {
+      const file = join(staged, name);
+      if (existsSync(file)) unlinkSync(file);
+    }
+    renameSync(prepared, join(staged, 'state.json'));
+    compacted = true;
+  } finally {
+    if (!compacted && !existsSync(directory)) renameSync(staged, directory);
+  }
+  moveToTaskArchive(storage, staged, id);
+}
+
+export function removeTask(storage, issue, { archive = false, cleanupCheck } = {}) {
   const directory = taskDirectory(storage, issue);
-  readTask(storage, issue);
+  const task = readTask(storage, issue);
   // Audit this numeric directory before any recursive removal. Reparse points
   // cannot redirect cleanup outside the repository's data directory.
   const inspect = path => {
@@ -296,6 +380,8 @@ export function removeTask(storage, issue, { archive = false } = {}) {
   };
   inspect(directory);
   updateState(directory, { cleanup_pending: true });
+  if (task.delivery.mode === 'github-issue.publish')
+    return archivePublication(storage, directory, task, cleanupCheck);
   // Keep state until other files are gone, so locked files leave a retryable task.
   for (const name of readdirSync(directory)) if (name !== 'state.json' && name !== 'contract.toml' && !(archive && name === 'notes.json'))
     rmSync(join(directory, name), { recursive: true });
