@@ -59,7 +59,7 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 npx skills add SwawHQ/gidd --skill gidd
 ```
 
-For a project installation, commit shared files or exclude personal copies of `.agents/skills/gidd/` and any new `skills-lock.json` locally so that untracked files do not block merges.
+Git can track GIDD files installed in a project repository. Ignore or commit them as needed.
 
 
 ## Data directories

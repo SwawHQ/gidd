@@ -45,7 +45,7 @@ git rev-parse 'HEAD:skills/gidd'
 
 ## 准备工具
 
-安装技能只部署文件。首次使用、共享工具被移动或诊断提示工具缺失时，在 PowerShell 中运行以下命令。
+安装技能只部署文件。首次使用、共享工具被移动或诊断提示工具缺失时，在 PowerShell 中运行以下命令。日常可直接运行 `gidd.cmd doctor`。若入口报告 `runtime_unavailable`，按提示运行 `tools.ensure.cmd`。
 
 ```powershell
 $skill = '.\.agents\skills\gidd'
@@ -60,6 +60,12 @@ $skill = '.\.agents\skills\gidd'
 纯本地开发无需 GitHub 账号。填好 GitHub 任务合同后，用任务编号代替 `001`，运行 `& "$skill\gidd.cmd" 001.gh.auth`。GIDD 会在线核验合同的 `github.account`，省略时核验该主机的 gh 默认账号。缺少凭据时，按 gh 提示在浏览器中登录。登录可能改变该主机的 gh 活动账号。
 
 直接使用 gh 时，运行 `& "$skill\gidd.cmd" gh auth status` 查看登录状态，运行 `& "$skill\gidd.cmd" gh auth login` 登录。详见 [GitHub 账号与 Git 凭据](data.md#github-账号与-git-凭据--github-accounts-and-git-credentials)。
+
+通过 `gidd.cmd` 转发 `gh api` 时，`cmd.exe` 可能将 URL 中的 `&` 当作命令分隔符。即使在 PowerShell 中给 URL 加单引号，也可能发生这种情况。查询 `repos/SwawHQ/gidd/issues?state=open&per_page=50` 时，显式指定 `GET`，用单独的 `-f` 传入每个查询参数。
+
+```powershell
+& "$skill\gidd.cmd" gh api repos/SwawHQ/gidd/issues --method GET -f state=open -f per_page=50
+```
 
 ## 保留自定义内容
 
