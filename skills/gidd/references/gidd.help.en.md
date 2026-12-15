@@ -1,3 +1,4 @@
+```text
 GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd help en                                              #Show English help
   gidd help zh                                              #Show Chinese help
@@ -36,3 +37,4 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
 Commit identity for this repository (run in the repository directory):
   gidd git config --local user.name "<name>"                #Set this repository's commit author name
   gidd git config --local user.email "<email>"              #Set this repository's commit author email
+```

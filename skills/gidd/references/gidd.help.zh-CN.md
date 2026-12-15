@@ -1,3 +1,4 @@
+```text
 GIDD（Windows x64 / PowerShell 5.1）  by Swaw (https://swaw.com)
   gidd help en                                  #Show English help
   gidd help zh                                  #显示中文帮助
@@ -36,3 +37,4 @@ GIDD（Windows x64 / PowerShell 5.1）  by Swaw (https://swaw.com)
 当前仓库的提交署名（在仓库目录执行）：
   gidd git config --local user.name "<姓名>"    #设置本仓库的提交姓名
   gidd git config --local user.email "<邮箱>"   #设置本仓库的提交邮箱
+```

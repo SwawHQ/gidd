@@ -269,10 +269,11 @@ test('native launcher failures keep stdout empty and do not repair or fall back'
       assert.deepEqual(snapshot(root),before);
     }
     rmSync(join(root,runtimeLink)); before=snapshot(root);
-    for (const name of ['git','gh','bun','node']) {
-      const result=s.invoke([name,'--version']);
+    for (const args of [['doctor'], ...['git','gh','bun','node'].map(name => [name,'--version'])]) {
+      const result=s.invoke(args);
       assert.equal(executionFailure(result).code,'runtime_unavailable');
       assert.match(result.stderr,/tools\.ensure\.cmd .*prepare a JS runtime/);
+      assert.ok(result.stderr.includes(join(s.skill, 'tools.ensure.cmd')));
     }
     assert.deepEqual(snapshot(root),before);
   } finally {f.dispose();}
@@ -548,6 +549,27 @@ test('installed commands ignore project Bun preloads and .env while explicit bun
   } finally { f.dispose(); }
 });
 
+test('help prints the exact code block contents with LF or CRLF and a UTF-8 BOM', () => {
+  const f = fixture();
+  try {
+    const s = installation(f);
+    for (const [command, invoke, suffix] of [['gidd', s.invoke, '\n'], ['tools.ensure', s.ensure, '\r\n']]) {
+      for (const [language, newline, bom] of [['en', '\n', ''], ['zh-CN', '\r\n', '\uFEFF']]) {
+        const file = join(s.skill, 'references', command + '.help.' + language + '.md');
+        const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+        assert.equal(lines.shift(), '```text');
+        assert.deepEqual(lines.splice(-2), ['```', '']);
+        assert.match(lines[0], /^GIDD/);
+        const body = lines.join(newline) + newline;
+        write(file, bom + '```text' + newline + body + '```' + newline);
+        const output = ok(invoke(['help', language]));
+        assert.equal(output.stdout, body + suffix);
+        assert.equal(output.stderr, '');
+      }
+    }
+  } finally { f.dispose(); }
+});
+
 test('installed shell entry provides help and doctor reuse a PATH runtime without writes', { timeout: 30000 }, () => {
   const f = fixture();
   try {
@@ -558,7 +580,6 @@ test('installed shell entry provides help and doctor reuse a PATH runtime withou
     const before = snapshot(f.root), help = {};
     for (const language of ['en', 'zh']) {
       help[language] = ok(s.invoke(['help', language])).stdout;
-      assert.equal(help[language].trim(), readFileSync(join(s.skill, 'references/gidd.help.' + (language === 'zh' ? 'zh-CN' : 'en') + '.md'), 'utf8').trim());
       assert.match(help[language], /gidd gh \[/);
       assert.doesNotMatch(help[language], /gidd (?:gh\.)?auth\b/);
     }

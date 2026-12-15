@@ -1,3 +1,4 @@
+```text
 GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
   tools.ensure.cmd help en                   #Show English help
   tools.ensure.cmd help zh                   #Show Chinese help
@@ -8,3 +9,4 @@ GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
   tools.ensure.cmd bun [--check | --force]   #Prepare, check or reinstall Bun
 
   --check makes no changes; --force reinstalls the selected portable tool.
+```

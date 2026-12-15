@@ -14,7 +14,9 @@ try {
         # Use the same regional locale as JavaScript Intl.
         $choice = if ($explicitLanguage) { $explicitLanguage } else { [Globalization.CultureInfo]::CurrentCulture.Name }
         $language = if ($choice -cmatch '^zh(?:$|[-_])') { 'zh-CN' } else { 'en' }
-        [Console]::WriteLine([IO.File]::ReadAllText((Join-Path $PSScriptRoot "../references/tools.ensure.help.$language.md"), [Text.Encoding]::UTF8))
+        $markdown = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../references/tools.ensure.help.$language.md"), [Text.Encoding]::UTF8)
+        if ($markdown -cnotmatch '(?s)\A```text\r?\n(.+\n)```(?:\r?\n)?\z') { throw 'invalid_help_file' }
+        [Console]::WriteLine($Matches[1])
         exit 0
     }
     $tool = ''; $checkOnly = $false; $force = $false
