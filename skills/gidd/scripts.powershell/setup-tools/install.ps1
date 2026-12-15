@@ -53,7 +53,20 @@ function Install-GiddTool {
             [IO.Directory]::Move($target,$backup)
             & $OnPhase 'backed_up'
         }
-        [IO.Directory]::Move($payload, $target)
+        # Windows can briefly keep the verified executable open after the version probe.
+        # Retry only the rename on access denied, sharing or lock violations (3.15 s total wait).
+        $delay = 50
+        while ($true) {
+            try { [IO.Directory]::Move($payload, $target); break }
+            catch {
+                $code = $_.Exception.GetBaseException().HResult -band 0xffff
+                if ($code -notin @(5,32,33) -or $delay -gt 1600 -or (Test-Path -LiteralPath $target)) { throw }
+                Start-Sleep -Milliseconds $delay
+                $delay *= 2
+                Assert-GiddPlainPath $payload
+                Assert-GiddPlainPath $target
+            }
+        }
         & $OnPhase 'published'
         if (-not (Test-GiddManagedTool $target $name)) { throw 'published_integrity_failed' }
     } catch { Restore-GiddRuntimeBackup $ToolsRoot $name; throw }

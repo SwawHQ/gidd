@@ -3,6 +3,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $lock = $null
+$payloadReader = $null
 try {
     $request = [IO.File]::ReadAllText($RequestPath) | ConvertFrom-Json
     foreach ($file in $request.modules) {
@@ -118,8 +119,18 @@ try {
                 Start-Sleep -Seconds 30
             }
             $replace = $request.PSObject.Properties['replace'] -and $request.replace
+            if ($request.PSObject.Properties['payloadLock']) {
+                # Release a real Windows read handle at the first retry, without a timer race.
+                function Start-Sleep {
+                    param([int]$Milliseconds)
+                    if ($request.payloadLock -eq 'temporary') { $script:payloadReader.Dispose() }
+                }
+            }
             Install-GiddTool $request.root $definition {
                 param($phase)
+                if ($phase -eq 'verified' -and $request.PSObject.Properties['payloadLock']) {
+                    $script:payloadReader = [IO.File]::OpenRead((Join-Path $request.root '.cache/bun/payload/bun.exe'))
+                }
                 if ($phase -eq $request.stopAt) { [Diagnostics.Process]::GetCurrentProcess().Kill() }
             } -Replace:$replace | ConvertTo-Json -Compress
         }
@@ -128,4 +139,7 @@ try {
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
-} finally { if ($lock) { $lock.Dispose() } }
+} finally {
+    if ($payloadReader) { $payloadReader.Dispose() }
+    if ($lock) { $lock.Dispose() }
+}

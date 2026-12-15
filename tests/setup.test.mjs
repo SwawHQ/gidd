@@ -247,6 +247,25 @@ test('JS ZIP fixtures preserve binary and empty files through the real extractor
   } finally { f.dispose(); }
 });
 
+test('publishing a verified runtime retries a temporary file lock and rolls back a persistent one', () => {
+  const f = fixture();
+  try {
+    const root = toolsRoot(f.root), archive = join(f.root, 'bun.zip'), definition = join(f.root, 'bun.json');
+    const entry = 'bun-windows-x64/bun.exe';
+    makeZip(archive, [{ name: entry, source: compile(f.root) }]);
+    write(definition, JSON.stringify({ name: 'bun', version: '1.4.2', archive: 'bun.zip', url: 'https://example.invalid/bun.zip',
+      sha256: hash(archive), files: [{ entry, name: 'bun.exe' }] }));
+    const request = installRequest(root, definition, f.root);
+    assert.equal(json(ok(shellAdapter(f.root, { ...request, payloadLock: 'temporary' }))).action, 'installed');
+    const record = join(root, 'bun/install.json'), original = hash(record);
+    const locked = shellAdapter(f.root, { ...request, replace: true, payloadLock: 'persistent' });
+    assert.notEqual(locked.status, 0);
+    assert.equal(hash(record), original);
+    assert.equal(existsSync(join(root, '.cache/previous-bun')), false);
+    assert.equal(json(ok(shellAdapter(f.root, request))).action, 'reused');
+  } finally { f.dispose(); }
+});
+
 test('MinGit nested installation, integrity, recovery, managed selection and external reuse', { timeout: 120000 }, async () => {
   const f = fixture();
   try {
