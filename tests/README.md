@@ -19,6 +19,8 @@
 - `.test`、`.test-bun` 和 `.test-node` 每次可指定一个测试组。省略组名或指定 `all` 时运行全部离线测试。测试用真实 Git 操作临时仓库，用本地文件和预设响应模拟下载及 GitHub 请求。部分文件读写故障测试仅在 Node 下执行。
 - `.test-live` 不接受组名，只运行 [live.test.mjs](live.test.mjs)。它从官方来源下载 Git、gh、Bun 和 Node，在临时用户目录验证安装、检查、重装和复用。提交、克隆和拉取使用本地仓库，无需登录 GitHub。
 
+[任务测试夹具](support/issue-task.mjs) 会检查 Git for Windows 的安装目录、`git --exec-path` 和版本。确认匹配后，夹具直接调用同一安装中的 `bin/git.exe`，减少 `cmd/git.exe` 启动的子进程。其他安装方式仍使用 `PATH` 中的 Git。每个测试进程只缓存选定的程序路径。
+
 ## 离线测试组
 
 [dev/dev.mjs](../dev/dev.mjs) 定义组名和执行顺序。表中省略文件名后缀 `.test.mjs`。用组名重跑时，该组的所有文件都会执行。

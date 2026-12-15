@@ -21,8 +21,32 @@ export function taskCli(cwd) {
   };
 }
 
+// Git for Windows starts another process for every cmd/git.exe invocation.
+// Only task fixtures use the matching binary directly. Entry tests keep the launcher.
+let taskGit;
+function taskGitExecutable() {
+  const launcher = findGit();
+  if (basename(dirname(launcher)).toLowerCase() !== 'cmd' || process.env.GIT_EXEC_PATH) return launcher;
+  const root = dirname(dirname(launcher));
+  const helpers = run(launcher, ['--exec-path']);
+  if (helpers.status !== 0) return launcher;
+  const path = helpers.stdout.trim();
+  for (const platform of ['ucrt64', 'mingw64']) {
+    const prefix = join(root, platform);
+    if (relative(join(prefix, 'libexec/git-core'), path)) continue;
+    const binary = join(prefix, 'bin/git.exe');
+    if (!existsSync(binary)) return launcher;
+    const probe = run(binary, ['--exec-path']);
+    if (probe.status !== 0 || relative(path, probe.stdout.trim())) return launcher;
+    const version = run(binary, ['--version']);
+    return version.status === 0 && version.stdout === ok(run(launcher, ['--version'])).stdout ? binary : launcher;
+  }
+  return launcher;
+}
+
 export function installation(t) {
-  const f = fixture(), git = findGit(), target = join(f.root, 'repo with spaces'), bare = join(f.root, 'remote.git');
+  const f = fixture(), git = (taskGit ??= taskGitExecutable());
+  const target = join(f.root, 'repo with spaces'), bare = join(f.root, 'remote.git');
   const cancellation = new AbortController(), pending = new Set(), dispose = f.dispose;
   const signal = t.signal ? AbortSignal.any([t.signal, cancellation.signal]) : cancellation.signal;
   const track = operation => {
