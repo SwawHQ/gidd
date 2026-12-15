@@ -1,4 +1,4 @@
-GIDD (Windows x64 / PowerShell 5.1)
+GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd help en                                              #Show English help
   gidd help zh                                              #Show Chinese help
   gidd lang.set [zh|en]                                     #Set the global language; omit to use the system language

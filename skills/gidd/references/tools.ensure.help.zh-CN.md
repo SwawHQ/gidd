@@ -1,4 +1,4 @@
-GIDD 工具准备（Windows x64）
+GIDD 工具准备（Windows x64）  by Swaw (https://swaw.com)
 
   tools.ensure.cmd help zh                  #显示中文帮助
   tools.ensure.cmd help en                  #Show English help

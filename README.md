@@ -1,5 +1,7 @@
 # GIDD
 
+by [Swaw](https://swaw.com) · [GitHub](https://github.com/SwawHQ)
+
 [中文](README.zh-CN.md)
 
 A Git Issue-Driven Development (GIDD) skill. You're the client; one or more agents are your contractors. Spec tasks, agree on delivery, let them collaborate and ship in parallel—plus offload chores like clone, push, Issues, PRs, and Releases. Works out of the box.
@@ -90,7 +92,7 @@ github-issue.pull.pr-merge.toml        #Pull requirements from a GitHub issue, w
 
 ```text
 gidd> .agents/skills/gidd/gidd help en
-GIDD (Windows x64 / PowerShell 5.1)
+GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd help en                                              #Show English help
   gidd help zh                                              #Show Chinese help
   gidd lang.set [zh|en]                                     #Set the global language; omit to use the system language
@@ -133,7 +135,7 @@ Commit identity for this repository (run in the repository directory):
 
 ```text
 gidd> .agents/skills/gidd/tools.ensure.cmd help en
-GIDD tool preparation (Windows x64)
+GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
   tools.ensure.cmd help en                   #Show English help
   tools.ensure.cmd help zh                   #Show Chinese help
   tools.ensure.cmd                           #Prepare a JS runtime, Git and gh

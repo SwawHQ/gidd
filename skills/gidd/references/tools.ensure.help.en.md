@@ -1,4 +1,4 @@
-GIDD tool preparation (Windows x64)
+GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
   tools.ensure.cmd help en                   #Show English help
   tools.ensure.cmd help zh                   #Show Chinese help
   tools.ensure.cmd                           #Prepare a JS runtime, Git and gh

@@ -1,5 +1,7 @@
 # GIDD
 
+by [Swaw](https://swaw.com) · [GitHub](https://github.com/SwawHQ)
+
 [English](README.md)
 
 一个 Git Issue-Driven Development (GIDD) 技能。你当甲方，一个或多个 Agent 当乙方。提需求、约交付，让它们交叉协作，并行干活，顺手还能搞定 clone、push、Issue、PR、Release 等日常琐事。开箱即用。
@@ -87,7 +89,7 @@ github-issue.pull.pr-merge.toml        #从 GitHub Issue 拉取需求，在专�
 
 ```text
 gidd> .agents/skills/gidd/gidd help zh
-GIDD（Windows x64 / PowerShell 5.1）
+GIDD（Windows x64 / PowerShell 5.1）  by Swaw (https://swaw.com)
   gidd help en                                  #Show English help
   gidd help zh                                  #显示中文帮助
   gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
@@ -129,7 +131,7 @@ GIDD（Windows x64 / PowerShell 5.1）
 
 ```text
 gidd> .agents/skills/gidd/tools.ensure.cmd help zh
-GIDD 工具准备（Windows x64）
+GIDD 工具准备（Windows x64）  by Swaw (https://swaw.com)
 
   tools.ensure.cmd help zh                  #显示中文帮助
   tools.ensure.cmd help en                  #Show English help

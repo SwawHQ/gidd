@@ -2,6 +2,8 @@
 name: gidd
 description: Includes automatic git, gh, and bun/node setup. Provides a complete toolkit and workflow for issue-driven work (local or GitHub), safe parallel worktrees, multi-agent/cross-session handoffs, and everyday tasks like clone, push, Issue, PR, and Release.
 license: MIT
+metadata:
+  repository: https://github.com/SwawHQ/gidd
 ---
 
 The skill installation directory should contain the `tools.ensure.cmd` and `gidd.cmd` entry points.

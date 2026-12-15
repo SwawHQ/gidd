@@ -1,5 +1,8 @@
 # GIDD-Managed Tools
-This directory is created by [https://github.com/SwawHQ/gidd](https://github.com/SwawHQ/gidd) and serves as shared resources for all GIDD Skills.
+
+by [Swaw](https://swaw.com) · [GIDD on GitHub](https://github.com/SwawHQ/gidd)
+
+GIDD creates this directory to share tools and resources across all GIDD installations.
 The `.cache/` directory may be cleaned up when no GIDD Skill instance is running.
 Other resources may be cleaned up when you are certain that no code repository is using GIDD Skill.
 To repair, run `tools.ensure.cmd` from the GIDD Skill installation directory.

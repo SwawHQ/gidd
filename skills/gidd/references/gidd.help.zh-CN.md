@@ -1,4 +1,4 @@
-GIDD（Windows x64 / PowerShell 5.1）
+GIDD（Windows x64 / PowerShell 5.1）  by Swaw (https://swaw.com)
   gidd help en                                  #Show English help
   gidd help zh                                  #显示中文帮助
   gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
