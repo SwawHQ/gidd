@@ -147,6 +147,36 @@ test('a confirmed POST reserves the Issue against another task before registrati
   } finally { await s.dispose(); }
 });
 
+test('an interrupted publication reserves its Issue only in the original repository', async t => {
+  const s = installation(t);
+  try {
+    const owner = await publication(s);
+    write(owner.issue_path, original);
+    const blocked = join(owner.directory, 'state.json');
+    s.control.intercept = (_, args) => { if (args.includes('POST')) mkdirSync(blocked); };
+    await assert.rejects(owner.publish(), error => error.workspace?.issue === 11);
+    s.control.intercept = null;
+    rmdirSync(blocked);
+    const pending = journal(s), remote = s.control.issues.get(11);
+    const other = await s.loadContract(s.contractFile('other', { number: 11 }));
+    const contract = fixtureContract(s.target, 'github-issue.commit-push', { number: 11 });
+    contract.git.push_url = 'https://github.com/test/other.git';
+    write(other.contract_path, stringify(contract));
+    write(other.issue_path, original);
+    const url = 'https://github.com/test/other/issues/11';
+    s.control.issues.set(11, { ...remote, html_url: url });
+    assert.equal((await s.invoke('issue.push', [other.task])).issue_sync.status, 'equal');
+    assert.equal((await s.invoke('workspace.prepare', [other.task])).issue.url, url);
+    assert.deepEqual(journal(s), pending);
+    s.control.issues.set(11, remote);
+    const state = taskState(other.directory);
+    assert.equal((await owner.publish()).issue.url, remote.html_url);
+    assert.equal((await owner.run('cleanup')).status, 'success');
+    assert.deepEqual(taskState(other.directory), state);
+    assert.deepEqual(writes(s), ['POST']);
+  } finally { await s.dispose(); }
+});
+
 test('publish-only verifies a lost POST against the original request before manual recovery', async t => {
   const s = installation(t);
   try {

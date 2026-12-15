@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { issueDocument } from './local-tasks.mjs';
 import { sameRemoteBinding } from './remote-binding.mjs';
 import { atomicWrite, readJson, samePath } from './managed-storage.mjs';
+import { sameIssue } from './issue-identity.mjs';
 import { validTask } from './task-records.mjs';
 
 export const createPendingPath = storage => join(storage.path, 'create-pending.json');
@@ -37,6 +38,14 @@ export function readCreatePending(storage) {
 export function creationForTask(directory, pending = readCreatePending({ path: dirname(dirname(directory)) })) {
   if (pending && samePath(pending.source, join(directory, 'contract.toml'))) return pending;
 }
+// A confirmed POST reserves its Issue before registration writes state.json.
+export function checkCreatedIssueOwner(storage, task) {
+  const pending = readCreatePending(storage);
+  if (pending?.phase === 'created' && sameIssue(pending.task, task) &&
+      !creationForTask(join(storage.path, 'tasks', storage.registrationId), pending))
+    throw Object.assign(new Error('issue_registered'), { details: { issue: task.issue, source: pending.source } });
+}
+
 // A manual number can recover this task's original POST. It cannot turn a
 // publish-only request into an update or a development task.
 export function checkPublicationBinding(contract, state, pending) {

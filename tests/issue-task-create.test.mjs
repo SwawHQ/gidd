@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { unlinkSync, rmdirSync, symlinkSync } from 'node:fs';
 import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
+import { taskState } from '../skills/gidd/scripts.js/shared/task-directory.mjs';
 import { readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { readCreatePending } from '../skills/gidd/scripts.js/shared/create-pending.mjs';
 import { assert, existsSync, join, mkdirSync, readFileSync, write } from './support/helpers.mjs';
@@ -296,7 +297,7 @@ test('Issue copies survive registration and failed cleanup; successful cleanup r
   } finally { await s.dispose(); }
 });
 
-test('creation cannot overwrite an existing local number after a remote change', async (t) => {
+test('creation in a different repository keeps both registrations for the same Issue number', async (t) => {
   const s = installation(t);
   try {
     s.select('github-issue.commit-push');
@@ -305,12 +306,18 @@ test('creation cannot overwrite an existing local number after a remote change',
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
     s.control.nextIssue = 1;
     const body = s.contractFile('draft', { title: 'Create', body: 'Acceptance' });
-    await assert.rejects(s.prepareContract(body), error => {
-      assert.equal(error.message, 'issue_registered');
-      assert.equal(error.workspace.issue_created, true);
-      assert.equal(error.workspace.delivery.remote.push.repository, 'https://github.com/test/other');
-      return true;
-    });
+    const draft = await s.loadContract(body);
+    write(draft.issue_path, '# Create\n\nAcceptance');
+    const result = await s.invoke('issue.push', [draft.task]);
+    assert.equal(result.issue_created, true);
+    const urls = ['https://github.com/test/repo/issues/1', 'https://github.com/test/other/issues/1'];
+    assert.equal(taskState(draft.directory).issue_sync.url, urls[1]);
+    const list = () => taskCli(s.target)('task', '--issue', '1').tasks.map(task => task.issue_url);
+    assert.deepEqual(list(), urls);
+    // A second registration does not grant access to the occupied target checkout.
+    await assert.rejects(s.invoke('workspace.prepare', [draft.task]), /delivery_context_exists/);
+    assert.equal((await s.invoke('cleanup', [draft.task])).registration_removed, true);
+    assert.deepEqual(list(), urls.slice(0, 1));
     assert.equal(readFileSync(path, 'utf8'), original);
   } finally { await s.dispose(); }
 });

@@ -624,6 +624,32 @@ test('reused allocation resumes branch creation and completed checkout while ret
   }
 });
 
+test('pending worktrees distinguish the same Issue number in different push repositories', async () => {
+  const s = installation();
+  try {
+    const first = { ...acquireOptions('codex/first'), defer_commit: true };
+    const second = { ...acquireOptions('codex/second'), defer_commit: true };
+    second.delivery.remote.push.repository = 'https://github.com/test/other';
+    const a = await worktreeCommand(s.target, first);
+    await assert.rejects(worktreeCommand(s.target, { ...second, branch: first.branch }), /worktree_branch_exists/);
+    const b = await worktreeCommand(s.target, second);
+    assert.notEqual(a.id, b.id);
+    const listed = workspaceReport(await s.command('list')).worktrees;
+    for (const { branch, delivery, issue } of [first, second]) {
+      const row = listed.find(item => item.workspace.branch === branch);
+      assert.deepEqual(row.issue, { number: issue, url: delivery.remote.push.repository + '/issues/' + issue });
+    }
+    assert.deepEqual(await worktreeCommand(s.target, first), a);
+    assert.deepEqual(await worktreeCommand(s.target, second), b);
+    const commit = { action: 'commit', issue: first.issue, path: a.path, delivery: first.delivery };
+    await assert.rejects(worktreeCommand(s.target, { ...commit, delivery: second.delivery }), /worktree_preparation_mismatch/);
+    assert.ok(JSON.parse(s.readRecord(a.id)).preparation);
+    assert.deepEqual(await worktreeCommand(s.target, commit), a);
+    assert.ok(JSON.parse(s.readRecord(b.id)).preparation);
+    assert.deepEqual(await worktreeCommand(s.target, { ...commit, path: b.path, delivery: second.delivery }), b);
+  } finally { s.dispose(); }
+});
+
 test('allocation retains recovery evidence until explicit commit and commit retries after verification interruption', async () => {
   const s = installation();
   try {
@@ -635,7 +661,7 @@ test('allocation retains recovery evidence until explicit commit and commit retr
     assert.equal(created.id, previous.id);
     assert.deepEqual(JSON.parse(s.readRecord(created.id)).preparation.previous, releasedRecord);
     assert.deepEqual(await worktreeCommand(s.target, options), created);
-    const commit = { action: 'commit', issue: 2, path: created.path };
+    const commit = { action: 'commit', issue: 2, path: created.path, delivery: options.delivery };
     await assert.rejects(worktreeCommand(s.target, commit, { execute: async (exe, args, execution) => {
       if (args.includes('for-each-ref') && args.includes('--format=%(refname) %(objectname) %(symref)')) throw new Error('interrupted commit');
       return runCommand(exe, args, execution);

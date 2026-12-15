@@ -1,6 +1,7 @@
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPendingPath, newCreatePending, readCreatePending, sameCreationRequest, saveCreatePending } from '../../shared/create-pending.mjs';
+import { sameIssue } from '../../shared/issue-identity.mjs';
 import { issueText, normalizeIssueText, recordIssueCopy } from '../../shared/issue-sync.mjs';
 import { createIssue } from '../../shared/issues.mjs';
 import { samePath } from '../../shared/managed-storage.mjs';
@@ -24,27 +25,15 @@ export function verifyPublication(pending, remote) {
 export function registerCreatedIssue(storage, pending, planned = pending.task, contractText = pending.contract_text) {
   const text = issueText(pending.document);
   const task = completeTaskRegistration(storage, planned, text, contractText);
-  recordIssueCopy(taskDirectory(storage, task.issue), task, text);
+  recordIssueCopy(taskDirectory(storage, task), task, text);
   pending.phase = 'ready';
   saveCreatePending(storage, pending);
   return task;
 }
 
-// A confirmed POST reserves the Issue even before state.json has been written.
-function ownsCreatedIssue(pending, issue, source) {
-  if (pending?.phase !== 'created' || pending.task.issue !== issue) return false;
-  if (!samePath(pending.source, source)) throw Object.assign(new Error('issue_registered'), {
-    details: { issue, source: pending.source },
-  });
-  return true;
-}
-
 export async function resumeIssuePush({ repository, commandContext }, { issue, source, sha256 }, pending) {
   const { storage, git } = commandContext;
-  // Apply the workspace registration ownership check before any remote write or recovery.
-  storage.registrationIssue = issue;
-  taskDirectory(storage, issue);
-  if (ownsCreatedIssue(pending, issue, source) && pending.sha256 === sha256) {
+  if (pending?.phase === 'created' && pending.task.issue === issue && sameCreationRequest(pending, source, sha256)) {
     await verifyRemoteBinding(git, repository, pending.task);
     registerCreatedIssue(storage, pending);
   }
@@ -52,7 +41,6 @@ export async function resumeIssuePush({ repository, commandContext }, { issue, s
 
 export async function resumeIssueCreation({ repository, commandContext }, { issue, source, contract, contractText }, pending) {
   const { storage, git } = commandContext;
-  storage.registrationIssue = issue;
   // The user can identify a successful POST after its response was lost
   // by setting the Issue number in this same task's contract.
   const recovering = pending?.phase === 'creating' && samePath(pending.source, source);
@@ -60,7 +48,7 @@ export async function resumeIssueCreation({ repository, commandContext }, { issu
     checkRequestedContract({ ...pending.task, issue }, contract);
     await verifyRemoteBinding(git, repository, pending.task);
   }
-  if (ownsCreatedIssue(pending, issue, source)) {
+  if (pending?.phase === 'created' && pending.task.issue === issue && samePath(pending.source, source)) {
     const planned = pending.task;
     checkRequestedContract(planned, contract);
     await verifyRemoteBinding(git, repository, planned);
@@ -78,7 +66,7 @@ function creationRequest(storage, pending, source, sha256, draft) {
   if (pending && (!sameCreationRequest(pending, source, sha256) || pending.document.hash !== draft.hash)) {
     if (pending.phase === 'created') {
       let saved;
-      try { saved = readTask(storage, pending.task.issue); }
+      try { saved = readTask({ path: storage.path }, pending.task); }
       catch (error) { if (error.message !== 'task_required') throw error; }
       if (saved) markCreationReady(storage, saved, pending);
     }
@@ -122,12 +110,10 @@ export async function publishNewIssue({ repository, commandContext: context, exe
       } });
       task.issue = issue.number;
       pending.phase = 'created'; saveCreatePending(storage, pending);
-      // A changed remote must not replace a task with the same Issue number.
-      if (tasks?.some(item => item.issue === task.issue)) throw new Error('issue_registered');
+      if (tasks?.some(item => sameIssue(item, task))) throw new Error('issue_registered');
       // Keep the number even when the server returned different content. Retry by GET only.
       if (only) verifyPublication(pending, issue);
     }
-    storage.registrationIssue = task.issue;
     return registerCreatedIssue(storage, pending);
   } catch (error) {
     if (task) error.workspace = { ...error.workspace,
@@ -144,7 +130,7 @@ export async function publishNewIssue({ repository, commandContext: context, exe
 // Only finish recovery after validating the persisted registration.
 export function reconcileIssueCreation(storage, task, boundDirectory) {
   const journal = readCreatePending(storage);
-  if (!journal || !samePath(journal.source, join(boundDirectory ?? taskDirectory(storage, task.issue), 'contract.toml'))) return;
+  if (!journal || !samePath(journal.source, join(boundDirectory ?? taskDirectory(storage, task), 'contract.toml'))) return;
   if (journal.phase === 'planned') unlinkSync(createPendingPath(storage));
   if (journal.phase !== 'creating') return;
   if (!task.registration?.complete || task.contract.github?.issue?.number !== task.issue)
@@ -156,7 +142,7 @@ export function reconcileIssueCreation(storage, task, boundDirectory) {
 }
 
 function markCreationReady(storage, task, pending, retiring = false) {
-  if (pending?.phase !== 'created' || pending.task.issue !== task.issue) return;
+  if (pending?.phase !== 'created' || !sameIssue(pending.task, task)) return;
   const planned = pending.task;
   if ((retiring || task.workspace && task.registration?.complete) && !task.preparation &&
       sameRegistration(task, planned)) {

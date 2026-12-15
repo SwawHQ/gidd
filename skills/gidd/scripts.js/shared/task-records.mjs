@@ -7,6 +7,7 @@ import { atomicWrite, initializeStorage } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
 import { validRemoteBinding } from './remote-binding.mjs';
+import { issueKey } from './issue-identity.mjs';
 import { stringify } from '../vendor/toml.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { parseContractSnapshot, readTaskContract, validateTaskContract } from './task-contract.mjs';
@@ -15,26 +16,37 @@ const fail = () => { throw new Error('task_invalid'); };
 const number = value => /^[1-9][0-9]*$/.test(String(value)) && Number.isSafeInteger(Number(value));
 const oid = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
-export function taskDirectory(storage, issue) {
+export function taskDirectory(storage, selector) {
+  const issue = selector?.issue ?? selector;
   if (!number(issue)) fail();
+  const key = issueKey(selector);
+  if (typeof selector === 'object' && !key) fail();
+  const matches = state => {
+    if (state.issue !== Number(issue)) return false;
+    if (!key) return true;
+    const saved = issueKey(state);
+    if (!saved) fail();
+    return saved === key;
+  };
   // A numbered command can reuse its validated registration under the storage lock.
   if (storage.boundTask?.issue === Number(issue)) {
     const path = storage.boundTask.directory;
     plainPath(path);
-    if (taskState(path).issue !== Number(issue)) fail();
+    if (!matches(taskState(path))) fail();
     return path;
   }
-  const ids = activeTaskIds(storage).filter(id => taskState(join(storage.path, 'tasks', id)).issue === Number(issue));
-  if (ids.length > 1) fail();
+  const ids = activeTaskIds(storage).filter(id => matches(taskState(join(storage.path, 'tasks', id))));
+  if (ids.length > 1) throw new Error(key ? 'task_invalid' : 'issue_ambiguous');
   // A publication still owns its Issue until the archive rename succeeds.
   if (!ids.length) for (const id of pendingPublicationIds(storage)) {
-    if (taskState(publicationStage(storage, id)).issue === Number(issue))
+    if (matches(taskState(publicationStage(storage, id))))
       throw Object.assign(new Error('issue_registered'), { details: { task: id, next: 'gidd ' + id + '.cleanup' } });
   }
-  const requested = storage.registrationIssue === Number(issue) && storage.registrationId;
+  const requested = storage.registrationId;
   if (requested && ids.length && ids[0] !== requested) throw new Error('issue_registered');
   const path = join(storage.path, 'tasks', ids[0] || requested || taskId(issue));
   plainPath(path);
+  if (!ids.length && taskState(path).issue) throw new Error(requested ? 'issue_registered' : 'task_required');
   return path;
 }
 export const taskPath = (storage, issue) => join(taskDirectory(storage, issue), 'state.json');
@@ -72,10 +84,10 @@ export function validTask(record) {
       record.delivery.mode === 'github-issue.commit-push' ? record.workspace === 'target' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.start_commit) :
         typeof record.workspace === 'string' && /^gidd-wt-[a-f0-9-]{36}$/.test(record.workspace) && record.start_commit === undefined);
 }
-export function readTask(storage, issue) {
-  const directory = taskDirectory(storage, issue);
+export function readTask(storage, selector) {
+  const directory = taskDirectory(storage, selector);
   const state = taskState(directory);
-  if (!state.issue || state.issue !== Number(issue)) throw new Error('task_required');
+  if (!state.issue || state.issue !== Number(selector?.issue ?? selector)) throw new Error('task_required');
   return registeredTask(directory, state);
 }
 
@@ -94,8 +106,9 @@ export function readTasks(storage, onEditedContract) {
   return activeTaskIds(storage).flatMap(id => {
     const directory = join(storage.path, 'tasks', id), state = taskState(directory);
     if (!state.issue) return [];
-    if (seen.has(state.issue)) fail();
-    seen.add(state.issue);
+    const key = issueKey(state);
+    if (seen.has(key)) fail();
+    seen.add(key);
     const path = join(directory, 'contract.toml');
     // Cross-task resource checks use the contract that established the claim.
     // Without a saved copy, only a file matching the registered hash is usable.
@@ -118,9 +131,9 @@ export function saveTask(storage, record, contractText) {
   if (!validTask(record)) fail();
   initializeStorage(storage);
   const { contract, ...state } = record;
-  const path = contractPath(storage, record.issue);
+  const path = contractPath(storage, record);
   if (!existsSync(path)) {
-    if (existsSync(taskPath(storage, record.issue))) fail();
+    if (existsSync(taskPath(storage, record))) fail();
     atomicWrite(path, contractText ?? stringify(contract));
   }
   const saved = readTaskContract(path);
@@ -132,7 +145,7 @@ export function saveTask(storage, record, contractText) {
   if (previous.reference !== undefined) state.reference ??= previous.reference;
   state.contract_sha256 = saved.sha256;
   state.registered_contract_text = saved.text;
-  atomicWrite(taskPath(storage, record.issue), JSON.stringify(state) + '\n');
+  atomicWrite(taskPath(storage, record), JSON.stringify(state) + '\n');
 }
 export function newTask(issue, delivery, target_branch) {
   return { schema: 'gidd.task/v1', issue, target_branch, delivery };
@@ -369,8 +382,7 @@ function archivePublication(storage, directory, task, cleanupCheck) {
     registeredTask(staged, state);
     checkPublicationFiles(staged, directory);
     const { reference, contract_sha256 } = state;
-    const summary = { reference, contract_sha256, issue: task.issue,
-      issue_url: task.delivery.remote.push.repository + '/issues/' + task.issue };
+    const summary = { reference, contract_sha256, issue: task.issue, issue_url: issueKey(task) };
     // Prepare the summary before removing the reviewed copy. Keep the full
     // registration usable until the last atomic replacement of state.json.
     const prepared = join(staged, 'state.json.archive');

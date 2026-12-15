@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import { unlinkSync } from 'node:fs';
-import { readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
+import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
+import { readTask, readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
-import { installation, noPreparedResources } from './support/issue-task.mjs';
+import { installation, noPreparedResources, taskCli } from './support/issue-task.mjs';
 
 test('workspace registration retains its plan after preparation fails and repeats offline', async (t) => {
   const s = installation(t);
@@ -25,6 +26,57 @@ test('workspace registration retains its plan after preparation fails and repeat
     assert.equal(repeated.workspace.path, prepared.workspace.path);
     assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
     assert.equal(readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8'), state);
+  } finally { await s.dispose(); }
+});
+
+test('Issue numbers are scoped to the push repository while work branches stay exclusive', async t => {
+  const s = installation(t);
+  try {
+    const origin = 'https://github.com/test/repo', other = 'https://github.com/test/other';
+    const secondIssue = { ...s.control.issues.get(7), node_id: 'OTHER_7', title: 'Other repository',
+      html_url: other + '/issues/7' };
+    s.control.intercept = (exe, args) => {
+      if (exe === process.execPath && args.at(-1) === 'repos/test/other/issues/7') {
+        assert.ok(args.includes('GET'));
+        return { ok: true, text: JSON.stringify(secondIssue) };
+      }
+    };
+    const draft = (name, url) => {
+      const path = s.contractFile(name, { number: 7 }, 'github-issue.merge-push');
+      write(path, readFileSync(path, 'utf8').replace('[git]', '[git]\npush_url = "' + url + '"'));
+      return s.loadContract(path);
+    };
+    const prepare = task => s.invoke('workspace.prepare', [task.task]);
+    const first = await draft('first', origin + '.git');
+    const a = await prepare(first);
+    const second = await draft('second', other + '.git');
+    // Both contracts fetch from origin and initially request gidd-issue-7.
+    await assert.rejects(prepare(second), error =>
+      error.message === 'worktree_branch_exists' && error.details.owner_issue_url === origin + '/issues/7');
+    write(second.contract_path, readFileSync(second.contract_path, 'utf8').replace('[git]', '[git]\nwork_branch = "other-7"'));
+    const b = await prepare(second);
+    assert.notEqual(a.workspace.path, b.workspace.path);
+    const rows = taskCli(s.target)('task', '--issue', '7').tasks;
+    assert.deepEqual(rows.map(row => [row.task, row.issue_url]), [[first.task, origin + '/issues/7'], [second.task, other + '/issues/7']]);
+    const report = await s.track(doctor(s.target, { offline: true }));
+    for (const id of ['folder.gidd', 'folder.gidd.remote'])
+      assert.equal(report.checks.find(check => check.id === id).status, 'ready');
+    assert.throws(() => readTask({ path: s.target + '.gidd' }, 7), /issue_ambiguous/);
+    for (const [task, workspace, repository, issue] of [[first, a.workspace, origin, s.control.issues.get(7)],
+      [second, b.workspace, other, secondIssue]]) {
+      const status = await s.invoke('status', [task.task]);
+      assert.equal(status.target.remote.fetch.repository, origin);
+      assert.equal(status.target.remote.push.repository, repository);
+      assert.equal(status.issue.url, issue.html_url);
+      assert.equal(status.workspace.path, workspace.path);
+      assert.ok(readFileSync(task.issue_path, 'utf8').includes(issue.title));
+      assert.equal((await prepare(task)).workspace.path, workspace.path);
+    }
+    // SSH and HTTPS identify the same repository even with different branch names.
+    const duplicate = await draft('duplicate', 'git@github.com:test/repo.git');
+    write(duplicate.contract_path, readFileSync(duplicate.contract_path, 'utf8').replace('[git]', '[git]\nwork_branch = "duplicate-7"'));
+    await assert.rejects(prepare(duplicate), { message: 'issue_registered' });
+    assert.equal(readTasks({ path: s.target + '.gidd' }).length, 2);
   } finally { await s.dispose(); }
 });
 

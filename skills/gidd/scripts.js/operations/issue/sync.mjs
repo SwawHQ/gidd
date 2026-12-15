@@ -8,7 +8,8 @@ import { taskState, updateState } from '../../shared/task-directory.mjs';
 import { documentHash, issueCopyStatus, issueText, normalizeIssueText, readLocalIssue, verifyIssueBinding } from '../../shared/issue-sync.mjs';
 import { readIssue, patchIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
-import { checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
+import { taskDirectory } from '../../shared/task-records.mjs';
+import { checkCreatedIssueOwner, checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
 import { remoteIdentity } from '../../shared/remote-binding.mjs';
 
@@ -24,7 +25,7 @@ function saveIssueSync(directory, number, url, sha256, pulled) {
   updateState(directory, { issue_sync: { number, url, sha256, ...(pulled && { pulled: true }) } });
 }
 
-export async function inspectTaskIssue(directory, contract, record, options, { git, execute, signal }) {
+export async function inspectTaskIssue(directory, contract, record, options, { git, execute, signal, storage }) {
   const only = contract.workspace === 'none';
   if (only && options.action !== 'steps') throw new Error('delivery_not_applicable');
   if (only || (!record && options.action !== 'steps')) {
@@ -42,7 +43,7 @@ export async function inspectTaskIssue(directory, contract, record, options, { g
     if (!cached) return { issue_sync: { status: 'unverified', number } };
     return { issue_sync: { status: 'cached', number, url: saved.url }, baseline: saved.sha256 };
   }
-  const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal,
+  const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal, storage,
     transfer: options.transfer, confirm: options.confirm, sync: options.sync });
   return options.transfer && issue_sync.status === 'confirmation_required'
     ? { status: issue_sync.status, issue_sync } : { issue_sync };
@@ -105,7 +106,7 @@ export async function checkDeliveryIssue(directory, record, { localOnly, execute
   throw Object.assign(new Error('delivery_issue_changed'), { details: result });
 }
 
-async function checkTaskIssue(directory, contract, { record, git, execute, signal, sync, transfer, confirm }) {
+async function checkTaskIssue(directory, contract, { record, git, execute, signal, storage, sync, transfer, confirm }) {
   const state = taskState(directory), saved = state.issue_sync;
   const number = contract.github?.issue?.number ?? state.issue;
   verifyIssueBinding(saved, number);
@@ -119,7 +120,11 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
   if (!record) {
     const remote = remoteIdentity(await inspectContractRepository(contract, git));
     const account = pendingIssueAccount(directory, { issue: number, remote });
-    record = { target_branch: contract.target.branch, contract, github_account: account, delivery: { remote } };
+    record = { issue: number, target_branch: contract.target.branch, contract, github_account: account, delivery: { remote } };
+  }
+  if (transfer === 'push') {
+    checkCreatedIssueOwner(storage, record);
+    taskDirectory(storage, record);
   }
   const url = record.delivery.remote.push.repository + '/issues/' + number;
   verifyIssueBinding(saved, number, url);

@@ -6,6 +6,7 @@ import { safeReason } from '../shared/result.mjs';
 import { storageLocation, registryLocation } from '../../../shared/managed-storage.mjs';
 import { activeTaskIds, taskState } from '../../../shared/task-directory.mjs';
 import { join } from 'node:path';
+import { issueKey } from '../../../shared/issue-identity.mjs';
 import { readTasks } from '../../../shared/task-records.mjs';
 
 export const id = 'folder.gidd.remote';
@@ -34,11 +35,11 @@ export async function run(context) {
       } catch (error) { issues.push({ task, code: safeReason(error, 'remote_unavailable') }); }
     }
     const tasks = readTasks(storage);
-    const taskIssues = new Set(tasks.map(task => task.issue));
+    const taskIssues = new Set(tasks.map(issueKey));
     const records = readRecords(registryLocation(storage), storage.path).filter(record => !record.ready_head && record.delivery.remote);
-    for (const record of [...tasks, ...records.filter(record => !taskIssues.has(record.issue))]) {
+    for (const record of [...tasks, ...records.filter(record => !taskIssues.has(issueKey(record)))]) {
       try { await verifyRemoteBinding(git, context.configRoot, record); }
-      catch (error) { issues.push({ issue: record.issue,
+      catch (error) { issues.push({ issue: record.issue, issue_url: issueKey(record),
         code: safeReason(error, 'remote_unavailable'), ...error.details }); }
     }
     return { id, status: issues.length ? 'invalid' : 'ready',

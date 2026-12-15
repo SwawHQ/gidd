@@ -6,6 +6,7 @@ import { boundTools, boundExecutor } from '../../shared/bindings.mjs';
 import { plainPath, toolsRoot } from '../../shared/storage.mjs';
 import { noninteractiveEnvironment } from '../../shared/noninteractive.mjs';
 import { cleanupWorktree } from './cleanup.mjs';
+import { sameIssue } from '../../shared/issue-identity.mjs';
 import { readTasks, taskDirectory } from '../../shared/task-records.mjs';
 import { parseList } from '../../shared/git-worktrees.mjs';
 import { branchDetails } from '../../shared/workspace-branch.mjs';
@@ -156,7 +157,9 @@ export async function executeWorktreeOperation(repository, options, { execute, s
         if (!validBranchArgument(name) || name.startsWith('refs/')) fail('worktree_branch_invalid');
         await git(repository, ['check-ref-format', 'refs/heads/' + name]);
       }
-      const owns = item => item.issue === options.issue && item.delivery.task === options.delivery.task;
+      const owns = item => options.delivery.task
+        ? item.delivery.task === options.delivery.task
+        : sameIssue(item, options);
       const pending = records.filter(item => item.preparation && owns(item));
       if (pending.length > 1) fail('worktree_selector_ambiguous');
       let record = pending[0] ?? records.find(item => !item.ready_head && !item.cleanup && owns(item) && item.branch === options.branch);
@@ -241,8 +244,8 @@ export async function executeWorktreeOperation(repository, options, { execute, s
     }
     if (options.action === 'commit') {
       const record = selectRecord(records, options.path);
-      if (!Number.isSafeInteger(options.issue) || options.issue <= 0) fail('invalid_arguments');
-      if (record.issue !== options.issue || record.ready_head || record.cleanup || !record.branch) fail('worktree_preparation_mismatch');
+      if (!Number.isSafeInteger(options.issue) || options.issue <= 0 || !validDeliveryContext(options.delivery)) fail('invalid_arguments');
+      if (!sameIssue(record, options) || record.ready_head || record.cleanup || !record.branch) fail('worktree_preparation_mismatch');
       for (const branch of [record.branch, record.target_branch]) await git(repository, ['check-ref-format', 'refs/heads/' + branch]);
       const row = current.find(item => key(item.path) === key(record.path));
       if (!row || row.branch !== record.branch || row.head !== record.start_commit) fail('worktree_state_changed');
@@ -291,7 +294,7 @@ export async function executeWorktreeOperation(repository, options, { execute, s
       if (record.preparation) fail('worktree_preparation_pending');
       return await cleanupWorktree({ repository, record, git, rows, inspect, key, report,
         save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract,
-        expectedHead: options.expected_head, taskId: options.taskId ?? basename(taskDirectory(storage, record.issue)),
+        expectedHead: options.expected_head, taskId: options.taskId ?? record.delivery.task ?? basename(taskDirectory(storage, record)),
         pr: options.pr, publishedHead: options.published_head });
     }
     if (options.action === 'remove') {

@@ -32,6 +32,7 @@ import { repositoryCommandContext } from '../shared/repository-command.mjs';
 import { prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, editedBranchWarning } from '../shared/task-registration.mjs';
 import { parseList } from '../shared/git-worktrees.mjs';
 import { cleanupIssueConfirmation } from '../shared/issue-sync.mjs';
+import { issueKey, sameIssue } from '../shared/issue-identity.mjs';
 import { inspectTaskIssue, checkDeliveryIssue } from './issue/sync.mjs';
 import { registerExistingIssue, resumeIssueRegistration, workspaceIssueConnection } from './issue/registration.mjs';
 import { reconcileIssueCreation, completeIssueCreation } from './issue/creation.mjs';
@@ -91,7 +92,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     return { schema, status: 'ready', task: localId, github };
   }
   const issueCheck = (directory, contract, record) =>
-    inspectTaskIssue(directory, contract, record, options, { git, execute, signal });
+    inspectTaskIssue(directory, contract, record, options, { git, execute, signal, storage });
   const localDirectory = localId && join(storage.path, 'tasks', localId);
   let localState;
   if (localDirectory) {
@@ -286,14 +287,15 @@ export async function executeTaskOperation(repository, options, { execute, signa
         return [];
       }
       const { issue, pr } = state;
-      if (issue && seen.has(issue)) fail('task_invalid');
-      if (issue) seen.add(issue);
+      const url = issueKey(state);
+      if (url && seen.has(url)) fail('task_invalid');
+      if (url) seen.add(url);
       const linked = issue ?? state.issue_sync?.number;
       if (options.filter && (options.filter === 'issue' ? linked : pr) !== options.number) return [];
       const identity = { task: id, ...(linked ? { issue: linked } : {}), ...(pr ? { pr } : {}) };
       if (archiving.has(id)) {
         const conflict = taskArchiveConflict(storage, id);
-        return [{ ...identity, delivery_mode: 'github-issue.publish', state: 'cleanup_pending',
+        return [{ ...identity, issue_url: url, delivery_mode: 'github-issue.publish', state: 'cleanup_pending',
           ...(conflict ? { details: conflict } : { next: 'gidd ' + id + '.cleanup' }) }];
       }
       const path = join(directory, 'contract.toml');
@@ -316,7 +318,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         return [{ ...identity, state: workspace.work_branch && !workspace.id ? 'preparing' : 'assigned',
           delivery_mode: mode, target_branch: workspace.branch, work_branch: workspace.work_branch }];
       }
-      return [{ task: id, issue, ...(pr ? { pr } : {}), delivery_mode: record.delivery.mode, target_branch: record.target_branch,
+      return [{ task: id, issue, issue_url: url, ...(pr ? { pr } : {}), delivery_mode: record.delivery.mode, target_branch: record.target_branch,
         ...(state.cleanup_pending ? { state: 'cleanup_pending', next: 'gidd ' + id + '.cleanup' } : {}) }];
     });
     if (!options.filter) for (const id of pendingRemovals(storage))
@@ -348,17 +350,17 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const workspaceStateRecord = workspaceDirectory && taskState(workspaceDirectory);
   const boundDirectory = localState?.issue ? localDirectory
     : workspaceStateRecord?.issue === options.issue && workspaceStateRecord ? workspaceDirectory : undefined;
-  if (options.action === 'workspace' && !boundDirectory && !taskState(taskDirectory(storage, options.issue)).issue) {
+  if (options.action === 'workspace' && !boundDirectory) {
     const registration = await prepareTaskRegistration(repository, options, commandContext);
     task = registration.task;
     registrationIssueSync = await registerExistingIssue(deliveryContext(), registration, options.contractText);
   }
   await ensureData();
-  task = boundDirectory ? registeredTask(boundDirectory, localState ?? workspaceStateRecord) : readTask(storage, options.issue);
+  task = boundDirectory ? registeredTask(boundDirectory, localState ?? workspaceStateRecord) : readTask(storage, task ?? options.issue);
   if (task.issue !== options.issue) fail('task_required');
   if (boundDirectory) storage = { ...storage, boundTask: { issue: task.issue, directory: boundDirectory } };
   if (options.contract) checkRequestedContract(task, options.contract);
-  const cleanupDirectory = () => boundDirectory || taskDirectory(storage, task.issue);
+  const cleanupDirectory = () => boundDirectory || taskDirectory(storage, task);
   const replacement = options.action === 'cleanup' &&
     pendingReplacements(storage).find(row => row.replaces === basename(cleanupDirectory()));
   const cleanupCheck = source => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, replacement, source);
@@ -366,7 +368,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (replacement) authorizeReplacement(storage, replacement.replaces);
     // A replacement relies on the old directory leaving the active set in
     // one rename, including when its workspace was never prepared.
-    const changed = removeTask(storage, task.issue, { archive: archive || Boolean(replacement), cleanupCheck });
+    const changed = removeTask(storage, task, { archive: archive || Boolean(replacement), cleanupCheck });
     if (changed) return changed;
     if (!replacement) return {};
     const promoted = recoverReplacements(storage).find(row => row.task === replacement.task);
@@ -392,7 +394,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (options.action === 'workspace' || options.action === 'cleanup')
     reconcileIssueCreation(storage, task, boundDirectory);
   const dedicatedTasks = () => readRecords(registryLocation(storage), storage.path).filter(record =>
-    record.issue === task.issue && (!record.ready_head || record.id === task.workspace));
+    sameIssue(record, task) && (!record.ready_head || record.id === task.workspace));
   const pending = dedicatedTasks().filter(record => record.preparation);
   if (pending.length > 1) fail('issue_ambiguous');
   if (pending.length && (pending[0].target_branch !== task.target_branch || pending[0].delivery.mode !== task.delivery.mode ||
@@ -435,7 +437,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       base: record.target_branch, delivery: task.delivery, expected_start: record.start_commit, defer_commit: true });
     task.workspace = created.id;
     saveTask(storage, task);
-    const committed = await worktree({ action: 'commit', path: created.path, issue: task.issue });
+    const committed = await worktree({ action: 'commit', path: created.path, issue: task.issue, delivery: task.delivery });
     await finishPreparation();
     return { ...committed, ...report({ delivery: task.delivery, contract: task.contract, github_account: task.github_account }) };
   }
@@ -622,7 +624,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const created = await worktree({ action: 'acquire', issue: options.issue, branch, base, delivery, expected_start: start, defer_commit: true });
       task.workspace = created.id;
       saveTask(storage, task);
-      const committed = await worktree({ action: 'commit', path: created.path, issue: task.issue });
+      const committed = await worktree({ action: 'commit', path: created.path, issue: task.issue, delivery: task.delivery });
       await finishPreparation();
       return { ...committed, ...report({ delivery, contract: task.contract, github_account: task.github_account }) };
     }
@@ -647,7 +649,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       task.pr = number;
       saveTask(storage, task);
     };
-    const verifyIssue = (localOnly = false) => checkDeliveryIssue(localOnly ? cleanupDirectory() : taskDirectory(commandContext.storage, task.issue), task,
+    const verifyIssue = (localOnly = false) => checkDeliveryIssue(localOnly ? cleanupDirectory() : taskDirectory(commandContext.storage, task), task,
       { localOnly, execute, signal });
     if (options.action === 'pr-create') {
       if (current.delivery.mode !== 'github-issue.pr-merge') fail('delivery_not_applicable');
@@ -746,7 +748,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       } catch (error) {
         const { reason: diagnosticReason, ...retryContext } = summary;
         error.workspace = { ...retryContext, ...error.workspace, ...error.issueClosure,
-          retry: closeIssueRetry(localId ?? basename(taskDirectory(storage, current.issue)), options.closeReason) };
+          retry: closeIssueRetry(localId ?? basename(taskDirectory(storage, current)), options.closeReason) };
         throw error;
       }
     }

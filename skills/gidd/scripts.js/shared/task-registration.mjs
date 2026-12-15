@@ -1,4 +1,5 @@
 import { activeTaskIds, taskState } from './task-directory.mjs';
+import { issueKey, sameIssue } from './issue-identity.mjs';
 import { recordIssueCopy } from './issue-sync.mjs';
 import { usesIssuePull } from './contract/steps.mjs';
 import { dirname, join } from 'node:path';
@@ -23,28 +24,28 @@ export function checkRequestedContract(task, contract) {
 }
 
 export function sameRegistration(task, planned) {
-  return task.issue === planned.issue && task.target_branch === planned.target_branch &&
+  return sameIssue(task, planned) && task.target_branch === planned.target_branch &&
     task.github_account === planned.github_account && isDeepStrictEqual(task.contract, planned.contract) &&
     sameRemoteBinding(task.delivery.remote, planned.delivery.remote);
 }
 
 export function completeTaskRegistration(storage, planned, text, contractText) {
   let task = planned;
-  if (taskState(dirname(taskPath(storage, planned.issue))).issue) {
-    task = readTask(storage, planned.issue);
+  if (taskState(dirname(taskPath(storage, planned))).issue) {
+    task = readTask(storage, planned);
     if (!sameRegistration(task, planned)) throw new Error('issue_registered');
   }
-  const copy = issuePath(storage, task.issue);
+  const copy = issuePath(storage, task);
   plainPath(copy);
   if (existsSync(copy) && !lstatSync(copy).isFile()) throw new Error('issue_copy_invalid');
   if (task.registration?.complete && existsSync(copy)) return task;
   if (task.registration?.complete) task = { ...task, registration: { ...task.registration, complete: false } };
   if (!task.registration) task = { ...task, registration: { id: randomUUID(), complete: false } };
   saveTask(storage, task, contractText);
-  if (!existsSync(issuePath(storage, task.issue))) {
+  if (!existsSync(copy)) {
     if (usesIssuePull(task.contract)) throw new Error('issue_pull_required');
     if (typeof text !== 'string') throw new Error('issue_copy_required');
-    saveIssue(storage, task.issue, text);
+    saveIssue(storage, task, text);
     recordIssueCopy(dirname(copy), task, text);
   }
   task = { ...task, registration: { ...task.registration, complete: true } };
@@ -82,7 +83,7 @@ function receivingConflict(task, other) {
 }
 
 export function editedBranchWarning(task, id, owner, edited) {
-  if (task.issue === owner.issue) return;
+  if (sameIssue(task, owner)) return;
   const proposal = { ...owner, contract: edited.contract, target_branch: edited.contract.target.branch,
     delivery: { ...owner.delivery, mode: edited.mode } };
   const branch = workBranch(task), proposed = workBranch(proposal);
@@ -108,7 +109,7 @@ export function checkPushBranchOwner(task, tasks, storage, digest) {
     }
   }
   for (const other of tasks) {
-    if (other.issue === task.issue || !(other.workspace || other.preparation)) continue;
+    if (sameIssue(other, task) || !(other.workspace || other.preparation)) continue;
     const conflict = receivingConflict(task, other);
     if (conflict) throw Object.assign(new Error('delivery_push_branch_in_use'), {
       details: { push_branch: conflict, owner_issue: other.issue },
@@ -133,15 +134,17 @@ function* branchPatternBatches(ref) {
   yield batch;
 }
 
-export function checkWorkBranchOwner(branch, tasks, issue) {
+export function checkWorkBranchOwner(branch, tasks, task) {
   const name = branch.toLowerCase();
   const owner = tasks.find(other => {
-    if (other.issue === issue || !(other.preparation || other.workspace)) return false;
+    if (!(other.preparation || other.workspace) || sameIssue(other, task)) return false;
     const reserved = workBranch(other);
     return reserved && conflictingNames(reserved.toLowerCase(), name);
   });
   if (owner) throw Object.assign(new Error('worktree_branch_exists'), {
-    details: { work_branch: branch, owner_issue: owner.issue },
+    details: { work_branch: branch, owner_issue: owner.issue,
+      ...(task && task.delivery.remote.push.repository !== owner.delivery.remote.push.repository
+        ? { owner_issue_url: issueKey(owner) } : {}) },
   });
 }
 
@@ -149,7 +152,7 @@ export async function checkWorkspaceBranches(repository, task, tasks, git, conne
   const branch = workBranch(task);
   if (branch) {
     const name = branch.toLowerCase();
-    checkWorkBranchOwner(branch, tasks, task.issue);
+    checkWorkBranchOwner(branch, tasks, task);
     // A local preparation reserves its branch before Git creates the ref or checkout.
     const records = readRecords(registryLocation(storage), storage.path);
     if (records.some(row => row.preparation && row.delivery.task && conflictingNames(row.branch.toLowerCase(), name)))

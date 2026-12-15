@@ -6,6 +6,7 @@ import { inspectStorage, registryLocation, samePath, readRegistry } from './mana
 import { idPattern, readRecord } from './workspace/records.mjs';
 import { worktreePaths } from './git-worktrees.mjs';
 import { branchDetails } from './workspace-branch.mjs';
+import { issueKey } from './issue-identity.mjs';
 import { registeredTask } from './task-records.mjs';
 import { createPendingPath, readCreatePending } from './create-pending.mjs';
 
@@ -51,13 +52,14 @@ export async function inspectData(storage, git, { initializing = false, onTask }
           const dir = join(storage.path, 'tasks', name), path = join(dir, 'state.json');
           const state = taskState(dir);
           if (!state.issue) continue;
-          if (owners.has(state.issue)) {
-            if (!reported.has(state.issue)) issue('task_invalid', owners.get(state.issue));
-            reported.add(state.issue);
+          const url = issueKey(state);
+          if (url && owners.has(url)) {
+            if (!reported.has(url)) issue('task_invalid', owners.get(url));
+            reported.add(url);
             issue('task_invalid', path);
             continue;
           }
-          owners.set(state.issue, path);
+          if (url) owners.set(url, path);
           const task = registeredTask(dir, state);
           onTask?.(task);
           if (task.registration?.complete === false) issue('task_registration_pending', path, { issue: task.issue });

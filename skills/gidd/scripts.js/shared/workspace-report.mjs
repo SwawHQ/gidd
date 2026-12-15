@@ -1,5 +1,6 @@
 // Public grouping never changes the Git/registry fields or on-disk records.
 import { workingBranch } from './workspace-branch.mjs';
+import { issueKey } from './issue-identity.mjs';
 import { diagnostic } from './diagnostics.mjs';
 
 const defined = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
@@ -25,7 +26,7 @@ const contextFields = ({ target_repository, target_branch, target_head, path, br
 // List is a locator and state summary. Omit missing values without guessing.
 const listFields = row => ({
   ...(row.delivery?.task && { task: row.delivery.task }),
-  ...(row.issue !== undefined ? { issue: { number: row.issue } } : {}),
+  ...(row.issue !== undefined ? { issue: defined({ number: row.issue, url: issueKey(row) }) } : {}),
   ...group('target', present({ branch: row.target_branch })),
   workspace: present({ path: row.path, state: row.state, delivery_mode: row.delivery?.mode,
     branch: workingBranch({ delivery: row.delivery, branch: row.recorded_branch, target_branch: row.target_branch }),

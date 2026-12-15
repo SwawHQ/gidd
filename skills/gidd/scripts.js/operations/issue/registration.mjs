@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { checkIssueCopy, requireIssueBody, requirePulledIssue } from './sync.mjs';
 import { usesIssuePull } from '../../shared/contract/steps.mjs';
 import { issueText, verifyIssueBinding } from '../../shared/issue-sync.mjs';
-import { pendingIssueAccount } from '../../shared/create-pending.mjs';
+import { checkCreatedIssueOwner, pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { readIssue } from '../../shared/issues.mjs';
 import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
@@ -19,17 +19,18 @@ async function readWorkspaceIssue(connection, number, document) {
 
 export async function registerExistingIssue({ repository, commandContext, execute, signal }, { task, tasks }, contractText) {
   const { storage, git, ensureData } = commandContext;
+  checkCreatedIssueOwner(storage, task);
+  const directory = taskDirectory(storage, task);
   await verifyRemoteBinding(git, repository, task);
   await ensureData();
   prepareTaskStorage(storage);
-  const directory = taskDirectory(storage, task.issue);
   const url = task.delivery.remote.push.repository + '/issues/' + task.issue;
   verifyIssueBinding(taskState(directory).issue_sync, task.issue, url);
   task.github_account = pendingIssueAccount(directory, { issue: task.issue, remote: task.delivery.remote });
   const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
   task.github_account ??= connection.target.account;
   const pull = usesIssuePull(task.contract);
-  const missingCopy = !existsSync(issuePath(storage, task.issue));
+  const missingCopy = !existsSync(issuePath(storage, task));
   const issue = await readWorkspaceIssue(connection, task.issue, pull || missingCopy || Boolean(storage.registrationId));
   if (task.delivery.mode === 'github-issue.commit-push' && tasks.some(item => item.workspace === 'target'))
     throw new Error('delivery_context_exists');
@@ -42,7 +43,7 @@ export async function registerExistingIssue({ repository, commandContext, execut
 
 export async function resumeIssueRegistration({ repository, storage, execute, signal }, task) {
   let text;
-  if (!existsSync(issuePath(storage, task.issue))) {
+  if (!existsSync(issuePath(storage, task))) {
     if (usesIssuePull(task.contract)) throw new Error('issue_pull_required');
     const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
     const issue = await readWorkspaceIssue(connection, task.issue, true);
@@ -54,9 +55,9 @@ export async function resumeIssueRegistration({ repository, storage, execute, si
 export async function workspaceIssueConnection({ repository, storage, execute, signal }, task) {
   const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
   const pull = usesIssuePull(task.contract);
-  const missingCopy = !existsSync(issuePath(storage, task.issue));
+  const missingCopy = !existsSync(issuePath(storage, task));
   const issue = await readWorkspaceIssue(connection, task.issue, pull || missingCopy);
-  if (pull) requirePulledIssue(taskDirectory(storage, task.issue), issue, connection.target.repository + '/issues/' + task.issue);
-  else if (missingCopy) saveIssue(storage, task.issue, issueText(issue));
+  if (pull) requirePulledIssue(taskDirectory(storage, task), issue, connection.target.repository + '/issues/' + task.issue);
+  else if (missingCopy) saveIssue(storage, task, issueText(issue));
   return connection;
 }

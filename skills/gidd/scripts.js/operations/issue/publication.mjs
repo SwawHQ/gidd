@@ -20,8 +20,7 @@ async function recoverPublication({ repository, commandContext, execute, signal 
   });
   const planned = { ...pending.task, issue };
   checkRequestedContract(planned, request.contract);
-  storage.registrationIssue = issue;
-  taskDirectory(storage, issue);
+  taskDirectory(storage, planned);
   const connection = await repositoryConnection(repository, { execute, signal, github: true, record: planned });
   const unknown = pending.phase === 'creating';
   const remote = await readIssue(connection, issue, { document: true, author: unknown });

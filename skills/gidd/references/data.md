@@ -4,6 +4,10 @@ GIDD 的本地数据目录固定为 `<目标仓库>.gidd/`。例如，目标仓�
 
 GIDD stores local data at `<repository>.gidd/`. For example, a target repository at `D:/repos/demo/` uses `D:/repos/demo.gidd/` for its data. The target repository and its linked worktrees share this directory.
 
+GIDD 用推送仓库的规范化地址和 Issue 编号识别一条 Issue。不同仓库的同号 Issue 可以同时登记。同一仓库的 SSH 和 HTTPS 地址指向同一条 Issue。运行 `gidd task --issue 7` 查看所有匹配任务，按 `issue_url` 核对已登记的 Issue，再用本地任务编号执行命令。若两个任务都需要专用工作树，请为其中一个指定不同的 `git.work_branch`，避免同时占用默认分支 `gidd-issue-7`。
+
+GIDD identifies an Issue by the canonical push repository URL and the Issue number. Different repositories can have active tasks with the same Issue number. SSH and HTTPS URLs for the same repository identify the same Issue. Run `gidd task --issue 7` to list all matching tasks. Check `issue_url` for each registered Issue and use the local task ID in commands. If both tasks need dedicated worktrees, set a different `git.work_branch` for one of them to avoid a conflict on the default branch `gidd-issue-7`.
+
 关联已有 Issue 后，`state.json` 的 `issue_sync` 保存已核实的编号和 URL。两端内容一致时，GIDD 还保存共同版本的 SHA-256。运行 `<任务编号>.issue.check` 可查询最新差异。加上 `--sync` 可安全更新本地副本。归档前清理中断时，运行 `gidd task` 查看重试命令。
 
 For a linked Issue, `issue_sync` stores the verified number and URL. When both copies agree, GIDD also saves their common SHA-256. Run `<task-id>.issue.check` to compare the current copies. Add `--sync` to apply safe local updates. If cleanup stops before archival, run `gidd task` to see the retry command.
@@ -129,9 +133,9 @@ Before squash changes the target checkout, it stores `head`, the previous target
 
 `local-issue.merge` and `local-issue.merge-push` associate the dedicated worktree with the local task ID. The task records the work branch and worktree ID in `local_workspace` in `state.json`. Cleanup checks the local merge, releases the worktree and archives the task. `local-issue.merge-push` also records the push URL digest and destination branch in `local_workspace.push` and verifies remote delivery before cleanup.
 
-关联 Issue 的专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存 Issue 编号、工作分支、任务目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd <任务编号>.workspace.prepare` 时，按 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
+关联 Issue 的专用工作树在操作 Git 前，将准备意图保存到 `storage.json` 中对应 UUID 的 `preparation` 字段，同时保存推送仓库、Issue 编号、工作分支、任务目标分支和起始提交点。复用工作树时也保存原释放记录。再次执行 `gidd <任务编号>.workspace.prepare` 时，按推送仓库和 Issue 编号找到同一工作区，核对 Git 现场并补做未完成操作。记录与实际状态不一致时停止，不扫描系统临时目录，也不自动恢复其他任务。
 
-For tasks linked to an Issue, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. Repeating `gidd <task-id>.workspace.prepare` finds the same workspace by Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
+For tasks linked to an Issue, dedicated worktree preparation saves its intent in the corresponding UUID record's `preparation` field in `storage.json`, with the push repository, Issue number, working branch, target branch and starting commit. Reuse also saves the previous release record. Repeating `gidd <task-id>.workspace.prepare` finds the same workspace by push repository and Issue number, checks its actual Git state and completes unfinished operations. Inconsistent state stops preparation. Commands do not scan system temporary directories or resume other tasks automatically.
 
 创建 Issue 前，`create-pending.json` 保存请求 ID、合同绝对路径、内容校验值和合同快照。阶段依次为 `planned`、`creating`、`created`、`ready`。收到 Issue 编号后，先保存编号，再登记任务；完成后保留最近一次请求。合同路径和内容相同的请求重试时，沿用已确认的编号，不再次创建 Issue。未完成的创建请求会阻止其他创建请求覆盖它。
 

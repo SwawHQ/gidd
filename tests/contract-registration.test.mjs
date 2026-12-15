@@ -558,7 +558,7 @@ test('task and numbered commands query local records through the CLI', async t =
       .replace('# issue.number = 123', 'issue.number = 1');
     write(file, source);
     await s.prepareContract(file);
-    assert.deepEqual(cli('task').tasks, [{ task: '001', issue: 1, delivery_mode: 'github-issue.commit-push', target_branch: 'main' }]);
+    assert.deepEqual(cli('task').tasks, [{ task: '001', issue: 1, issue_url: 'https://github.com/test/repo/issues/1', delivery_mode: 'github-issue.commit-push', target_branch: 'main' }]);
     assert.equal(cli('001.steps').steps_prompt, cli('001').contract.steps_prompt);
     assert.match(cli('001.steps').steps_prompt, /ask/);
     const steps = cli('001.steps').steps;
