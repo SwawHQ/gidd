@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-一个 Skill，让单个或多个 Agent 基于 Git/GitHub 轻轻松松做到 Issue 驱动、多任务并行，以及交叉协作。开箱即用。
+一个 Git Issue-Driven Development (GIDD) 技能。你当甲方，一个或多个 Agent 当乙方。提需求、约交付，让它们交叉协作，并行干活，顺手还能搞定 clone、push、Issue、PR、Release 等日常琐事。开箱即用。
 
 与 AI Agent 对话，例如：
 
@@ -111,7 +111,7 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd <任务编号>.pr-create [--ready <PR编号>]  #创建草稿 PR，或将指定 PR 标记为可审查
   gidd <任务编号>.merge [--message <标题>]      #按合同约定的方式合并
   gidd <任务编号>.target-sync                   #PR 合并后，同步任务目标分支
-  gidd <任务编号>.close-issue                   #按交付模式核验无误后关闭 Issue
+  gidd <任务编号>.close-issue [--reason <值>]   #核验交付后关闭 Issue，默认 completed，可选 not_planned
   gidd <任务编号>.cleanup                       #清理本地任务；已登记任务按交付情况清理工作区
   gidd <任务编号>.discard                       #放弃待接替任务
   gidd worktree [<目录>]                        #列出其他工作树，或查看指定工作区的任务和 Git 状态
