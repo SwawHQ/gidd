@@ -3,12 +3,11 @@ GIDD (Windows x64 / PowerShell 5.1)
   gidd help zh                                              #Show Chinese help
   gidd lang.set [zh|en]                                     #Set the global language; omit to use the system language
   gidd doctor [--offline]                                   #Check local setup, remote access and the default gh account
-  gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
-  Both doctor commands accept --lang zh|en. Use --offline for local checks only.
 
   gidd task.new [--replace <old-task-id>]                   #Create a task or get the pending replacement directory
   gidd task.new.helper                                      #Show recent contracts and the template directory
   gidd task [--issue <number> | --pr <number>]              #List active tasks or filter by registered Issue or PR
+  gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
   gidd <task-id>.note ["<text>"]                            #Show notes or append a note
   gidd <task-id>.ref [include|exclude]                      #Show or set eligibility as a reference
   gidd <task-id>                                            #Show local task and workspace state
@@ -30,8 +29,6 @@ GIDD (Windows x64 / PowerShell 5.1)
 
   gidd git [args...]                                        #Run the prepared Git
   gidd gh [args...]                                         #Run the prepared GitHub CLI
-  gidd gh auth login                                        #Sign in to GitHub
-  gidd gh auth status                                       #Show GitHub authentication status
   gidd bun [args...]                                        #Run the prepared Bun
   gidd node [args...]                                       #Run the prepared Node.js
   gidd git remote add for.swaw.gidd <url>                   #Add a dedicated GIDD remote

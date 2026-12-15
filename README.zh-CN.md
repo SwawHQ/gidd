@@ -92,12 +92,11 @@ GIDD（Windows x64 / PowerShell 5.1）
   gidd help zh                                  #显示中文帮助
   gidd lang.set [zh|en]                         #设置全局语言，无参数时恢复系统语言
   gidd doctor [--offline]                       #检查本地环境、远端访问和 gh 默认账号
-  gidd <任务编号>.doctor [--offline]            #检查任务合同、远端约定和 GitHub 账号
-  两条 doctor 命令均支持 --lang zh|en。--offline 仅查本地。
 
   gidd task.new [--replace <旧任务编号>]        #新建任务，或取得旧任务的待接替目录
   gidd task.new.helper                          #查看近期合同和可用模板目录
   gidd task [--issue <编号> | --pr <编号>]      #列出当前任务，可按已登记的 Issue 或 PR 编号筛选
+  gidd <任务编号>.doctor [--offline]            #检查任务合同、远端约定和 GitHub 账号
   gidd <任务编号>.note ["<text>"]               #查看笔记或追加一条笔记
   gidd <任务编号>.ref [include|exclude]         #查看或设置是否供新任务参考
   gidd <任务编号>                               #查看任务和工作区的本地状态
@@ -119,8 +118,6 @@ GIDD（Windows x64 / PowerShell 5.1）
 
   gidd git [参数...]                            #运行已准备的 Git
   gidd gh [参数...]                             #运行已准备的 GitHub CLI
-  gidd gh auth login                            #登录 GitHub 账号
-  gidd gh auth status                           #查看 GitHub 登录状态
   gidd bun [参数...]                            #运行已准备的 Bun
   gidd node [参数...]                           #运行已准备的 Node.js
   gidd git remote add for.swaw.gidd <url>       #为 GIDD 添加专用远端
