@@ -18,6 +18,8 @@ npx skills add SwawHQ/gidd --skill gidd -a codex
 npx skills list
 ```
 
+项目级安装可能在目标工作区留下未跟踪的文件。运行 `git status --short` 核对安装结果。若只显示 `?? .agents/`，本地合并也可能返回 `delivery_target_dirty`。团队共用的技能和锁文件可按项目约定提交。个人使用时，可改为用户级安装，或在本机的 Git 排除文件中只排除本次安装的路径，例如 `/.agents/skills/gidd/` 和新生成的 `/skills-lock.json`。
+
 需要跨仓库使用时，可将 GitHub CLI 的 `--scope project` 改为 `--scope user`，或给 skills CLI 的安装命令加 `--global`。根据工具列出的实际安装位置调整以下路径。运行 GIDD 时，当前工作目录应位于目标仓库。
 
 ## 核对源码版本
@@ -27,8 +29,16 @@ GIDD 的发布内容取自对应 Git 提交的 `skills/gidd/` 目录。不指定
 在 GIDD 源码仓库根目录运行以下命令，分别取得当前提交的 SHA 和技能目录的 Git 树 SHA。核对其他版本时，将两处 `HEAD` 换成对应的版本标签（如 `v0.1.0`）或提交 SHA。
 
 ```powershell
-git rev-parse HEAD
-git rev-parse HEAD:skills/gidd
+git rev-parse 'HEAD^{commit}'
+git rev-parse 'HEAD:skills/gidd'
+```
+
+在 PowerShell 中直接调用 Git，并保留单引号。`^{commit}` 可取得附注标签指向的提交。通过 `gidd.cmd` 转发时，`cmd.exe` 可能先移除 `^`，例如把 `HEAD^` 变成 `HEAD`。只需第一父提交时可写 `HEAD~1`。含特殊字符的参数建议直接传给 `git.exe`。
+
+如需通过 GIDD 传递固定的版本表达式，在 PowerShell 中用 `--%` 保留后面的双引号。仅给 `HEAD^` 加 PowerShell 单引号仍可能丢失 `^`。请勿在 `--%` 后使用 PowerShell 变量。
+
+```powershell
+& ".\.agents\skills\gidd\gidd.cmd" --% git rev-parse "HEAD^" "HEAD^{tree}"
 ```
 
 若用完整提交 SHA 从 GitHub 安装，将第一条命令的结果与已安装的 `SKILL.md` 文件头中的 `github-ref` 比较。将第二条命令的结果与 `github-tree-sha` 比较。多个提交可以包含相同的技能目录，因此不能仅凭树 SHA 确定唯一的提交。安装记录也无法证明本地文件未经修改。
@@ -43,7 +53,7 @@ $skill = '.\.agents\skills\gidd'
 & "$skill\gidd.cmd" doctor --offline
 ```
 
-工具准备会优先复用可用的运行时、Git 和 gh。若诊断提示工具转发缺少 Node.js，在使用 `gidd git`、`gidd gh`、`gidd node` 或 `gidd bun` 前运行 `& "$skill\tools.ensure.cmd" node`。
+工具准备会优先复用可用的运行时、Git 和 gh。普通任务命令使用 Bun 或 Node.js 即可。为保留完整的 Windows 进程退出码，`gidd git`、`gidd gh`、`gidd node` 和 `gidd bun` 均使用 Node.js 转发参数。如果只准备了 Bun，首次使用这些转发命令前运行 `& "$skill\tools.ensure.cmd" node`。这不会切换普通任务命令的运行时。
 
 纯本地开发无需 GitHub 账号。填好 GitHub 任务合同后，用任务编号代替 `001`，运行 `& "$skill\gidd.cmd" 001.gh.auth`。GIDD 会在线核验合同的 `github.account`，省略时核验该主机的 gh 默认账号。缺少凭据时，按 gh 提示在浏览器中登录。登录可能改变该主机的 gh 活动账号。
 

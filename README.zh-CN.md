@@ -54,6 +54,7 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 npx skills add SwawHQ/gidd --skill gidd
 ```
 
+项目级安装后，请提交团队共享的文件，或在本地排除个人使用的 `.agents/skills/gidd/` 和新生成的 `skills-lock.json`，以免未跟踪文件阻止合并。
 
 
 ## 数据目录
