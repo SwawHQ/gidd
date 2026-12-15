@@ -31,8 +31,16 @@ test('the standalone skill includes both licenses and its Windows entry points',
   const root = join(repo, 'skills/gidd');
   const license = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
   assert.equal(license(join(root, 'LICENSE')), license(join(repo, 'LICENSE')));
-  for (const name of ['scripts.js/vendor/toml.LICENSE', '.gitattributes', 'tools.ensure.cmd', 'gidd.cmd'])
+  for (const name of ['scripts.js/vendor/toml.LICENSE', 'scripts.powershell/bun-runtime.toml', '.gitattributes', 'tools.ensure.cmd', 'gidd.cmd'])
     assert.ok(readFileSync(join(root, name), 'utf8').trim(), name);
+});
+
+test('built-in contracts, schemas and the Issue template use English independent of the command language', () => {
+  assert.match(readFileSync(join(directory, 'issue.md'), 'utf8'), /^## Acceptance criteria$/m);
+  for (const name of readdirSync(directory, { recursive: true })) {
+    if (/\.(toml|json|md)$/.test(name))
+      assert.doesNotMatch(readFileSync(join(directory, name), 'utf8'), /\p{Script=Han}/u, name);
+  }
 });
 
 test('GIDD modules keep shared capabilities independent of operations and command entries', () => {

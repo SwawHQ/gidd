@@ -1,14 +1,14 @@
-# 任务标题
+# Task title
 
-## 需求
+## Requirements
 
-说明任务目标、变更范围和不涉及的事项。
+Describe the goal, the scope of the changes and what is out of scope.
 
-## 验收清单
+## Acceptance criteria
 
-- [ ] 写出可验证的完成结果。
-  验证：写出检查方法或命令及预期结果。
+- [ ] Specify a result that can be verified.
+  Give the check or command and the expected result.
 
-## 完成确认
+## Completion
 
-- [ ] 全部需求已通过验收，并按本任务合同完成交付。
+- [ ] All acceptance criteria are met. Delivery is complete as specified in the task contract.

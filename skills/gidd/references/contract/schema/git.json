@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "description": "存在 for.swaw.gidd 时，GIDD 使用该远端的拉取和推送地址。否则按任务目标分支及仓库的 Git 配置选择远端。合同中的 fetch_url 和 push_url 仅用于核对选出的地址，值不一致时停止。",
+  "description": "GIDD uses the fetch and push URLs of the for.swaw.gidd remote if it exists. Otherwise, Git settings for the target branch and repository determine the remotes. GIDD checks fetch_url and push_url against the selected URLs and stops on a mismatch.",
   "properties": {
     "credential_provider": {
       "type": "string",
@@ -11,7 +11,7 @@
         "gh"
       ],
       "default": "native",
-      "description": "默认值 native 沿用 Git 的凭据配置。仅 GitHub 合同可选 gh，让本任务的 Git HTTPS 操作临时使用任务选定的 GitHub 账号。SSH 始终沿用 Git 配置。",
+      "description": "The default, native, uses Git credentials. Only GitHub contracts can select gh to use the task account temporarily for Git over HTTPS. SSH always uses Git settings.",
       "examples": [
         "gh"
       ]
@@ -19,7 +19,7 @@
     "fetch_url": {
       "type": "string",
       "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
-      "description": "填写后核对 Git 解析出的拉取 URL，不一致时停止。省略时沿用仓库配置的拉取地址。要选择专用远端，请配置 for.swaw.gidd。",
+      "description": "Optional. GIDD uses the fetch URL from Git and stops if it differs from this value. To use a dedicated remote, configure for.swaw.gidd.",
       "examples": [
         "https://github.com/team/repo.git"
       ]
@@ -27,7 +27,7 @@
     "fetch_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "填写后核对实际拉取分支，不一致时停止。GIDD 从任务目标分支的 upstream 取得分支名，未设置 upstream 时使用 target.branch。",
+      "description": "Optional. GIDD fetches from the upstream branch of the target branch, or from target.branch if no upstream is set. GIDD stops if the branch differs from this value.",
       "examples": [
         "main"
       ]
@@ -35,7 +35,7 @@
     "push_url": {
       "type": "string",
       "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
-      "description": "填写后核对 Git 解析出的推送 URL，不一致时停止。省略时沿用仓库配置的推送地址。要更改地址，请修改 Git 远端配置。",
+      "description": "Optional. GIDD uses the push URL from Git and stops if it differs from this value. To change the URL, edit the Git remote settings.",
       "examples": [
         "https://github.com/team/repo.git"
       ]
@@ -43,7 +43,7 @@
     "push_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "可选，push 的远端接收分支；省略时与本地被推送分支同名。PR 的源分支使用此值，且不得与 target.branch 相同。",
+      "description": "Optional remote destination branch. The default is the name of the local branch being pushed. For a PR, this is the source branch and must differ from target.branch.",
       "examples": [
         "review/task"
       ]
@@ -51,7 +51,7 @@
     "work_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "可选。local-issue.merge 和 local-issue.merge-push 默认使用 gidd-task-<任务编号>，github-issue.merge-push 和 github-issue.pr-merge 默认使用 gidd-issue-<Issue编号>。",
+      "description": "Optional working branch. The default is gidd-task-<task-id> for local-issue.merge and local-issue.merge-push, or gidd-issue-<issue-number> for github-issue.merge-push and github-issue.pr-merge.",
       "examples": [
         "task/example"
       ]
@@ -63,7 +63,7 @@
         "squash",
         "rebase"
       ],
-      "description": "可选，省略时使用 merge；本地合并仅支持 merge、squash，PR 模式还支持 rebase。",
+      "description": "Optional. The default is merge. Local merges support merge and squash. PR merges also support rebase.",
       "examples": [
         "squash"
       ],

@@ -6,7 +6,7 @@
     "account": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}(?![\\s\\S])",
-      "description": "可选。填写本任务访问 GitHub API 的账号登录名。省略时使用 gh 默认账号。若实际账号与登记时不同，操作停止。",
+      "description": "Optional GitHub login for API requests. If omitted, GIDD uses the default gh account. GIDD stops if the current account differs from the registered account.",
       "examples": [
         "your-account"
       ]
@@ -22,7 +22,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "目标 GitHub 仓库中的 Issue 编号。issue_pull 必须指定编号。新建时省略 github.issue。仅发布合同只允许在创建结果不明时补填原请求创建的 Issue 编号。",
+          "description": "Issue number in the target GitHub repository. The issue_pull step requires this number. Omit github.issue to create an Issue. In a publish-only contract, set this number only to recover the original Issue after an uncertain creation result.",
           "examples": [
             123
           ]

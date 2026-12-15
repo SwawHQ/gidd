@@ -1,19 +1,19 @@
-#全部字段见 schema/contract.json
+# See schema/contract.json for all fields.
 schema = "gidd.task-contract/v1"
-description = "新建 GitHub Issue，归档本地任务，保留开放的 Issue"
+description = "Create a GitHub Issue and archive the local task. Leave the Issue open."
 workspace = "none"
 
-steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
+steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
-  { action = "issue_write",   authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
-  { action = "issue_confirm", authorization = "ask", description = "请用户确认即将发布的标题和正文" },
-  { action = "issue_push",    authorization = "ask", description = "从 issue.md 新建 GitHub Issue，核对编号和链接" },
-  { action = "cleanup",       authorization = "ask", description = "核对本地需求并归档任务，保留开放的 Issue" },
+  { action = "issue_write",   authorization = "ask", description = "Write the requirements and acceptance criteria in issue.md" },
+  { action = "issue_confirm", authorization = "ask", description = "Ask the user to confirm the title and body before publication" },
+  { action = "issue_push",    authorization = "ask", description = "Create a GitHub Issue from issue.md and verify its number and URL" },
+  { action = "cleanup",       authorization = "ask", description = "Review the local requirements, archive the task and leave the Issue open" },
 ]
 
 [target]
-repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
-branch     = "main" #填写登记时主工作区检出的任务目标分支。
+repository = "D:/path/to/repository" # Absolute path to the main workspace of the target repository.
+branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [github]
-# issue.number = 123  #仅当创建结果不明时，核对 GitHub 后补填原请求创建的 Issue 编号。
+# issue.number = 123  # Use only if the creation result is unknown. Verify the original Issue on GitHub before entering its number.

@@ -1,26 +1,26 @@
-#全部字段见 schema/contract.json
+# See schema/contract.json for all fields.
 schema = "gidd.task-contract/v1"
-description = "本地管理需求，在专用工作区开发后合入任务目标分支并推送"
-workspace = "worktree" #target 使用主工作区；worktree 使用专用工作区。
-push_from = "target" #推送任务目标分支。
+description = "Keep requirements local. Work in a dedicated workspace, merge into the target branch and push it."
+workspace = "worktree" # Use target for the main workspace or worktree for a dedicated workspace.
+push_from = "target" # Push the target branch.
 
-steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
+steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
-  { action = "issue_write",         authorization = "ask", description = "编写 issue.md 的需求和验收清单" },
-  { action = "issue_confirm",       authorization = "ask", description = "请用户确认本地需求文件 issue.md" },
-  { action = "workspace_prepare",   authorization = "ask", description = "按合同准备工作区" },
-  { action = "development",         authorization = "ask", description = "开发" },
-  { action = "internal_acceptance", authorization = "ask", description = "开发者自验，按已确认的验收项逐项检查实现" },
-  { action = "add",                 authorization = "ask", description = "暂存" },
-  { action = "commit",              authorization = "ask", description = "提交" },
-  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "本地合并" },
-  { action = "push",                authorization = "ask", error_authorization = "ask", description = "推送任务目标分支" },
-  { action = "cleanup",             authorization = "ask", description = "清理" },
+  { action = "issue_write",         authorization = "ask", description = "Write the requirements and acceptance criteria in issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the contents of issue.md" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the contract" },
+  { action = "development",         authorization = "ask", description = "Implement the changes" },
+  { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },
+  { action = "add",                 authorization = "ask", description = "Stage the changes" },
+  { action = "commit",              authorization = "ask", description = "Commit the changes" },
+  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "Merge the working branch into the local target branch" },
+  { action = "push",                authorization = "ask", error_authorization = "ask", description = "Push the target branch" },
+  { action = "cleanup",             authorization = "ask", description = "Clean up the task" },
 ]
 
 [target]
-repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
-branch     = "main" #任务目标分支，填写登记时主工作区检出的分支。
+repository = "D:/path/to/repository" # Absolute path to the main workspace of the target repository.
+branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [git]
-# 默认工作分支为 gidd-task-<任务编号>。
+# The default working branch is gidd-task-<task-id>.

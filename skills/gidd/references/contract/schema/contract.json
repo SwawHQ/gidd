@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GIDD 任务合同",
-  "description": "任务合同直接约定目标仓库、Issue、工作区、推送对象，以及有序步骤和各步骤的授权。",
+  "title": "GIDD task contract",
+  "description": "The contract specifies the target repository, Issue, workspace, push destination, step order and authorization for each step.",
   "type": "object",
   "required": [
     "schema",
@@ -21,7 +21,7 @@
         "target",
         "worktree"
       ],
-      "description": "none 仅发布 Issue，不占用工作区。target 使用目标仓库主工作区。worktree 使用从任务目标分支建立的专用工作区。"
+      "description": "Use none to publish an Issue without a workspace. Use target for the main workspace of the target repository. Use worktree for a dedicated workspace based on the target branch."
     },
     "push_from": {
       "type": "string",
@@ -29,21 +29,21 @@
         "target",
         "work"
       ],
-      "description": "本地被推送分支：target 使用 target.branch；work 使用专用工作分支。远端接收分支由 git.push_branch 指定，省略时与本地被推送分支同名。"
+      "description": "Use target to push target.branch or work to push the working branch. Set git.push_branch to select the remote destination branch. The default is the name of the local branch being pushed."
     },
     "description": {
       "type": "string",
       "pattern": "\\S",
-      "description": "合同用途说明。"
+      "description": "Purpose of the contract."
     },
     "steps_prompt": {
       "type": "string",
       "pattern": "\\S",
-      "description": "查看任务步骤时显示的执行说明。"
+      "description": "Instructions that GIDD displays with the task steps."
     },
     "steps": {
       "type": "array",
-      "description": "按数组顺序定义正常步骤。每个动作独立填写授权；支持错误处理的动作还须填写错误处理授权。",
+      "description": "List the steps in execution order. Set authorization for each action. For actions that support error handling, also set error_authorization.",
       "items": {
         "$ref": "#/$defs/step"
       }
@@ -65,7 +65,7 @@
         "auto",
         "ask"
       ],
-      "description": "auto：在前置条件满足及已确认的授权范围内执行；ask：执行前暂停，询问用户，得到本次确认后再继续。"
+      "description": "For auto, proceed within the agreed scope once all prerequisites are met. For ask, stop and get the user's approval before each execution."
     },
     "step": {
       "type": "object",
@@ -95,7 +95,7 @@
             "issue_push",
             "workspace_prepare"
           ],
-          "description": "gidd 已知的固定动作。issue_pull 从关联 Issue 读取需求和验收项。pr_create 创建或更新 PR。pr_merge 合并 PR。"
+          "description": "A supported GIDD action. The issue_pull action reads requirements and acceptance criteria from the linked Issue. The pr_create action creates or updates a PR. The pr_merge action merges the PR."
         },
         "authorization": {
           "$ref": "#/$defs/authorization"
@@ -103,16 +103,16 @@
         "description": {
           "type": "string",
           "pattern": "\\S",
-          "description": "可选，供执行者阅读的步骤说明。"
+          "description": "Optional description for the person or agent who performs the step."
         },
         "before": {
           "type": "string",
           "pattern": "\\S",
-          "description": "可选，执行者在该步骤开始前须完成的检查。GIDD 保存并显示该说明。"
+          "description": "Optional check to complete before the step. GIDD saves and displays these instructions."
         },
         "error_authorization": {
           "$ref": "#/$defs/authorization",
-          "description": "处理该动作阻碍时的独立授权，不继承该动作的正常执行授权。"
+          "description": "Separate authorization to handle errors in this action. GIDD does not inherit this value from authorization."
         }
       },
       "allOf": [

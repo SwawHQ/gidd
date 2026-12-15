@@ -1,29 +1,29 @@
-#全部字段见 schema/contract.json
+# See schema/contract.json for all fields.
 schema = "gidd.task-contract/v1"
-description = "从已有 GitHub Issue 拉取需求，在专用工作区开发，合入任务目标分支后推送"
-workspace = "worktree" #target 使用主工作区；worktree 使用专用工作区。
-push_from = "target"   #target 推送任务目标分支；work 推送专用工作分支。
+description = "Pull requirements from an existing GitHub Issue. Work in a dedicated workspace, merge into the target branch and push it."
+workspace = "worktree" # Use target for the main workspace or worktree for a dedicated workspace.
+push_from = "target"   # Use target to push the target branch or work to push the working branch.
 
-steps_prompt = "按合同顺序执行，只做列出的步骤。若有 before，先完成该项检查。若授权为 ask，执行该步前暂停，询问用户，得到本次确认后再继续。"
+steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
-  { action = "issue_pull",          authorization = "ask", description = "从 GitHub Issue 拉取需求和验收清单到 issue.md" },
-  { action = "issue_confirm",       authorization = "ask", description = "请用户确认 issue.md 中的需求和验收清单" },
-  { action = "workspace_prepare",   authorization = "ask", description = "按合同准备工作区" },
-  { action = "development",         authorization = "ask", description = "开发" },
-  { action = "internal_acceptance", authorization = "ask", description = "开发者自验，按已确认的验收项逐项检查实现" },
-  { action = "add",                 authorization = "ask", description = "暂存" },
-  { action = "commit",              authorization = "ask", description = "提交" },
-  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "本地合并" },
-  { action = "push",                authorization = "ask", error_authorization = "ask", description = "推送" },
-  { action = "close_issue",         authorization = "ask", description = "关闭 Issue" },
-  { action = "cleanup",             authorization = "ask", description = "清理" },
+  { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the GitHub Issue into issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the requirements and acceptance criteria in issue.md" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the contract" },
+  { action = "development",         authorization = "ask", description = "Implement the changes" },
+  { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },
+  { action = "add",                 authorization = "ask", description = "Stage the changes" },
+  { action = "commit",              authorization = "ask", description = "Commit the changes" },
+  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "Merge the working branch into the local target branch" },
+  { action = "push",                authorization = "ask", error_authorization = "ask", description = "Push the target branch" },
+  { action = "close_issue",         authorization = "ask", description = "Close the Issue" },
+  { action = "cleanup",             authorization = "ask", description = "Clean up the task" },
 ]
 
 [target]
-repository = "D:/path/to/repository" #目标仓库主工作区的绝对路径。
-branch     = "main" #任务目标分支，填写登记时主工作区检出的分支。
+repository = "D:/path/to/repository" # Absolute path to the main workspace of the target repository.
+branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [git]
 
 [github]
-# issue.number = 123        # 必填。取消本行注释，将 123 改为已有 Issue 的编号。
+# issue.number = 123        # Required. Uncomment this line and replace 123 with the existing Issue number.

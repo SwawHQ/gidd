@@ -10,12 +10,12 @@
     "repository": {
       "type": "string",
       "pattern": "^(?:[A-Za-z]:[\\\\/]|\\\\\\\\)[^\\u0000-\\u001f]*(?![\\s\\S])",
-      "description": "目标仓库主工作区的 Windows 绝对路径。"
+      "description": "Absolute Windows path to the main workspace of the target repository."
     },
     "branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "任务目标分支。填写登记时目标仓库主工作区检出的分支，后续沿用登记值。"
+      "description": "Use the branch checked out in the main workspace at registration. GIDD keeps this target branch for the task."
     }
   }
 }
