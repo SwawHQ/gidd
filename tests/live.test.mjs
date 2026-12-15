@@ -101,8 +101,12 @@ live('official gidd cold startup, post-install doctor and reuse', { timeout: 300
     assert.deepEqual(report.tools.map(t=>[t.name,t.action]),[['bun','reused'],['git','reused'],['gh','reused']]);
     assert.equal(existsSync(join(toolsRoot(f.root),'node')),false);
     assert.equal(existsSync(join(toolsRoot(f.root),'bun')),true,'PowerShell prepares the runtime and native tools');
+    for (const tool of ['git','gh','bun']) {
+      const version=ok(runRepositoryCommand(f.root,[tool,'--version'],{env:{PATH:''}}));
+      assert.match(version.stdout,/\d+\.\d+\.\d+/);
+    }
     const diagnosis=json(runRepositoryCommand(f.root,['doctor','--offline'],{env:{PATH:''}}));
-    for (const id of ['tool.js_runtime','tool.gh']) assert.equal(diagnosis.checks.find(x=>x.id===id).status,'ready');
+    for (const id of ['tool.js_runtime','tool.forwarding_runtime','tool.gh']) assert.equal(diagnosis.checks.find(x=>x.id===id).status,'ready');
     assert.equal(ok(help()).stdout,reused.stdout);
   } finally { f.dispose(); }
 });

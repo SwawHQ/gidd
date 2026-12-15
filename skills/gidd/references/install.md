@@ -53,7 +53,9 @@ $skill = '.\.agents\skills\gidd'
 & "$skill\gidd.cmd" doctor --offline
 ```
 
-工具准备会优先复用可用的运行时、Git 和 gh。普通任务命令使用 Bun 或 Node.js 即可。为保留完整的 Windows 进程退出码，`gidd git`、`gidd gh`、`gidd node` 和 `gidd bun` 均使用 Node.js 转发参数。如果只准备了 Bun，首次使用这些转发命令前运行 `& "$skill\tools.ensure.cmd" node`。这不会切换普通任务命令的运行时。
+工具准备会优先复用可用的运行时、Git 和 gh。普通任务和工具转发都只需 Bun 或 Node.js 其中一个运行时。两者均已准备时，`gidd.cmd` 优先使用 Bun。启动器直接运行所选运行时。安装工具和报告缺少运行时的错误仍使用 Windows PowerShell。
+
+转发命令需要对应的工具。例如，只准备了 Bun、Git 和 gh 时，可运行 `gidd git`、`gidd gh` 和 `gidd bun`。若还需要运行 `gidd node`，再用 `& "$skill\tools.ensure.cmd" node` 准备 Node.js。
 
 纯本地开发无需 GitHub 账号。填好 GitHub 任务合同后，用任务编号代替 `001`，运行 `& "$skill\gidd.cmd" 001.gh.auth`。GIDD 会在线核验合同的 `github.account`，省略时核验该主机的 gh 默认账号。缺少凭据时，按 gh 提示在浏览器中登录。登录可能改变该主机的 gh 活动账号。
 

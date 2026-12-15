@@ -64,10 +64,6 @@ commands = []
 executable = "ensure"
 args = []
 
-[commands."ensure_node"]
-executable = "ensure"
-args = ["node"]
-
 [commands."remotes"]
 executable = "git"
 args = ["-C","{repository}","remote","-v"]
@@ -94,18 +90,8 @@ enabled = true
 
 [checks."tool.forwarding_runtime"]
 enabled = true
-hint.en = "Tool forwarding requires a working Node.js launcher. Run tools.ensure.cmd node before using gidd git, gidd gh, gidd bun or gidd node. Task commands can still run with Bun."
-hint.zh-CN = "工具转发需要可用的 Node.js 启动器。使用 gidd git、gidd gh、gidd bun 或 gidd node 前，请运行 tools.ensure.cmd node。任务命令仍可使用 Bun。"
-commands = ["ensure_node"]
-
-[checks."tool.forwarding_runtime".reasons."forwarding_path_unsupported"]
-hint.en = "Doctor could not confirm that Node.js is on a local drive. It skipped the version check. Tool forwarding remains unverified."
-hint.zh-CN = "doctor 无法确认 Node.js 位于本地磁盘，已跳过版本检查。工具转发能力尚未验证。"
-commands = []
-
-[checks."tool.forwarding_runtime".reasons."forwarding_probe_failed"]
-hint.en = "Could not check the Node.js launcher. Check Windows PowerShell and restore any missing or damaged files in scripts.powershell (tool-runtime.ps1 and runtime-policy.json), then rerun doctor."
-hint.zh-CN = "未能检查 Node.js 启动器。请检查 Windows PowerShell 和技能目录 scripts.powershell 下的 tool-runtime.ps1、runtime-policy.json。恢复缺失或损坏的文件后重新运行 doctor。"
+hint.en = "Bun cannot read Windows tool exit codes. Check that Bun FFI is available and scripts.js/shared/windows-exit-codes.mjs is present, then rerun doctor."
+hint.zh-CN = "Bun 无法读取 Windows 工具退出码。请检查 Bun FFI 是否可用、scripts.js/shared/windows-exit-codes.mjs 是否存在，然后重新运行 doctor。"
 commands = []
 
 [checks."tool.git"]

@@ -31,7 +31,8 @@ test('the standalone skill includes both licenses and its Windows entry points',
   const root = join(repo, 'skills/gidd');
   const license = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
   assert.equal(license(join(root, 'LICENSE')), license(join(repo, 'LICENSE')));
-  for (const name of ['scripts.js/vendor/toml.LICENSE', 'scripts.powershell/bun-runtime.toml', '.gitattributes', 'tools.ensure.cmd', 'gidd.cmd'])
+  for (const name of ['scripts.js/vendor/toml.LICENSE', 'scripts.js/bun-runtime.toml', 'scripts.js/shared/windows-exit-codes.mjs',
+    '.gitattributes', 'tools.ensure.cmd', 'gidd.cmd'])
     assert.ok(readFileSync(join(root, name), 'utf8').trim(), name);
 });
 

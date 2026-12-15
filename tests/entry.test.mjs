@@ -208,7 +208,6 @@ test('PowerShell passes quoted Git revisions through gidd.cmd with the stop-pars
   const f = fixture();
   try {
     const s = installation(f);
-    bindNodeFixture(f.root);
     const script = join(f.root, 'revision arguments.ps1');
     // --sq-quote prints the exact arguments Git received without requiring a commit.
     write(script, '$entry = $args[0]\r\n& $entry --% git rev-parse --sq-quote "HEAD^" "HEAD^{tree}"\r\nexit $LASTEXITCODE\r\n');
@@ -223,7 +222,8 @@ test('native tool routes keep argv, streams, cwd and exit status outside a repos
     const s=installation(f), root=toolsRoot(f.root), caller=join(f.root,'caller & spaces'), node=bindNodeFixture(f.root); mkdirSync(caller);
     const echo=compile(f.root,'wrapper-gh.cs'), script=join(f.root,'echo args.mjs');
     write(script, "import {readFileSync} from 'node:fs';console.log(JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),input:readFileSync(0,'utf8')}));process.stderr.write('native stderr\\n');process.exitCode=23;");
-    for (const name of ['git','gh','bun','node']) {
+    const names = process.versions.bun ? ['git','gh','bun','node'] : ['git','gh','node'];
+    for (const name of names) {
       const relative=name==='git'?'git/cmd/git.exe':name+'/'+name+'.exe';
       stub(name==='node'?node:name==='bun'?process.execPath:echo,join(root,relative));
       write(join(root,name+'.link.cmd'),'@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "GIDD_JS_EXEC=%~dp0'+relative.replaceAll('/','\\')+'"\r\n"%GIDD_JS_EXEC%" %*\r\nexit /b %ERRORLEVEL%\r\n');
@@ -231,7 +231,7 @@ test('native tool routes keep argv, streams, cwd and exit status outside a repos
     // Native tools must not load the GIDD language setting or register tasks.
     write(join(root,'config.toml'),'invalid configuration');
     const before=snapshot(root), args=['two words','','--help','tail\\','a & b','a^b','!literal!','two "quotes"','中文 😀','--','a|b','<in>','a(b)','last'];
-    for (const name of ['git','gh','bun','node']) {
+    for (const name of names) {
       const runtime=['bun','node'].includes(name), forwarded=runtime?[script,...args]:['--test-profile',...args];
       const result=s.invoke([name,...forwarded],{GH_PROMPT_DISABLED:'caller',GH_EDITOR:'caller editor'},{cwd:caller,input:'native stdin 中文'});
       assert.equal(result.status,23,JSON.stringify(result)); assert.equal(result.stderr,'native stderr\n');
@@ -254,7 +254,7 @@ test('native tool routes keep argv, streams, cwd and exit status outside a repos
 test('native launcher failures keep stdout empty and do not repair or fall back', () => {
   const f=fixture();
   try {
-    const s=installation(f), root=toolsRoot(f.root), launcher=join(root,'git.link.cmd'); bindNodeFixture(f.root);
+    const s=installation(f), root=toolsRoot(f.root), launcher=join(root,'git.link.cmd');
     const valid=readFileSync(launcher,'utf8');
     rmSync(launcher);
     let before=snapshot(root);
@@ -268,64 +268,62 @@ test('native launcher failures keep stdout empty and do not repair or fall back'
       assert.equal(failure.code,text.startsWith('set "GIDD_JS_EXEC='+f.root)?'process_start_failed':'tool_launcher_invalid:git');
       assert.deepEqual(snapshot(root),before);
     }
-    rmSync(join(root,'node.link.cmd')); before=snapshot(root);
+    rmSync(join(root,runtimeLink)); before=snapshot(root);
     for (const name of ['git','gh','bun','node']) {
       const result=s.invoke([name,'--version']);
       assert.equal(executionFailure(result).code,'runtime_unavailable');
-      assert.match(result.stderr,/tools\.ensure\.cmd node/);
+      assert.match(result.stderr,/tools\.ensure\.cmd .*prepare a JS runtime/);
     }
     assert.deepEqual(snapshot(root),before);
   } finally {f.dispose();}
 });
 
-test('runtime failures report repair commands and only an available counterpart without replacing tools', () => {
-  const f=fixture();
+test('one runtime forwards tools without a PowerShell probe or a second runtime', () => {
+  const f = fixture();
   try {
-    const skill=join(f.root,'installed skill & spaces'), root=toolsRoot(f.root), fake=compile(f.root);
-    copySkill(skill);
-    const invoke=name=>{
-      const cmd=join(process.env.SystemRoot || process.env.SYSTEMROOT,'System32/cmd.exe');
-      return run(cmd,['/d','/s','/c',`""${join(skill,'gidd.cmd')}" ${name} --version"`],{windowsVerbatimArguments:true});
-    };
-    const launcher=name=>'@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "GIDD_JS_EXEC=%~dp0'+name+'\\'+name+'.exe"\r\n"%GIDD_JS_EXEC%" %*\r\nexit /b %ERRORLEVEL%\r\n';
-    const bun=join(root,'bun/bun.exe'), nodeLink=join(root,'node.link.cmd'), node=join(root,'node/node.exe');
-    stub(fake,bun); write(join(root,'bun.link.cmd'),launcher('bun'));
-    for (const state of ['missing launcher','malformed launcher','missing executable','failed executable']) {
-      if (state==='malformed launcher') write(nodeLink,'unknown launcher');
-      if (['missing executable','failed executable'].includes(state)) write(nodeLink,launcher('node'));
-      if (state==='failed executable') stub(fake,node,'fail');
-      const before=snapshot(root), result=invoke('git');
-      assert.equal(executionFailure(result).code,'runtime_unavailable');
-      assert.match(result.stderr,/tools\.ensure\.cmd node/);
-      assert.match(result.stderr,/bun: available\. Use bun\.link\.cmd directly/);
-      assert.doesNotMatch(result.stderr,/private-test-secret/);
-      assert.deepEqual(snapshot(root),before);
+    const s = installation(f), root = toolsRoot(f.root);
+    const runtime = process.versions.bun ? 'bun' : 'node', other = runtime === 'bun' ? 'node' : 'bun';
+    assert.equal(existsSync(join(root, other + '.link.cmd')), false);
+    rmSync(join(s.skill, 'scripts.powershell'), { recursive: true });
+    const before = snapshot(root);
+    for (const tool of ['git', 'gh', runtime]) {
+      const result = ok(s.invoke([tool, '--version'], { PATH: '' }));
+      assert.match(result.stdout, /\d+\.\d+\.\d+/);
+      assert.equal(result.stderr, '');
     }
-    rmSync(bun);
-    let before=snapshot(root), result;
-    for (const name of ['node','bun']) {
-      result=invoke(name);
-      assert.equal(executionFailure(result).code,'runtime_unavailable');
-      assert.match(result.stderr,/tools\.ensure\.cmd node/);
-      assert.doesNotMatch(result.stderr,/bun:|tools\.ensure\.cmd bun/);
+    // A truncated 256 would silently turn a failed operation into success.
+    for (const code of [1, 255, 256, 300, 65537]) {
+      const result = s.invoke(['gh', '--test-exit', String(code)], { PATH: '' });
+      assert.equal(result.status, code, result.stderr);
     }
-    result=ps(join(skill,'scripts.powershell/tool-runtime.ps1'),['-Unavailable','bun']);
-    assert.equal(result.status,2);
-    assert.equal(result.stdout,'');
-    assert.equal(result.stderr,'');
-    assert.deepEqual(snapshot(root),before);
-    bindNodeFixture(f.root);
-    for (const state of ['missing launcher','missing executable','malformed launcher']) {
-      if (state==='missing launcher') rmSync(join(root,'bun.link.cmd'));
-      if (state==='missing executable') write(join(root,'bun.link.cmd'),launcher('bun'));
-      if (state==='malformed launcher') write(join(root,'bun.link.cmd'),'unknown launcher');
-      before=snapshot(root); result=invoke('bun');
-      assert.equal(executionFailure(result).code,state==='missing launcher'?'tool_launcher_missing:bun':state==='missing executable'?'process_start_failed':'tool_launcher_invalid:bun');
-      assert.match(result.stderr,/tools\.ensure\.cmd bun/);
-      assert.match(result.stderr,/node: available\. Use gidd node/);
-      assert.deepEqual(snapshot(root),before);
+    const missing = s.invoke([other, '--version'], { PATH: '' });
+    assert.equal(executionFailure(missing).code, 'tool_launcher_missing:' + other);
+    assert.ok(missing.stderr.includes('tools.ensure.cmd ' + other));
+    assert.ok(missing.stderr.includes(runtime + ': available. Use gidd ' + runtime));
+    assert.deepEqual(snapshot(root), before);
+  } finally { f.dispose(); }
+});
+
+test('forwarding rejects damaged runtime launchers without probing or repairing tools', () => {
+  const f = fixture();
+  try {
+    const s = installation(f), root = toolsRoot(f.root);
+    const other = process.versions.bun ? 'node' : 'bun';
+    const entry = pathToFileURL(join(s.skill, 'scripts.js/entry.mjs')).href;
+    const launcher = join(root, other + '.link.cmd');
+    // Exercise the already-running JS command even when the broken launcher has higher startup priority.
+    for (const [text, reason] of [
+      ['unknown launcher', 'tool_launcher_invalid:' + other],
+      ['set "GIDD_JS_EXEC=%~dp0' + other + '\\' + other + '.exe"', 'process_start_failed'],
+    ]) {
+      write(launcher, text);
+      const before = snapshot(root);
+      const result = run(process.execPath, ['-e', 'import(' + JSON.stringify(entry) + ').then(m=>m.start())', '--', other, '--version']);
+      assert.equal(executionFailure(result).code, reason);
+      assert.ok(result.stderr.includes('tools.ensure.cmd ' + other));
+      assert.deepEqual(snapshot(root), before);
     }
-  } finally {f.dispose();}
+  } finally { f.dispose(); }
 });
 
 test('native route cancellation stops the tool and its child processes', () => {
@@ -349,7 +347,7 @@ process.exitCode=await pending;
 const pid=Number(readFileSync(marker+'.pid','utf8'));
 assert.throws(()=>process.kill(pid,0),'Cancellation must stop descendants before returning');
 `);
-    const result=run(node,[driver]);
+    const result=run(process.execPath,[driver]);
     assert.equal(result.status,130,result.stderr); assert.equal(result.stdout,'');
     rmSync(marker);
   } finally {f.dispose();}
@@ -544,7 +542,6 @@ test('installed commands ignore project Bun preloads and .env while explicit bun
     assert.match(ok(s.invoke(['help', 'en'])).stdout, /^GIDD \(/);
     assert.equal(json(ok(s.invoke(['task']))).status, 'success');
     if (process.versions.bun) {
-      bindNodeFixture(f.root);
       const forwarded = ok(s.invoke(['bun', '-e', 'console.log(process.env.GIDD_TEST_PROJECT_ENV)']));
       assert.match(forwarded.stdout, /^project preload\r?\nloaded\r?\n$/);
     }
@@ -562,7 +559,7 @@ test('installed shell entry provides help and doctor reuse a PATH runtime withou
     for (const language of ['en', 'zh']) {
       help[language] = ok(s.invoke(['help', language])).stdout;
       assert.equal(help[language].trim(), readFileSync(join(s.skill, 'references/gidd.help.' + (language === 'zh' ? 'zh-CN' : 'en') + '.md'), 'utf8').trim());
-      assert.match(help[language], /gidd gh auth login\b/);
+      assert.match(help[language], /gidd gh \[/);
       assert.doesNotMatch(help[language], /gidd (?:gh\.)?auth\b/);
     }
     assert.match(help.zh, /^GIDD（Windows x64/);
@@ -582,8 +579,9 @@ test('installed shell entry provides help and doctor reuse a PATH runtime withou
     sameDirectory(report.folder, s.target);
     assert.equal(report.checks.find(c => c.id === 'tool.js_runtime').status, 'ready');
     const forwarding = report.checks.find(c => c.id === 'tool.forwarding_runtime');
-    assert.equal(forwarding.status, process.versions.bun ? 'missing' : 'ready');
-    assert.equal(forwarding.severity, process.versions.bun ? 'warning' : 'info');
+    assert.equal(forwarding.status, 'ready');
+    assert.equal(forwarding.details.name, process.versions.bun ? 'bun' : 'node');
+    assert.equal(forwarding.severity, 'info');
     assert.deepEqual(snapshot(f.root), before, 'Help, invalid commands and missing dependencies must not write or install');
   } finally { f.dispose(); }
 });

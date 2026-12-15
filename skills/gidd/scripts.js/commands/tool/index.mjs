@@ -1,6 +1,5 @@
 import { isAbsolute, join, resolve } from 'node:path';
 import { runAttachedCommand } from '../../shared/attached-process.mjs';
-import { skillPath } from '../../shared/paths.mjs';
 import { withSignals } from '../../shared/signals.mjs';
 import { managedExecutable, readConfigurationText, toolsRoot } from '../../shared/storage.mjs';
 import { toolEnvironment } from '../../shared/tools.mjs';
@@ -44,15 +43,21 @@ export async function runTool(tool, args) {
       return runAttachedCommand(executable, args, { signal, env: git ? toolEnvironment(git) : process.env });
     });
   } catch (error) {
+    if (error.message === 'forwarding_runtime_unavailable') {
+      console.error('GIDD: forwarding_runtime_unavailable. Run gidd doctor --offline to check Bun support.');
+      return 2;
+    }
+    if (error.message === 'process_exit_unknown') {
+      console.error('GIDD: process_exit_unknown. Check the tool result before retrying.');
+      return 2;
+    }
     const reason = /^(?:tool_launcher_(?:missing|invalid):(?:git|gh|bun|node)|unsupported_platform|process_start_failed)$/.test(error.message)
       ? error.message : 'tool_launcher_failed';
     const repairTool = /^tool_launcher_(?:missing|invalid):(git|gh|bun|node)$/.exec(reason)?.[1] || tool;
     console.error('GIDD: ' + reason + '. Run tools.ensure.cmd ' + repairTool + ' to repair it.');
-    if (['node', 'bun'].includes(tool)) {
-      await runAttachedCommand(join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', skillPath('scripts.powershell/tool-runtime.ps1'), '-Unavailable', tool],
-        { stdio: ['ignore', 'ignore', 'inherit'], timeoutMs: 12000 }).catch(() => {});
-    }
+    const runtime = process.versions.bun ? 'bun' : 'node';
+    if (['node', 'bun'].includes(tool) && tool !== runtime)
+      console.error('  ' + runtime + ': available. Use gidd ' + runtime + '.');
     return 2;
   }
 }

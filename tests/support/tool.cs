@@ -8,6 +8,7 @@ public static class Tool {
         string log = Environment.GetEnvironmentVariable("GIDD_TEST_PROBE_LOG");
         if (!String.IsNullOrEmpty(log)) File.AppendAllText(log, exe + Environment.NewLine);
         string name = Path.GetFileNameWithoutExtension(exe);
+        if (args.Length == 2 && args[0] == "--test-exit") return int.Parse(args[1]);
         string mode = File.Exists(exe + ".mode") ? File.ReadAllText(exe + ".mode") :
             name == "node" ? "v24.19.0" : name == "gh" ? "gh version 2.98.0 (test)" : name == "git" ? "git version 2.55.0.windows.5" : "1.4.2";
         if (mode == "hang") { Thread.Sleep(30000); return 91; }
