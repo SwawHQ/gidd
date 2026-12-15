@@ -41,9 +41,8 @@ git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.t
 
 ## 其他参考
 
-- [安装与更新](../../skills/gidd/references/install.md)：安装位置、工具准备和版本核对。
-- [GIDD 术语](../../skills/gidd/references/glossary.md)：任务、合同、工作区和交付用词。
+- [安装与更新](../../skills/gidd/references/install.zh-CN.md)：安装位置、工具准备和版本核对。
 - [命令与参数](../../skills/gidd/references/gidd.help.zh-CN.md)：任务、交付和工具命令。
 - [工具准备参数](../../skills/gidd/references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。
-- [本地数据目录](../../skills/gidd/references/data.md)：任务记录、工作树、恢复与清理。
-- [卸载与清理](../../skills/gidd/references/disable.md)：技能、共享工具和本地数据的移除说明。
+- [任务管理与本地数据](../../skills/gidd/references/data.zh-CN.md)：任务记录、工作树、恢复与清理。
+- [卸载 GIDD](../../skills/gidd/references/install.zh-CN.md#卸载-gidd)：技能、共享工具和本地数据的移除说明。

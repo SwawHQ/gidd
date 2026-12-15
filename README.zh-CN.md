@@ -150,10 +150,9 @@ GIDD 工具准备（Windows x64）  by Swaw (https://swaw.com)
 
 ## 参考
 
-[安装与更新](skills/gidd/references/install.md)\
+[安装与更新](skills/gidd/references/install.zh-CN.md)\
 [命令与参数](skills/gidd/references/gidd.help.zh-CN.md)\
 [工具准备](skills/gidd/references/tools.ensure.help.zh-CN.md)\
-[本地数据目录](skills/gidd/references/data.md)\
-[卸载与清理](skills/gidd/references/disable.md)\
-[GIDD 术语](skills/gidd/references/glossary.md)\
+[任务管理与本地数据](skills/gidd/references/data.zh-CN.md)\
+[卸载 GIDD](skills/gidd/references/install.zh-CN.md#卸载-gidd)\
 [NVIDIA Agora：Git 作为集体自主研究的共享内存](https://arxiv.org/abs/2609.18094)

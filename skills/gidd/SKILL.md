@@ -43,9 +43,7 @@ Shared tools (`git`, `gh`, `bun`/`node`) and global settings are stored in `~/.a
 
 ## References
 
-- [Install and update (Chinese)](references/install.md): installation paths, tool setup, and version verification.
-- [GIDD glossary (Chinese)](references/glossary.md): terminology for tasks, contracts, workspaces, and delivery.
-- [Commands and arguments](references/gidd.help.en.md): task, delivery, and tool commands.
-- [Tool setup arguments](references/tools.ensure.help.en.md): preparing, checking, and repairing tools.
-- [Local data directories](references/data.md): task records, worktrees, recovery, and cleanup.
-- [Uninstall and cleanup (Chinese)](references/disable.md): removing the skill, shared tools, and local data.
+- [Installation and maintenance](references/install.md) covers installation, updates and removal.
+- [Task management](references/data.md) covers contracts, delivery, recovery and cleanup.
+- [Commands and arguments](references/gidd.help.en.md)
+- [Tool setup](references/tools.ensure.help.en.md)

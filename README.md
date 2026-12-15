@@ -153,10 +153,9 @@ GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
 
 ## References
 
-[Install and update (Chinese)](skills/gidd/references/install.md)\
+[Install and update](skills/gidd/references/install.md)\
 [Commands and arguments](skills/gidd/references/gidd.help.en.md)\
 [Tool setup](skills/gidd/references/tools.ensure.help.en.md)\
-[Local data directories](skills/gidd/references/data.md)\
-[Uninstall and cleanup (Chinese)](skills/gidd/references/disable.md)\
-[GIDD glossary (Chinese)](skills/gidd/references/glossary.md)\
+[Task management and local data](skills/gidd/references/data.md)\
+[Uninstall GIDD](skills/gidd/references/install.md#uninstall-gidd)\
 [NVIDIA Agora: Git as Shared Memory for Collective Autonomous Research](https://arxiv.org/abs/2609.18094)
