@@ -4,6 +4,7 @@ import { stepsWithCommands } from '../shared/contract/steps.mjs';
 import { documentHash, issueText } from '../shared/issue-sync.mjs';
 import { issueDocument } from '../shared/local-tasks.mjs';
 import { resolveLanguage } from '../shared/language.mjs';
+import { activeTaskIds, taskState } from '../shared/task-directory.mjs';
 
 function inspectDocument(directory, baseline) {
   const path = join(directory, 'issue.md');
@@ -153,16 +154,38 @@ function publicationHint(document, steps, recovery, english) {
     authorizationHint(cleanup, english) + (english ? 'Run ' + cleanup.command + ' to archive the task.' : '运行 ' + cleanup.command + ' 归档任务。');
 }
 
+// A push sends the target branch history even when tasks use different receiving branches.
+function sharedTargetHint(storage, id, branch, english) {
+  const others = activeTaskIds(storage).filter(other => {
+    if (other === id) return false;
+    try {
+      const state = taskState(join(storage.path, 'tasks', other));
+      return state.local_workspace?.branch === branch ||
+        ((state.workspace || state.preparation) && state.target_branch === branch);
+    } catch (error) {
+      // An unreadable sibling must not prevent inspection of this task.
+      if (error.code || ['data_record_invalid', 'reparse_path'].includes(error.message)) return false;
+      throw error;
+    }
+  });
+  if (!others.length) return '';
+  return english
+    ? ' Other tasks share the target branch ' + branch + ' (' + others.join(', ') + '). Check the outgoing commits. The push may include their changes.'
+    : ' 任务 ' + others.join('、') + ' 也使用任务目标分支 ' + branch + '。推送可能包含其他任务的提交，请先核对待推送的提交。';
+}
+
 export function taskSteps(directory, contract, { issue_sync, baseline, recovery }, display) {
   const id = basename(directory);
   const english = resolveLanguage() === 'en';
   const document = inspectDocument(directory, baseline);
   const steps = stepsWithCommands(contract, id, display);
   const note = 'gidd ' + id + '.note';
+  const hint = contract.workspace === 'none' && (recovery || display.showCleanup)
+    ? publicationHint(document, steps, recovery, english)
+    : stepsHint(document, steps[0], { id, sync: issue_sync, english });
   return {
-    hint: contract.workspace === 'none' && (recovery || display.showCleanup)
-      ? publicationHint(document, steps, recovery, english)
-      : stepsHint(document, steps[0], { id, sync: issue_sync, english }),
+    hint: contract.push_from === 'target'
+      ? hint + sharedTargetHint(display.storage, id, contract.target.branch, english) : hint,
     ...credentialSummary(contract, display, id, english),
     issue_format: document.format, ...(issue_sync && { issue_sync }), steps_prompt: contract.steps_prompt, steps,
     notes: { hint: english ? 'Read notes with ' + note + ' or append one with ' + note + ' "<text>".'

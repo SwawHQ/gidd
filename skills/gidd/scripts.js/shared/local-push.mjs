@@ -3,6 +3,7 @@ import { remoteSelection } from './remote-binding.mjs';
 import { remoteAddress } from './config.mjs';
 import { checkPushBranchOwner, checkReceivingBranch } from './task-registration.mjs';
 import { readTasks } from './task-records.mjs';
+import { resolveLanguage } from './language.mjs';
 
 export async function resolveLocalPushRemote(git, repository, branch) {
   const { remotes, pushName } = await remoteSelection(git, repository, branch);
@@ -18,14 +19,20 @@ export async function inspectLocalPushTarget(repository, contract, git, saved, i
   // Git expands the remote name for push, but resolves the resulting URL again for reads.
   const verificationUrl = await git(repository, ['ls-remote', '--get-url', '--', url]);
   if (verificationUrl !== url) throw Object.assign(new Error('delivery_remote_changed'), {
-    details: { remote: pushName, hint: 'Git 再次解析推送地址时指向了其他地址。请检查 url.*.insteadOf 规则，确保推送与核验使用同一地址。' },
+    details: { remote: pushName, hint: resolveLanguage() === 'en'
+      ? 'Git resolved the push URL to a different address. Check url.*.insteadOf so push and verification use the same URL.'
+      : 'Git 再次解析推送地址时指向了其他地址。请检查 url.*.insteadOf 规则，确保推送与核验使用同一地址。' },
   });
   const destination = contract.git?.push_branch ?? branch;
   if (contract.git?.push_url !== undefined && contract.git.push_url !== url)
-    throw Object.assign(new Error('delivery_remote_changed'), { details: { hint: '请检查 Git 推送地址，使其与合同 git.push_url 一致。' } });
+    throw Object.assign(new Error('delivery_remote_changed'), { details: { hint: resolveLanguage() === 'en'
+      ? 'Check that the Git push URL matches git.push_url in the contract.'
+      : '请检查 Git 推送地址，使其与合同 git.push_url 一致。' } });
   if (saved && (saved.digest !== digest || saved.branch !== destination))
     throw Object.assign(new Error('delivery_remote_changed'), { details: {
-      hint: '请恢复已登记的推送地址，或运行 gidd ' + id + '.workspace.prepare 核对新地址。'
+      hint: resolveLanguage() === 'en'
+        ? 'Restore the registered push URL or run gidd ' + id + '.workspace.prepare to review the new URL.'
+        : '请恢复已登记的推送地址，或运行 gidd ' + id + '.workspace.prepare 核对新地址。'
     } });
   const identity = remoteAddress(url)?.identity;
   return { url, record: { name: pushName, digest, branch: destination, repository: identity } };
@@ -50,7 +57,9 @@ export async function prepareLocalPush(repository, contract, context, workspace,
     if (confirm !== token) return { confirmation: {
       status: 'confirmation_required', remote: record.name, branch: record.branch,
       previous_digest: saved.digest, digest: record.digest,
-      hint: '推送地址已变化。请用 git remote get-url --push 核对所列远端。确认后执行 next 更新登记，随后按合同另行推送。',
+      hint: resolveLanguage() === 'en'
+        ? 'The push URL changed. Check the listed remote with git remote get-url --push. After confirmation, run next to update the registration. Push separately as specified in the contract.'
+        : '推送地址已变化。请用 git remote get-url --push 核对所列远端。确认后执行 next 更新登记，随后按合同另行推送。',
       next: 'gidd ' + id + '.workspace.prepare --confirm ' + token,
     } };
   } else if (confirm) throw new Error('invalid_arguments');
@@ -59,7 +68,9 @@ export async function prepareLocalPush(repository, contract, context, workspace,
       context.git(repository, ['ls-remote', '--heads', '--', url, ...patterns]));
   } catch (error) {
     if (error.message === 'delivery_git_failed') error.details = {
-      remote: record.name, hint: '无法读取推送远端。请检查地址和访问权限后重试工作区准备。'
+      remote: record.name, hint: resolveLanguage() === 'en'
+        ? 'GIDD cannot read the push remote. Check the URL and permissions, then retry workspace preparation.'
+        : '无法读取推送远端。请检查地址和访问权限后重试工作区准备。'
     };
     throw error;
   }
@@ -78,7 +89,9 @@ export async function deliverLocalPush(repository, contract, context, workspace,
   }
   // Query the push URL even when the fetch endpoint is a different repository.
   const undelivered = () => Object.assign(new Error('delivery_remote_not_delivered'), {
-    details: { branch: record.branch, commit: head, hint: '请核对远端接收分支，按合同授权执行 gidd ' + id + '.push 后重试清理。' },
+    details: { branch: record.branch, commit: head, hint: resolveLanguage() === 'en'
+      ? 'Check the remote receiving branch. Follow the contract authorization to run gidd ' + id + '.push, then retry cleanup.'
+      : '请核对远端接收分支，按合同授权执行 gidd ' + id + '.push 后重试清理。' },
   });
   const remote = await git(repository, ['ls-remote', '--refs', '--', url, ref]);
   const [tip, name] = remote.split('\t');

@@ -7,25 +7,37 @@ import { disposeTestProcesses, startTestProcess, testProcessExecutable } from '.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const [command, argument = '', ...extra] = process.argv.slice(2);
-const suites = ['doctor', 'setup', 'process', 'dev', 'skill', 'config', 'github', 'entry', 'contract', 'worktree', 'gh', 'issue', 'issue-task', 'data', 'init'];
+const suites = {
+  doctor: ['doctor', 'task-doctor'],
+  setup: ['setup'],
+  process: ['process'],
+  dev: ['dev'],
+  skill: ['skill'],
+  config: ['config', 'remotes'],
+  github: ['github', 'execution'],
+  entry: ['entry', 'repository-entry'],
+  contract: ['task-contract', 'contract-local', 'contract-handoff', 'contract-registration', 'contract-pull'],
+  worktree: ['worktree'],
+  gh: ['gh'],
+  issue: ['issues', 'issue', 'issue-publish'],
+  'issue-task': ['issue-task', 'issue-task-create', 'issue-task-prepare', 'issue-task-delivery', 'issue-task-closure', 'issue-task-merge'],
+  data: ['data'],
+  init: ['init'],
+};
 if (process.platform !== 'win32') {
   console.error('Development tests currently require Windows. Other platforms are not yet verified.');
   process.exit(1);
 }
 if (extra.length || !['.test', '.test-live'].includes(command) ||
     (command === '.test-live' && argument) ||
-    (command === '.test' && argument && argument !== 'all' && !suites.includes(argument))) {
+    (command === '.test' && argument && argument !== 'all' && !Object.hasOwn(suites, argument))) {
   console.error('Use dev.cmd .test [all|doctor|setup|process|dev|skill|config|github|entry|contract|worktree|gh|issue|issue-task|data|init] or .test-live.');
   process.exit(1);
 }
-const files = command === '.test-live' ? ['tests/live.test.mjs'] :
-  (argument && argument !== 'all' ? [argument] : suites).flatMap(suite => suite === 'contract' ? ['tests/task-contract.test.mjs', 'tests/contract-registration.test.mjs'] : suite === 'doctor'
-    ? ['tests/doctor.test.mjs', 'tests/task-doctor.test.mjs'] : suite === 'issue'
-    ? ['tests/issues.test.mjs', 'tests/issue.test.mjs'] : suite === 'entry'
-    ? ['tests/entry.test.mjs', 'tests/repository-entry.test.mjs'] : suite === 'github'
-      ? ['tests/github.test.mjs', 'tests/execution.test.mjs'] : suite === 'config'
-      ? ['tests/config.test.mjs', 'tests/remotes.test.mjs'] : suite === 'issue-task'
-      ? ['tests/issue-task.test.mjs', 'tests/issue-task-create.test.mjs', 'tests/issue-task-prepare.test.mjs', 'tests/issue-task-delivery.test.mjs', 'tests/issue-task-merge.test.mjs'] : [`tests/${suite}.test.mjs`]);
+const groups = command === '.test-live' ? { live: ['live'] }
+  : argument && argument !== 'all' ? { [argument]: suites[argument] } : suites;
+const files = Object.entries(groups).flatMap(([suite, names]) =>
+  names.map(name => ({ suite, file: 'tests/' + name + '.test.mjs' })));
 console.log(`Runtime: ${process.versions.bun ? 'Bun ' + process.versions.bun : 'Node ' + process.versions.node}`);
 const started = performance.now();
 const results = [];
@@ -38,7 +50,7 @@ process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
 // A fresh process per file ensures every suite runs and isolates test state.
 try {
   const owner = testProcessExecutable();
-  for (const file of files) {
+  for (const { file, suite } of files) {
     if (interrupted) break;
     console.log(`\nRunning ${file}`);
     const suiteStarted = performance.now();
@@ -71,7 +83,7 @@ try {
     if (!completed) console.error(`Test worker did not complete: ${file} (exit ${result.status ?? 'unknown'})`);
     const passed = !result.error && result.status === 0 && completed;
     const seconds = ((performance.now() - suiteStarted) / 1000).toFixed(2);
-    results.push({ file, passed, seconds });
+    results.push({ file, suite, passed, seconds });
     console.log(`${passed ? 'PASS' : 'FAIL'} ${file} (${seconds}s)`);
   }
 } finally {
@@ -81,9 +93,8 @@ try {
 const failures = results.filter(result => !result.passed);
 console.log(`\nSuite summary: ${results.length - failures.length} passed, ${failures.length} failed (${((performance.now() - started) / 1000).toFixed(2)}s)`);
 const quote = value => `'${value.replaceAll("'", "''")}'`;
-for (const { file, seconds } of failures) {
-  const rerun = command === '.test-live' ? '.test-live' :
-    `.test-${process.versions.bun ? 'bun' : 'node'} ${file.includes('contract') ? 'contract' : file.includes('task-doctor') ? 'doctor' : file.includes('issues') ? 'issue' : file.includes('repository-entry') ? 'entry' : file.includes('execution.test') ? 'github' : file.includes('remotes.test') ? 'config' : file.includes('issue-task') ? 'issue-task' : file.split('/').at(-1).replace('.test.mjs', '')}`;
+for (const { file, suite, seconds } of failures) {
+  const rerun = command === '.test-live' ? '.test-live' : `.test-${process.versions.bun ? 'bun' : 'node'} ${suite}`;
   console.log(`FAIL ${file} (${seconds}s)\nRerun (PowerShell): & ${quote(fileURLToPath(new URL('../dev.cmd', import.meta.url)))} ${rerun}`);
 }
 process.exit(interrupted ? 130 : failures.length ? 1 : 0);

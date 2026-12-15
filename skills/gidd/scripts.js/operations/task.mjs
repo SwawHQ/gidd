@@ -26,7 +26,8 @@ import { dirtyCheckoutVersion, inspectWorkspace, workspaceState } from '../share
 import { registryLocation, updateRegistry, samePath as same } from '../shared/managed-storage.mjs';
 import { localDeliveryCommit } from '../shared/local-delivery.mjs';
 import { verifyRemoteBinding, sameRemoteBinding } from '../shared/remote-binding.mjs';
-import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, recoverPublicationArchive, saveTask, removeTask, taskDirectory, taskReferences, prepareTaskStorage } from '../shared/task-records.mjs';
+import { readTask, readTasks, registeredTask, pendingRemovals, finishRemoval, recoverPublicationArchive, saveTask,
+  checkCleanupFiles, removeTask, taskDirectory, taskReferences, prepareTaskStorage } from '../shared/task-records.mjs';
 import { repositoryCommandContext } from '../shared/repository-command.mjs';
 import { prepareTaskRegistration, checkPushBranchOwner, checkWorkspaceBranches, checkRequestedContract, editedBranchWarning } from '../shared/task-registration.mjs';
 import { parseList } from '../shared/git-worktrees.mjs';
@@ -110,7 +111,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const report = fields => ({ ...(localId ? { task: localId } : {}), schema, status: 'ready', target_repository: repository, issue: options.issue,
     ...(registrationIssueSync && { issue_sync: registrationIssueSync }),
     ...(contractWarnings.length ? { contract_warnings: contractWarnings } : {}),
-    ...(options.action === 'status' && task?.pr ? { pr: task.pr } : {}), ...(noteCount ? { notes: { count: noteCount, hint: '运行 gidd ' + localId + '.note 查看笔记内容。' } } : {}), ...fields });
+    ...(options.action === 'status' && task?.pr ? { pr: task.pr } : {}),
+    ...(noteCount ? { notes: { count: noteCount, hint: resolveLanguage() === 'en'
+      ? 'Run gidd ' + localId + '.note to read the notes.'
+      : '运行 gidd ' + localId + '.note 查看笔记内容。' } } : {}), ...fields });
   if (options.action === 'new') {
     await ensureData();
     const warnings = prepareTaskStorage(storage);
@@ -255,7 +259,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const local = mode.startsWith('local-issue.');
       const checked = local ? {} : await issueCheck(directory, contract);
       return report({ ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
-        ...taskSteps(directory, contract, checked, { mode, showDelivery: local, showCleanup: local }) });
+        ...taskSteps(directory, contract, checked, { storage, mode, showDelivery: local, showCleanup: local }) });
     }
     if (dedicated) return report({ directory, contract, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
     return report({ directory, contract, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
@@ -333,7 +337,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const checked = await issueCheck(directory, task.contract, task);
     if (options.action === 'issue.check') return report(checked);
     return report(taskSteps(directory, task.contract, checked,
-      { mode: task.delivery.mode, recordedAccount: task.github_account, showDelivery: task.workspace && !task.preparation, showCleanup: true }));
+      { storage, mode: task.delivery.mode, recordedAccount: task.github_account, showDelivery: task.workspace && !task.preparation, showCleanup: true }));
   }
   const matchRemote = record => verifyRemoteBinding(git, repository, record);
   const taskReport = task => report({ issue: task.issue, target_branch: task.target_branch, delivery: task.delivery, contract: task.contract, github_account: task.github_account });
@@ -447,6 +451,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
   if (options.action === 'cleanup' && !task.workspace && !dedicatedTasks().length) {
     const confirmation = cleanupCheck();
     if (confirmation) return report(confirmation);
+    checkCleanupFiles(cleanupDirectory());
     completeIssueCreation(storage, task, true);
     return { ...taskReport(task), registration_removed: true, ...retireTask(false) };
   }
@@ -768,18 +773,22 @@ export async function executeTaskOperation(repository, options, { execute, signa
           const id = basename(cleanupDirectory());
           const token = createHash('sha256').update(JSON.stringify([repository, id, task.registration?.id, checkout.head, entries, issue?.next])).digest('hex');
           if (options.confirm !== token) return report({ ...issue, status: 'confirmation_required', files,
-            hint: (issue ? issue.hint + ' ' : '') + '主工作区有未提交修改。请核对这些文件是否仍属本任务；确认结束任务后执行 next，文件及暂存内容会保留。',
+            hint: (issue ? issue.hint + ' ' : '') + (resolveLanguage() === 'en'
+              ? 'The main worktree has uncommitted changes. Check whether these files belong to this task. To finish the task, run next. GIDD keeps your files and staged changes.'
+              : '主工作区有未提交修改。请核对这些文件是否仍属本任务；确认结束任务后执行 next，文件及暂存内容会保留。'),
             next: 'gidd ' + id + '.cleanup --confirm ' + token });
         } else {
           const latest = cleanupCheck();
           if (latest) return report(latest);
         }
+        checkCleanupFiles(cleanupDirectory());
         completeIssueCreation(storage, task, true);
         const handoff = retireTask(true);
         const { reason: previousReason, ...released } = summary;
         return report({ ...released, ...handoff, context_removed: true, state: workspaceState({ released: true, reason }),
           ...(reason ? { reason } : {}) });
       }
+      checkCleanupFiles(cleanupDirectory());
       const result = await worktree({ action: 'cleanup', taskId: basename(cleanupDirectory()), path: current.path, contract: task.contract, github_account: task.github_account,
         published_head: task.published_head, pr: task.pr });
       let handoff;

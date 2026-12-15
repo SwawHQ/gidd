@@ -1,10 +1,11 @@
 import { activeTaskIds, pendingPublicationIds, publicationStage, taskState, taskId, validTaskId, updateState } from './task-directory.mjs';
-import { existsSync, lstatSync, mkdirSync, renameSync, readdirSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, renameSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { atomicWrite, initializeStorage } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
+import { resolveLanguage } from './language.mjs';
 import { validRemoteBinding } from './remote-binding.mjs';
 import { stringify } from '../vendor/toml.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -156,7 +157,9 @@ function archives(storage, warnings) {
     if (error.code === 'ENOENT') return [];
     if (!['EACCES', 'EPERM'].includes(error.code)) throw error;
     warnings.push({ path: root, code: 'archive_unreadable', reason: error.code,
-      hint: '无法列出归档目录，已跳过归档。请检查该目录的读取权限。' });
+      hint: resolveLanguage() === 'en'
+        ? 'GIDD could not list the archive directory and skipped it. Check the read permissions for this directory.'
+        : '无法列出归档目录，已跳过归档。请检查该目录的读取权限。' });
     return [];
   }
   return entries.flatMap(entry => {
@@ -175,7 +178,9 @@ function pruneArchives(storage) {
     catch (error) {
       if (!error.code) throw error;
       warnings.push({ path, code: 'archive_cleanup_failed', reason: error.code,
-        hint: '归档清理未完成。请检查此路径的文件类型、占用情况和删除权限。下次新建任务时会重试。' });
+        hint: resolveLanguage() === 'en'
+          ? 'Archive cleanup stopped. Check the file type, locks and delete permissions at this path. GIDD will retry when you create a task.'
+          : '归档清理未完成。请检查此路径的文件类型、占用情况和删除权限。下次新建任务时会重试。' });
       return false;
     }
   }
@@ -187,7 +192,9 @@ function pruneArchives(storage) {
     catch (error) {
       if (!error.code) throw error;
       warnings.push({ path: error.path ?? directory, code: 'archive_cleanup_failed', reason: error.code,
-        hint: '已保留此归档。请检查目录的读取权限。下次新建任务时会重试。' });
+        hint: resolveLanguage() === 'en'
+          ? 'GIDD kept this archive. Check the read permissions for the directory. GIDD will retry when you create a task.'
+          : '已保留此归档。请检查目录的读取权限。下次新建任务时会重试。' });
       continue;
     }
     if (files.length === 0) { remove(directory, rmdirSync); continue; }
@@ -209,7 +216,9 @@ function pruneArchives(storage) {
       }
       if (state?.contract_sha256 !== snapshot.sha256) {
         warnings.push({ path: statePath, code: state?.contract_sha256 ? 'contract_hash_mismatch' : 'data_record_invalid',
-          hint: '已保留此归档。请核对同目录的 contract.toml，从可信备份恢复匹配的 state.json。下次新建任务时会重新检查。' });
+          hint: resolveLanguage() === 'en'
+            ? 'GIDD kept this archive. Check contract.toml in the same directory and restore the matching state.json from a trusted backup. GIDD will check again when you create a task.'
+            : '已保留此归档。请核对同目录的 contract.toml，从可信备份恢复匹配的 state.json。下次新建任务时会重新检查。' });
         continue;
       }
     }
@@ -296,19 +305,33 @@ export function moveToTaskArchive(storage, directory, id) {
   return destination;
 }
 
-function checkPublicationFiles(staged, active) {
-  for (const name of readdirSync(staged)) {
-    const file = join(staged, name);
+const archiveFiles = ['contract.toml', 'state.json', 'notes.json'];
+const taskFiles = [...archiveFiles, 'issue.md', 'replacement.json'];
+
+// Inspect every entry before removing any file. Never descend into a user directory.
+export function checkCleanupFiles(directory, { publication = false, compacted = false, display = directory } = {}) {
+  plainPath(directory);
+  const files = readdirSync(directory);
+  for (const name of files) {
+    const file = join(directory, name);
     plainPath(file);
     if (lstatSync(file).isFile()) {
-      if (['contract.toml', 'state.json', 'notes.json'].includes(name)) continue;
-      if (active && ['issue.md', 'replacement.json', 'state.json.archive'].includes(name)) continue;
-      // Only discard interrupted atomic writes with a GIDD-generated suffix.
-      const temporary = /^state\.json(?:\.archive)?\.(.+)\.tmp$/.exec(name);
-      if (temporary && uuid(temporary[1])) { unlinkSync(file); continue; }
+      if ((compacted ? archiveFiles : taskFiles).includes(name)) continue;
+      if (publication && !compacted && name === 'state.json.archive') continue;
+      // atomicWrite appends a UUID to the destination name.
+      const temporary = /^(.+)\.([a-f0-9-]{36})\.tmp$/.exec(name);
+      if (temporary && uuid(temporary[2]) && (publication
+        ? ['state.json', 'state.json.archive'].includes(temporary[1])
+        : taskFiles.includes(temporary[1]))) continue;
     }
-    throw Object.assign(new Error('archive_unexpected_file'), { details: { path: join(active ?? staged, name) } });
+    throw Object.assign(new Error('archive_unexpected_file'), { details: { path: join(display, name) } });
   }
+  return files;
+}
+
+function checkPublicationFiles(staged, active) {
+  const files = checkCleanupFiles(staged, { publication: true, compacted: !active, display: active });
+  for (const name of files) if (name.endsWith('.tmp')) unlinkSync(join(staged, name));
 }
 
 // Only the original task's cleanup may restore or finish its interrupted archive.
@@ -372,19 +395,14 @@ function archivePublication(storage, directory, task, cleanupCheck) {
 export function removeTask(storage, issue, { archive = false, cleanupCheck } = {}) {
   const directory = taskDirectory(storage, issue);
   const task = readTask(storage, issue);
-  // Audit this numeric directory before any recursive removal. Reparse points
-  // cannot redirect cleanup outside the repository's data directory.
-  const inspect = path => {
-    plainPath(path);
-    if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) inspect(join(path, name));
-  };
-  inspect(directory);
+  // Repeat the preflight after workspace operations. Only unlink the checked names.
+  const publication = task.delivery.mode === 'github-issue.publish';
+  const files = checkCleanupFiles(directory, { publication });
   updateState(directory, { cleanup_pending: true });
-  if (task.delivery.mode === 'github-issue.publish')
-    return archivePublication(storage, directory, task, cleanupCheck);
+  if (publication) return archivePublication(storage, directory, task, cleanupCheck);
   // Keep state until other files are gone, so locked files leave a retryable task.
-  for (const name of readdirSync(directory)) if (name !== 'state.json' && name !== 'contract.toml' && !(archive && name === 'notes.json'))
-    rmSync(join(directory, name), { recursive: true });
+  for (const name of files) if (name !== 'state.json' && name !== 'contract.toml' && !(archive && name === 'notes.json'))
+    unlinkSync(join(directory, name));
   if (archive) {
     const destination = moveToTaskArchive(storage, directory, basename(directory));
     const { reference, contract_sha256 } = taskState(destination);

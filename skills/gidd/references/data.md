@@ -10,6 +10,10 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 ### 接替旧任务 / Replace a task
 
+`task.new --replace` 适用于已登记 GitHub Issue 的任务。本地任务有剩余需求时，运行 `gidd task.new`，将剩余需求写入新任务。
+
+Use `task.new --replace` for a task with a registered GitHub Issue. For a local task, run `gidd task.new` and copy the remaining requirements into the new task.
+
 1. 若用户授权将 `015` 的剩余需求转入新任务，运行 `gidd task.new --replace 015`。假设分配的编号是 `016`，返回的 `issue_path` 指向 `tasks/016-replaces-015-pending/issue.md`。再次对 `015` 运行同一命令会返回同一个待接替目录。
 2. 把需要接替的需求和验收项写入 `issue_path`。核对已保存的内容，然后执行 `015.cleanup` 返回的完整确认命令。若旧文件又有修改，在同一个待接替目录中补充需求，再使用新的确认命令。
 3. 清理成功后，GIDD 将待接替目录改名为 `tasks/016/`。这时其他会话可以领取 `016`，按 `gidd 016.steps` 继续。
@@ -41,6 +45,12 @@ For a linked Issue, `issue_sync` stores the verified number and URL. When both c
 
 `.steps` 只读取本地信息。先看顶层 `hint`。合同为空或缺失时，`next` 给出可直接运行的 `gidd task.new.helper`。合同有误时，`helper` 提供可选参考。按提示修正并保存合同后，再运行 `.steps`。
 
+执行者负责落实每一步的 `before` 和授权约定。遇到 `ask`，先取得用户对本次操作的授权。遇到 `auto`，可在约定范围内执行。命令能运行不代表用户已经授权。
+
+若 `push_from = "target"`，推送的是整个任务目标分支。多个任务共用该分支时，`.steps` 会提示其他已登记的任务编号。即使推送到不同的接收分支，也可能带上其他任务的提交。推送前请核对待推送的提交。
+
+由用户或 Agent 核对需求是否已满足。直推任务即使没有新提交，也可能已满足需求。`.close-issue` 核验交付后，会以 `completed` 关闭开放的 Issue。决定不做或发现重复时，请在 GitHub 上选择对应的关闭原因或标记重复。
+
 若返回 `phase = "configure_contract"`，表示合同仍需填写或修正。查询成功只表示 GIDD 已返回检查结果。
 
 合同就绪后，按 `steps` 中的顺序、检查和授权约定执行。各步的 `command` 只供该步使用。`issue_format.valid` 只表示文件格式是否有效。若 `issue_format.template` 为 `true`，`issue.md` 仍与初始模板相同。只改标题也会使该字段变为 `false`。结合对话和实际工作核对进度。`notes.hint` 说明如何查看和追加笔记。
@@ -65,6 +75,12 @@ GitHub Issue 正文为空时，GIDD 不会用空正文覆盖 `issue.md` 或更�
 拉取合同首次拉取成功后，`state.json` 记录 `issue_sync.pulled = true`。工作区准备中断后，重试时会重新核对远端需求。准备完成后，再次运行 `.workspace.prepare` 可离线查看工作区。
 
 `.steps` reads local data only. Read the top-level `hint` first. For an empty or missing contract, `next` gives the command you can run immediately, `gidd task.new.helper`. For an invalid contract, `helper` offers an optional reference. Correct and save the contract before running `.steps` again.
+
+The operator must complete each step's `before` checks and follow its authorization. For `ask`, get user approval for this operation. For `auto`, proceed within the agreed scope. A command can run without proof of approval.
+
+With `push_from = "target"`, Git pushes the entire target branch. When tasks share that branch, `.steps` lists the other registered tasks. Even a push to a separate destination branch can include their commits. Review outgoing commits before pushing.
+
+The user or agent checks whether the requirements are met. A direct delivery can meet them without a new commit. After delivery checks, `.close-issue` closes an open Issue as `completed`. For work you decide to skip or a duplicate Issue, select the appropriate reason or mark the duplicate on GitHub.
 
 If the result includes `phase = "configure_contract"`, the contract still needs input or corrections. A successful query means only that GIDD returned the check results.
 
@@ -191,9 +207,9 @@ For development tasks without a preparation intent or workspace allocation, `<ta
 
 After an interruption with a saved preparation intent, `<任务编号>.cleanup` can undo unfinished workspace preparation and retain the task and Issue copy. It removes a new worktree only when no user files or changes are present, or restores a reused worktree to its previous released state. Unsafe resources stop cleanup. After repairs, repeat `gidd <task-id>.workspace.prepare` to resume preparation.
 
-交付完成后，`<任务编号>.cleanup` 成功时清除 Issue 文本副本和临时文件，将编号目录移入 archive，保留 contract.toml、精简的 state.json 和已有的 notes.json。新建任务时清理归档超过 100 天的合同。专用工作树及其释放记录保留，供后续检查、移除或复用。cleanup 不删除远端 Issue；编号目录之外的草稿由调用者清理。
+交付完成后，`<任务编号>.cleanup` 清除 Issue 文本副本，将编号目录移入 `archive`，保留 `contract.toml`、精简的 `state.json` 和已有的 `notes.json`。若任务目录中有额外文件或子目录，命令将停止并报告路径。请先核对并移出这些内容。新建任务时清理归档超过 100 天的合同。专用工作树及其释放记录保留，供后续检查、移除或复用。清理保留远端 Issue，编号目录之外的草稿由调用者清理。
 
-After delivery, successful `<任务编号>.cleanup` removes the Issue copy and temporary files and moves the task directory to archive with contract.toml. Task registration prunes snapshots archived more than 100 days ago. Dedicated worktrees and their release records remain available for inspection, removal or reuse. Cleanup retains the remote Issue; the caller removes drafts outside the numbered directory.
+After delivery, `<task-id>.cleanup` removes the Issue copy and moves the task directory to `archive`. It keeps `contract.toml`, a reduced `state.json` and any `notes.json`. If the task directory contains extra files or subdirectories, cleanup stops and reports the path. Review and move those items before retrying. Task registration prunes snapshots archived more than 100 days ago. Dedicated worktrees and their release records remain available for inspection, removal or reuse. Cleanup retains the remote Issue. The caller removes drafts outside the numbered directory.
 
 新建或登记任务时，GIDD 按需创建数据目录和说明文件。已有配置和记录会保留。
 

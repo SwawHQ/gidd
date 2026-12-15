@@ -25,7 +25,9 @@ export function pendingReplacements(storage) {
     sources.add(replaces);
     ids.add(task);
     pending.push({ ...replacementPaths(directory, task, replaces), state: 'replacement_pending',
-      discard: 'gidd ' + task + '.discard', hint: '继续接替请填写 issue_path，然后运行 gidd ' + replaces + '.cleanup。放弃接替请运行 gidd ' + task + '.discard。' });
+      discard: 'gidd ' + task + '.discard', hint: resolveLanguage() === 'en'
+        ? 'Complete the file at issue_path, then run gidd ' + replaces + '.cleanup. To cancel the handoff, run gidd ' + task + '.discard.'
+        : '继续接替请填写 issue_path，然后运行 gidd ' + replaces + '.cleanup。放弃接替请运行 gidd ' + task + '.discard。' });
   }
   return pending.sort((a, b) => Number(a.task) - Number(b.task));
 }
@@ -92,16 +94,20 @@ export function discardReplacement(storage, task, confirm) {
   const destination = join(root, task + '-replaces-' + replaces + '-discarding');
   const directory = pending ? original : destination;
   const discard = 'gidd ' + task + '.discard';
+  const english = resolveLanguage() === 'en';
   let entries;
   try { entries = discardEntries(directory); } catch (error) {
     if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
     return { task, replaces, directory, status: 'discard_interrupted', code: error.code,
-      hint: '请解除文件占用或修复访问权限，再执行 next。', next: discard };
+      hint: english ? 'Close any open files or correct the access permissions, then run next.' : '请解除文件占用或修复访问权限，再执行 next。', next: discard };
   }
   const tokenFor = entries => createHash('sha256').update(JSON.stringify([original, entries])).digest('hex');
   const result = { task, replaces, directory };
   const confirmation = (directory, entries) => ({ ...result, directory, status: 'confirmation_required', files: entries.map(([name]) => name),
-    hint: directory === original ? '确认放弃接替并移除该待接替目录中的全部内容后，执行 next。' : '接替任务已退出待接替列表。核对剩余文件后，执行 next 完成删除。',
+    hint: english
+      ? (directory === original ? 'Run next only if you want to discard the replacement and delete all files in its directory.'
+        : 'The replacement is no longer pending. Review the remaining files, then run next to finish deleting them.')
+      : (directory === original ? '确认放弃接替并移除该待接替目录中的全部内容后，执行 next。' : '接替任务已退出待接替列表。核对剩余文件后，执行 next 完成删除。'),
     next: discard + ' --confirm ' + tokenFor(entries) });
   if (confirm !== tokenFor(entries)) return confirmation(directory, entries);
   let moved = !pending;
@@ -123,7 +129,9 @@ export function discardReplacement(storage, task, confirm) {
     rmdirSync(destination);
   } catch (error) {
     return { task, replaces, directory: moved ? destination : original, status: 'discard_interrupted',
-      code: error.code ?? error.message, hint: '处理文件占用或目录访问问题后，执行 next 重试。', next: discard };
+      code: error.code ?? error.message, hint: english
+        ? 'Close any open files or restore access to the directory, then run next to retry.'
+        : '处理文件占用或目录访问问题后，执行 next 重试。', next: discard };
   }
   return { ...result, status: 'ready', discarded: true, next: 'gidd ' + replaces + '.cleanup' };
 }

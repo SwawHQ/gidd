@@ -1,12 +1,92 @@
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { symlinkSync, unlinkSync, realpathSync, statSync } from 'node:fs';
-import { configure, editConfiguration, readConfiguration, normalizeRepositoryIdentity } from '../skills/gidd/scripts.js/shared/config.mjs';
+import { main } from '../skills/gidd/scripts.js/gidd.mjs';
+import { commandHint } from '../skills/gidd/scripts.js/shared/command-hints.mjs';
+import { configurationHint, configure, editConfiguration, readConfiguration, normalizeRepositoryIdentity } from '../skills/gidd/scripts.js/shared/config.mjs';
 import { parseConfiguration } from '../skills/gidd/scripts.js/shared/storage.mjs';
 import { resolveLanguage } from '../skills/gidd/scripts.js/shared/language.mjs';
-import { prepare, toolsRoot, adapter, assert, compile, existsSync, fixture, hash, join, json, mkdirSync, ok, readFileSync, repo, snapshot, stub, write } from './support/helpers.mjs';
+import { prepare, toolsRoot, adapter, assert, bindFixture, compile, existsSync, findGit, fixture, hash, join, json, mkdirSync, ok, readFileSync, repo, run, snapshot, stub, write } from './support/helpers.mjs';
 
 const configText = 'schema_version = 1\n[ui]\nlanguage = "zh"\n';
+
+test('command hints preserve task and PR numbers and recovery commands in both languages', () => {
+  const f = fixture();
+  try {
+    for (const language of ['en', 'zh']) {
+      configure(f.root, 'set', 'ui.language', language);
+      const check = (hint, pattern) => {
+        assert.equal(/[\u3400-\u9fff]/.test(hint), language === 'zh', hint);
+        assert.match(hint, pattern);
+        assert.doesNotMatch(hint, /<task-id>|undefined/);
+      };
+      check(commandHint('pr_draft', '012.merge', { details: { pr: 68 } }),
+        /gidd 012\.pr-create --ready 68.*gidd 012\.merge/);
+      for (const [mode, action] of [['github-issue.publish', 'issue.push'], ['github-issue.merge-push', 'workspace.prepare']]) {
+        const hint = commandHint('issue_creation_unconfirmed', '012.issue.push', { workspace: { delivery: { mode } } });
+        check(hint, /github\.issue\.number/);
+        assert.ok(hint.includes('gidd 012.' + action));
+      }
+      check(commandHint('account_token_unavailable', '012.push'), /gidd 012\.gh\.auth/);
+      check(commandHint('unexpected_account', '012.push'), /gidd 012\.doctor/);
+      check(commandHint('unexpected_account', 'worktree'), /gidd gh auth status/);
+      check(commandHint('delivery_context_required', '012.push'), /gidd 012\.workspace\.prepare/);
+      check(commandHint('delivery_push_unconfirmed', '012.push'), /gidd 012\.push --confirm <commit>/);
+      check(commandHint('worktree_unknown_selector', 'worktree.remove'), /gidd worktree/);
+      check(configurationHint('remote_name_unavailable'), /for\.swaw\.gidd/);
+      check(configurationHint('config_missing'), /gidd lang\.set zh.*gidd lang\.set en/);
+      check(configurationHint('config_unsupported_syntax_or_field:3'), /config\.toml/);
+      assert.equal(commandHint('invalid_arguments', 'task'), undefined);
+      assert.equal(configurationHint('invalid_arguments'), '');
+    }
+  } finally { f.dispose(); }
+});
+
+test('the CLI localizes setup errors on stderr and task replacement guidance in JSON', async () => {
+  const f = fixture(), git = findGit(), target = join(f.root, 'repo');
+  const cwd = process.cwd(), { log, error } = console;
+  const invoke = async (...args) => {
+    const output = [], errors = [];
+    console.log = line => output.push(line);
+    console.error = line => errors.push(line);
+    try {
+      const code = await main(args);
+      assert.equal(output.length, 1);
+      return { code, report: JSON.parse(output[0]), errors };
+    } finally { console.log = log; console.error = error; }
+  };
+  try {
+    ok(run(git, ['init', '--quiet', '-b', 'main', target]));
+    process.chdir(target);
+    for (const language of ['en', 'zh']) {
+      configure(f.root, 'set', 'ui.language', language);
+      for (const [args, reason, pattern] of [
+        [['lang.set', 'fr'], 'config_invalid_ui_language', /gidd lang\.set zh.*gidd lang\.set en/],
+        [['task'], 'tool_bindings_missing', /tools\.ensure\.cmd/],
+      ]) {
+        const { code, report, errors } = await invoke(...args);
+        assert.equal(code, 2);
+        assert.equal(report.details.code, reason);
+        assert.equal(report.hint, undefined);
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], pattern);
+        assert.equal(/[\u3400-\u9fff]/.test(errors[0]), language === 'zh');
+      }
+    }
+    bindFixture(f.root, { git });
+    const { report: draft } = await invoke('task.new');
+    assert.equal(draft.task, '001');
+    for (const language of ['en', 'zh']) {
+      configure(f.root, 'set', 'ui.language', language);
+      const { code, report, errors } = await invoke('task.new', '--replace', draft.task);
+      assert.equal(code, 2);
+      assert.equal(report.details.code, 'delivery_context_required');
+      assert.deepEqual(errors, []);
+      assert.match(report.hint, language === 'en' ? /task\.new --replace.*registered GitHub Issue/ : /task\.new --replace.*已登记 GitHub Issue/);
+      assert.doesNotMatch(report.hint, /workspace\.prepare/);
+    }
+  } finally { process.chdir(cwd); f.dispose(); }
+});
 
 test('optional user language supports set, clear, explicit overrides and read-only fallback', () => {
   const f = fixture();

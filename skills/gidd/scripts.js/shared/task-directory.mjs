@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { atomicWrite, readJson } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
+import { resolveLanguage } from './language.mjs';
 
 export const taskId = n => String(n).padStart(3, '0');
 export const validTaskId = id => /^[0-9]+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0 && taskId(Number(id)) === id;
@@ -55,7 +56,9 @@ export function localWorkspaceOwner(storage, { except, branch } = {}) {
 export function changedLocalContract(directory) {
   return Object.assign(new Error('task_invalid'), { details: {
     problem: 'contract_hash_mismatch', path: join(directory, 'contract.toml'),
-    hint: '请用同目录 state.json 的 registered_contract_text 字符串原文恢复 contract.toml，再重试。',
+    hint: resolveLanguage() === 'en'
+      ? 'Restore contract.toml from the exact value of registered_contract_text in the adjacent state.json, then retry.'
+      : '请用同目录 state.json 的 registered_contract_text 字符串原文恢复 contract.toml，再重试。',
   } });
 }
 

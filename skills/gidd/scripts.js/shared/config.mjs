@@ -2,7 +2,7 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readF
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { configurationPath, parseConfiguration, stringPattern } from './storage.mjs';
-import { validateUiLanguage } from './language.mjs';
+import { resolveLanguage, validateUiLanguage } from './language.mjs';
 
 const initialConfiguration = 'schema_version = 1\n';
 const editableKey = /^ui\.language$/;
@@ -98,12 +98,23 @@ export function readConfiguration(repository) {
   return parseConfiguration(readText(path));
 }
 
-export function configurationHint(reason) {
-  if (reason.startsWith('remote_')) return 'Inspect Git remotes and target branch settings. Use for.swaw.gidd to select a dedicated remote with one fetch URL and at most one push URL.';
-  if (reason === 'delivery_remote_changed') return 'Inspect the recorded source repository, fetch branch and delivery repository with doctor, then resolve the Git configuration change. The task binding is retained.';
-  if (reason === 'config_invalid_ui_language') return 'Use gidd lang.set zh or gidd lang.set en; run gidd lang.set without arguments to follow the system language.';
-  if (reason === 'config_missing') return 'Set optional language preferences with gidd lang.set zh or gidd lang.set en.';
-  if (reason.startsWith('config_')) return 'Use the error code to check the requested settings and config.toml, then rerun the command.';
+export function configurationHint(reason, language = resolveLanguage()) {
+  const english = language === 'en';
+  if (reason.startsWith('remote_')) return english
+    ? 'Inspect Git remotes and target branch settings. Use for.swaw.gidd to select a dedicated remote with one fetch URL and at most one push URL.'
+    : '请检查 Git 远端和任务目标分支设置。专用远端 for.swaw.gidd 必须有一个拉取地址，最多可有一个推送地址。';
+  if (reason === 'delivery_remote_changed') return english
+    ? 'Inspect the recorded source repository, fetch branch and delivery repository with doctor, then resolve the Git configuration change. The task binding is retained.'
+    : '请运行 doctor 核对已登记的来源仓库、拉取分支和交付仓库，再处理 Git 配置变动。GIDD 已保留任务绑定。';
+  if (reason === 'config_invalid_ui_language') return english
+    ? 'Use gidd lang.set zh or gidd lang.set en. Run gidd lang.set without arguments to follow the system language.'
+    : '请运行 gidd lang.set zh 或 gidd lang.set en 设置语言。运行 gidd lang.set 可恢复系统语言。';
+  if (reason === 'config_missing') return english
+    ? 'Set optional language preferences with gidd lang.set zh or gidd lang.set en.'
+    : '如需设置语言，请运行 gidd lang.set zh 或 gidd lang.set en。';
+  if (reason.startsWith('config_')) return english
+    ? 'Use the error code to check the requested settings and config.toml, then rerun the command.'
+    : '请按错误代码核对要设置的字段和 config.toml，再重试原命令。';
   return '';
 }
 

@@ -12,7 +12,9 @@ import { checkPublicationBinding, creationForTask, pendingIssueAccount } from '.
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
 import { remoteIdentity } from '../../shared/remote-binding.mjs';
 
-const reviewHint = '请复核变更后的需求和验收清单，判断是否需要调整开发计划或补做自验。';
+const reviewHint = () => resolveLanguage() === 'en'
+  ? 'Review the changed requirements and acceptance criteria. Decide whether to update the plan or repeat any checks.'
+  : '请复核变更后的需求和验收清单，判断是否需要调整开发计划或补做自验。';
 
 // A publish contract can also establish a common hash before registration.
 // Only a successful issue_pull, including an equal copy, starts the pull workflow.
@@ -129,7 +131,9 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
   const result = transfer ? await transferIssue(directory, connection, issue, url, transfer, confirm, pullOnly)
     : checkIssueCopy(directory, issue, url, { sync, pullOnly });
   if (pullOnly && ['local_changed', 'remote_changed', 'conflict'].includes(result.status))
-    result.hint = '请先保存需要保留的本地修改，按 issue_pull 步骤的授权约定运行 gidd ' + basename(directory) + '.issue.pull。';
+    result.hint = resolveLanguage() === 'en'
+      ? 'Save any local changes you need. Follow the issue_pull authorization before running gidd ' + basename(directory) + '.issue.pull.'
+      : '请先保存需要保留的本地修改，按 issue_pull 步骤的授权约定运行 gidd ' + basename(directory) + '.issue.pull。';
   return result;
 }
 
@@ -172,8 +176,10 @@ export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, 
   }
   const prefix = 'gidd ' + basename(directory);
   let hint;
-  if (status === 'synchronized' || (sync && status === 'equal' && base && base !== remoteHash)) hint = reviewHint;
-  else if (status !== 'equal') hint = '采用远端内容运行 ' + prefix + '.issue.pull；发布本地内容运行 ' + prefix + '.issue.push。';
+  if (status === 'synchronized' || (sync && status === 'equal' && base && base !== remoteHash)) hint = reviewHint();
+  else if (status !== 'equal') hint = resolveLanguage() === 'en'
+    ? 'Run ' + prefix + '.issue.pull to use the remote copy or ' + prefix + '.issue.push to publish the local copy.'
+    : '采用远端内容运行 ' + prefix + '.issue.pull；发布本地内容运行 ' + prefix + '.issue.push。';
   else if (!sync) hint = equalCopyHint(prefix, saved, remoteHash, pullOnly);
   return { number, url, status, path, hint };
 }
@@ -218,5 +224,5 @@ async function transferIssue(directory, connection, issue, url, transfer, confir
     if (checkIssueCopy(directory, updated, url).status !== 'equal') throw new Error('issue_copy_changed');
   }
   saveIssueSync(directory, number, url, documentHash(pulling ? remote : local), pullOnly);
-  return { ...result, status: pulling ? 'pulled' : 'pushed', hint: reviewHint };
+  return { ...result, status: pulling ? 'pulled' : 'pushed', hint: reviewHint() };
 }
