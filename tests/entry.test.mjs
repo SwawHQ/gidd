@@ -204,6 +204,19 @@ test('shared launcher forwards raw argv, stdin, cwd, stderr and exit without Pow
   } finally {f.dispose();}
 });
 
+test('PowerShell passes quoted Git revisions through gidd.cmd with the stop-parsing token', () => {
+  const f = fixture();
+  try {
+    const s = installation(f);
+    bindNodeFixture(f.root);
+    const script = join(f.root, 'revision arguments.ps1');
+    // --sq-quote prints the exact arguments Git received without requiring a commit.
+    write(script, '$entry = $args[0]\r\n& $entry --% git rev-parse --sq-quote "HEAD^" "HEAD^{tree}"\r\nexit $LASTEXITCODE\r\n');
+    const result = ok(ps(script, [join(s.skill, 'gidd.cmd')], { cwd: s.target }));
+    assert.equal(result.stdout.trim(), "'HEAD^' 'HEAD^{tree}'");
+  } finally { f.dispose(); }
+});
+
 test('native tool routes keep argv, streams, cwd and exit status outside a repository', () => {
   const f=fixture();
   try {
@@ -519,6 +532,23 @@ test('generated launcher pins an external Unicode/percent path and does not sear
     assert.match(ok(s.invoke(['--help','en'],{...env,PATH:''})).stdout,/GIDD \(Windows x64/);
 
   } finally {f.dispose();}
+});
+
+test('installed commands ignore project Bun preloads and .env while explicit bun keeps them', () => {
+  const f = fixture();
+  try {
+    const s = installation(f);
+    write(join(s.target, 'bunfig.toml'), 'preload = ["./project.mjs"]\n');
+    write(join(s.target, 'project.mjs'), 'console.log("project preload");\n');
+    write(join(s.target, '.env'), 'GIT_CONFIG_COUNT=invalid\nGIDD_TEST_PROJECT_ENV=loaded\n');
+    assert.match(ok(s.invoke(['help', 'en'])).stdout, /^GIDD \(/);
+    assert.equal(json(ok(s.invoke(['task']))).status, 'success');
+    if (process.versions.bun) {
+      bindNodeFixture(f.root);
+      const forwarded = ok(s.invoke(['bun', '-e', 'console.log(process.env.GIDD_TEST_PROJECT_ENV)']));
+      assert.match(forwarded.stdout, /^project preload\r?\nloaded\r?\n$/);
+    }
+  } finally { f.dispose(); }
 });
 
 test('installed shell entry provides help and doctor reuse a PATH runtime without writes', { timeout: 30000 }, () => {

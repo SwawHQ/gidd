@@ -16,6 +16,7 @@ exit /b 2
 if errorlevel 1 exit /b %ERRORLEVEL%
 goto :node
 :bun
-"%USERPROFILE%\.agents\skills.tools\gidd\bun.link.cmd" -e "%GIDD_ENTRY_LOADER%" -- %*
+rem Ignore project preloads and .env for GIDD itself. Explicit "gidd bun" uses :tool.
+"%USERPROFILE%\.agents\skills.tools\gidd\bun.link.cmd" "--config=%GIDD_ENTRY_DIRECTORY%scripts.powershell\bun-runtime.toml" --no-env-file --no-install -e "%GIDD_ENTRY_LOADER%" -- %*
 :node
 "%USERPROFILE%\.agents\skills.tools\gidd\node.link.cmd" -e "%GIDD_ENTRY_LOADER%" -- %*

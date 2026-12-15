@@ -1,0 +1,2 @@
+# Use this file instead of discovering bunfig.toml in the caller's directory.
+preload = []

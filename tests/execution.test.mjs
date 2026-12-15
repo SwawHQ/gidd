@@ -29,6 +29,8 @@ test('editors and AskPass fail without invoking inherited programs; stdin and pa
   try {
     const s = setup(f), marker = join(f.root, 'unexpected-interaction'), script = join(f.root, 'interactive.cjs');
     write(script, `require('fs').writeFileSync(${JSON.stringify(marker)},'called');process.exit(0);`);
+    write(join(s.target, 'bunfig.toml'), 'preload = ["./project.cjs"]\n');
+    write(join(s.target, 'project.cjs'), `require('fs').writeFileSync(${JSON.stringify(marker)}, 'project preload');`);
     const command = `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"`;
     const env = { GIT_EDITOR: command, GIT_SEQUENCE_EDITOR: command, GH_EDITOR: command,
       GIT_ASKPASS: script, SSH_ASKPASS: script, GCM_INTERACTIVE: 'true', GIT_PAGER: command };

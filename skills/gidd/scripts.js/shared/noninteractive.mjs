@@ -28,7 +28,10 @@ function gitCommandParameters(args, source = {}) {
 
 export function noninteractiveEnvironment(git, env, gitArgs = []) {
   const source = Object.fromEntries(Object.entries(env).map(([key, value]) => [key.toUpperCase(), value]));
-  const editor = [process.execPath, helper('reject-interaction.mjs')].map(shellQuote).join(' ');
+  // Git starts a separate runtime in the checkout. Apply the same isolation as gidd.cmd.
+  const runtimeArgs = process.versions.bun
+    ? ['--config=' + helper('../../scripts.powershell/bun-runtime.toml'), '--no-env-file', '--no-install'] : [];
+  const editor = [process.execPath, ...runtimeArgs, helper('reject-interaction.mjs')].map(shellQuote).join(' ');
   const ssh = shellQuote(helper('noninteractive-ssh.sh'));
   // An alias/extension may invoke another repository wrapper. Keep the original
   // transport rather than recursively wrapping our own SSH helper.
