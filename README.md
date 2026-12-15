@@ -29,6 +29,8 @@ GIDD guides the agent through these steps:
 
 ## Installation
 
+Currently supports Windows x64 (PowerShell 5.1). macOS and Linux support is planned.
+
 **Choose one** of the following methods.
 
 1. Ask your agent to install GIDD for one project or repository.
@@ -73,6 +75,7 @@ local-issue.commit-push.toml           #Keep requirements locally, commit to the
 local-issue.merge.toml                 #Keep requirements locally, work in a separate workspace and merge locally without pushing
 local-issue.merge-push.toml            #Keep requirements locally, work in a separate workspace, merge locally, then push
 
+github-issue.publish.toml              #Create a GitHub issue, archive the local task, and keep the issue open
 github-issue.publish.commit-push.toml  #Publish requirements to a GitHub issue, commit to the target branch and push
 github-issue.publish.merge-push.toml   #Publish requirements to a GitHub issue, work in a separate workspace, merge locally, then push
 github-issue.publish.pr-merge.toml     #Publish requirements to a GitHub issue, work in a separate workspace and merge via a PR
@@ -147,6 +150,7 @@ GIDD tool preparation (Windows x64)
 
 ## References
 
+[Install and update (Chinese)](skills/gidd/references/install.md)\
 [Commands and arguments](skills/gidd/references/gidd.help.en.md)\
 [Tool setup](skills/gidd/references/tools.ensure.help.en.md)\
 [Local data directories](skills/gidd/references/data.md)\

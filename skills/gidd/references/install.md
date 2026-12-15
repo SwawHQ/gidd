@@ -22,9 +22,9 @@ npx skills list
 
 ## 核对源码版本
 
-GIDD 的发布内容取自对应 Git 提交的 `skills/gidd/` 目录。要安装指定提交，在上述 GitHub CLI 命令中将 `skills/gidd` 换成 `skills/gidd@<完整提交 SHA>`。要固定版本，让后续更新默认跳过该技能，请保留原路径 `skills/gidd` 并加上 `--pin <完整提交 SHA>`。安装后用 `gh skill list` 核对 `sourceURL`、`version` 和 `pinned`，详见 [GitHub CLI 安装说明](https://cli.github.com/manual/gh_skill_install)。
+GIDD 的发布内容取自对应 Git 提交的 `skills/gidd/` 目录。不指定版本安装时，若仓库已发布 GitHub Release，GitHub CLI 默认安装最新 Release；未发布 Release 时使用默认分支最新提交。要安装指定版本，在上述 GitHub CLI 命令中将 `skills/gidd` 换成 `skills/gidd@<版本标签或完整提交 SHA>`（例如 `skills/gidd@v0.1.0`）。要固定版本，让后续更新默认跳过该技能，请保留原路径 `skills/gidd` 并加上 `--pin <版本标签或完整提交 SHA>`（例如 `--pin v0.1.0`）。安装后用 `gh skill list` 核对 `sourceURL`、`version` 和 `pinned`，详见 [GitHub CLI 安装说明](https://cli.github.com/manual/gh_skill_install)。
 
-在 GIDD 源码仓库根目录运行以下命令，分别取得当前提交的 SHA 和技能目录的 Git 树 SHA。核对其他版本时，将两处 `HEAD` 换成对应的提交 SHA。
+在 GIDD 源码仓库根目录运行以下命令，分别取得当前提交的 SHA 和技能目录的 Git 树 SHA。核对其他版本时，将两处 `HEAD` 换成对应的版本标签（如 `v0.1.0`）或提交 SHA。
 
 ```powershell
 git rev-parse HEAD

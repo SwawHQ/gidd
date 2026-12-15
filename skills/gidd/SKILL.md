@@ -1,49 +1,49 @@
 ---
 name: gidd
-description: 为要求先立验收合同、可安全并行、可多 Agent 交叉协作……的开发，提供基于 Git/GitHub 的实现；自带 git、gh、bun/node 准备；也适用 clone、Issue、PR、Release 等普通操作或 gidd 被提及时。
+description: Includes automatic git, gh, and bun/node setup. Provides a complete toolkit and workflow for issue-driven work (local or GitHub), safe parallel worktrees, multi-agent/cross-session handoffs, and everyday tasks like clone, push, Issue, PR, and Release.
 license: MIT
 ---
 
-技能安装目录应存在`tools.ensure.cmd`、`gidd.cmd`命令入口。
+The skill installation directory should contain the `tools.ensure.cmd` and `gidd.cmd` entry points.
 
-## 可用的命令工具
+## Available tools
+
+```text
+tools.ensure help  #Tool setup
+#Example:
+tools.ensure.cmd gh [--check | --force]  #Prepare, check or reinstall gh
+
+gidd help  #Main command entry point
+#Examples:
+gidd gh auth login   #Sign in to GitHub
+gidd node [args...]  #Run the prepared Node.js
 ```
-tools.ensure help  #工具准备
-#例如：
-tools.ensure.cmd gh   [--check | --force]  #准备、检查或重新安装 gh
 
-gidd help  #提供的功能总入口
-#例如：
-gidd gh auth login  #登录 GitHub 账号
-gidd node [参数...]  #运行已准备的 Node.js
-```
+## Development workflow
 
-## 可用的开发模式
+Check the environment: run `gidd doctor --offline` in the target repository and fix any issues following the hints.
 
-检查环境：在目标仓库中调用`gidd doctor --offline`，如有问题，按提示修缮。
+List existing tasks: `gidd task`
 
-查询已有任务：`gidd task`
+Create a blank task: `gidd task.new` to get a task ID and task directory.
 
-新建空白任务：`gidd task.new`，取得任务编号与任务目录。
+View task steps and permissions and proceed in order: `gidd <task-id>.steps`
 
-查看任务涉及的步骤/授权约定并有序推进：`gidd <任务编号>.steps`
+Show full task status: `gidd <task-id>`
 
-任务完整信息：`gidd <任务编号>`
+## Key notes
 
+Repository-scoped resources—settings, task records, and Git worktrees—are stored in `<target-repository>.gidd/`.
 
-## 特性
+Task records cannot automatically track every detail of progress. Users or agents can run `gidd <task-id>.note ["<text>"]` to view or append notes, or check progress from memory, workspace state, and conversation context.
 
-配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`
+Shared tools (`git`, `gh`, `bun`/`node`) and global settings are stored in `~/.agents/skills.tools/gidd/`.
 
-任务登记难以自动追踪完整状态，用户或 Agent 可使用`gidd <任务编号>.note ["<text>"]`查看/记录笔记，或自己按记忆、工作区现状、对话上下文……查明
+## References
 
-git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
-
-## 其他参考
-
-- [安装与更新](references/install.md)：安装位置、工具准备和版本核对。
-- [GIDD 术语](references/glossary.md)：任务、合同、工作区和交付用词。
-- [命令与参数](references/gidd.help.zh-CN.md)：任务、交付和工具命令。
-- [工具准备参数](references/tools.ensure.help.zh-CN.md)：准备、检查和修复工具。
-- [本地数据目录](references/data.md)：任务记录、工作树、恢复与清理。
-- [卸载与清理](references/disable.md)：技能、共享工具和本地数据的移除说明。
+- [Install and update (Chinese)](references/install.md): installation paths, tool setup, and version verification.
+- [GIDD glossary (Chinese)](references/glossary.md): terminology for tasks, contracts, workspaces, and delivery.
+- [Commands and arguments](references/gidd.help.en.md): task, delivery, and tool commands.
+- [Tool setup arguments](references/tools.ensure.help.en.md): preparing, checking, and repairing tools.
+- [Local data directories](references/data.md): task records, worktrees, recovery, and cleanup.
+- [Uninstall and cleanup (Chinese)](references/disable.md): removing the skill, shared tools, and local data.

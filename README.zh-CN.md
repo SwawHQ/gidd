@@ -29,6 +29,8 @@ GIDD 会引导 Agent：
 
 ## 安装
 
+当前支持 Windows x64（PowerShell 5.1），macOS 与 Linux 支持正在规划中。
+
 下面方式**任选一种**。
 
 1. 与 Agent 对话，安装到单个项目/仓库：
@@ -70,6 +72,7 @@ local-issue.commit-push.toml           #本地管理需求，在任务目标分�
 local-issue.merge.toml                 #本地管理需求，在专用工作区开发，本地合并，不推送
 local-issue.merge-push.toml            #本地管理需求，在专用工作区开发，本地合并后推送
 
+github-issue.publish.toml              #新建 GitHub Issue，归档本地任务，保留开放的 Issue
 github-issue.publish.commit-push.toml  #发布需求到 GitHub Issue，在任务目标分支提交并推送
 github-issue.publish.merge-push.toml   #发布需求到 GitHub Issue，在专用工作区开发，本地合并后推送
 github-issue.publish.pr-merge.toml     #发布需求到 GitHub Issue，在专用工作区开发，通过 PR 合并
@@ -143,6 +146,7 @@ GIDD 工具准备（Windows x64）
 
 ## 参考
 
+[安装与更新](skills/gidd/references/install.md)\
 [命令与参数](skills/gidd/references/gidd.help.zh-CN.md)\
 [工具准备](skills/gidd/references/tools.ensure.help.zh-CN.md)\
 [本地数据目录](skills/gidd/references/data.md)\
