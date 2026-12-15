@@ -249,6 +249,12 @@ test('Issue task routes accept numbered commands and reject other command domain
   assert.throws(() => parseIssueTaskArguments('007.merge', ['--restart']), /invalid_arguments/);
   assert.throws(() => parseIssueTaskArguments('007.merge', ['--restart', '--restart']), /invalid_arguments/);
   assert.deepEqual(parseIssueTaskArguments('007.close-issue', []), { action: 'close-issue', taskId: '007', args: [] });
+  for (const reason of ['completed', 'not_planned'])
+    assert.equal(parseIssueTaskArguments('007.close-issue', ['--reason', reason]).closeReason, reason);
+  for (const args of [['--reason'], ['not_planned'], ['--reason', ''], ['--reason', 'duplicate'],
+    ['--reason', 'not_planned', '--reason', 'completed'], ['--reason', 'completed', 'extra']])
+    assert.throws(() => parseIssueTaskArguments('007.close-issue', args), /invalid_arguments/);
+  assert.throws(() => parseIssueTaskArguments('007.cleanup', ['--reason', 'not_planned']), /invalid_arguments/);
   for (const action of ['workspace', 'push', 'merge', 'target-sync', 'close-issue', 'cleanup', 'policy.set'])
     for (const number of ['000', '0001', '7', 'L1', '0', '-1', '01', '9007199254740992', 'main', 'D:/repo'])
       assert.throws(() => parseIssueTaskArguments(number + '.' + action, []), /invalid_arguments/);

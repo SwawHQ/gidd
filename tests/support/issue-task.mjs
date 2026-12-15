@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { taskState } from '../../skills/gidd/scripts.js/shared/task-directory.mjs';
 import { readTaskContract } from '../../skills/gidd/scripts.js/shared/task-contract.mjs';
 import { stringify } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
@@ -131,8 +131,10 @@ export function installation(t) {
           (control.issuePatches ??= []).push(content);
           Object.assign(issue, content);
         } else if (args.includes('PATCH')) {
-          assert.ok(args.includes('state=closed')); assert.ok(args.includes('state_reason=completed'));
-          issue.state = 'closed'; issue.state_reason = 'completed';
+          assert.ok(args.includes('state=closed'));
+          const reason = args.find(arg => arg.startsWith('state_reason='))?.slice('state_reason='.length);
+          assert.ok(['completed', 'not_planned'].includes(reason));
+          issue.state = 'closed'; issue.state_reason = reason;
         }
         return { ok: true, text: JSON.stringify(issue ?? null) };
       }

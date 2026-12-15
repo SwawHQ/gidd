@@ -1,5 +1,5 @@
 import { validTaskId } from '../../shared/task-directory.mjs';
-import { issueNumber } from '../../shared/issues.mjs';
+import { issueNumber, validCloseReason } from '../../shared/issues.mjs';
 import { withSignals } from '../../shared/signals.mjs';
 import { executeTaskOperation } from '../../operations/task.mjs';
 
@@ -40,6 +40,8 @@ export function parseIssueTaskArguments(route, args) {
     }
     if (['cleanup', 'discard'].includes(action) && flag === '--confirm' && !result.confirm && /^[0-9a-f]{64}$/.test(rest[0])) result.confirm = rest.shift();
     else if (action === 'push' && flag === '--confirm' && !result.confirm && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(rest[0])) result.confirm = rest.shift();
+    else if (action === 'close-issue' && flag === '--reason' && !result.closeReason && validCloseReason(rest[0]))
+      result.closeReason = rest.shift();
     else if (action === 'merge' && flag === '--message' && result.message === undefined &&
       typeof rest[0] === 'string' && rest[0].trim() && !/[\x00-\x1f\x7f]/.test(rest[0])) result.message = rest.shift();
     else fail('invalid_arguments');

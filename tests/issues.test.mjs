@@ -85,8 +85,10 @@ function closure() {
     }
     assert.equal(args.at(-1), 'repos/test/repo/issues/7');
     if (args.includes('PATCH')) {
-      assert.ok(args.includes('state=closed')); assert.ok(args.includes('state_reason=completed'));
-      Object.assign(issue, { state: 'closed', state_reason: 'completed' });
+      assert.ok(args.includes('state=closed'));
+      const reason = args.find(arg => arg.startsWith('state_reason='))?.slice('state_reason='.length);
+      assert.ok(['completed', 'not_planned'].includes(reason));
+      Object.assign(issue, { state: 'closed', state_reason: reason });
     }
     return JSON.stringify(issue);
   } };
@@ -99,7 +101,7 @@ test('closure adds a native PR association before closing and preserves other li
   const s = closure();
   let writes = 0;
   const result = await s.close({ pr: s.pr, beforeWrite: async () => { writes++; } });
-  assert.deepEqual(result, { pr: 42, pr_linked: true, already_linked: false, issue_closed: true, already_closed: false });
+  assert.deepEqual(result, { pr: 42, pr_linked: true, already_linked: false, issue_closed: true, state_reason: 'completed', already_closed: false });
   assert.equal(writes, 2);
   assert.deepEqual(s.state.refs, [s.other, s.ref]);
   assert.ok(s.mutations()[0].some(arg => arg.includes('addCloseIssueReferences')));
@@ -176,7 +178,7 @@ test('closure rejects incomplete discovery, wrong Issue nodes, cancellation and 
   await assert.rejects(wrong.close({ pr: wrong.pr }), /issue_response_invalid/);
   assert.equal(wrong.mutations().length, 0);
   const canceled = closure(); Object.assign(canceled.issue, { state: 'closed', state_reason: 'not_planned' });
-  await assert.rejects(canceled.close({ pr: canceled.pr }), /issue_not_completed/);
+  await assert.rejects(canceled.close({ pr: canceled.pr }), /issue_close_reason_mismatch/);
   assert.equal(canceled.mutations().length, 0);
   const unconfirmed = closure();
   unconfirmed.state.intercept = args => args.includes('PATCH') ? '{}' : undefined;
@@ -184,11 +186,66 @@ test('closure rejects incomplete discovery, wrong Issue nodes, cancellation and 
   assert.equal(unconfirmed.issue.state, 'open');
 });
 
+test('not_planned skips automatic PR closure and retains the reason after a lost response', async () => {
+  const s = closure();
+  s.state.autoClose = true;
+  const close = () => s.close({ pr: s.pr, reason: 'not_planned' });
+  s.state.intercept = args => {
+    if (!args.includes('PATCH')) return;
+    assert.ok(args.includes('state_reason=not_planned'));
+    Object.assign(s.issue, { state: 'closed', state_reason: 'not_planned' });
+    throw new Error('delivery_remote_failed');
+  };
+  await assert.rejects(close(), { message: 'delivery_remote_failed',
+    issueClosure: { retry: '7.close-issue --reason not_planned' } });
+  s.state.intercept = null;
+  assert.deepEqual(await close(), { issue_closed: true, state_reason: 'not_planned', already_closed: true });
+  assert.deepEqual(s.state.refs, [s.other]);
+  assert.equal(s.state.calls.some(args => args.at(-1) === 'graphql'), false);
+  assert.equal(s.mutations().length, 1);
+});
+
+test('closure checks the selected reason before and after PATCH without changing another decision', async () => {
+  const invalid = closure();
+  await assert.rejects(invalid.close({ reason: 'invalid' }), /invalid_arguments/);
+  assert.equal(invalid.state.calls.length, 0);
+  const canceled = closure();
+  canceled.state.autoClose = true;
+  await assert.rejects(canceled.close({ pr: canceled.pr, beforeWrite: () => {
+    Object.assign(canceled.issue, { state: 'closed', state_reason: 'not_planned' });
+  } }), /issue_close_reason_mismatch/);
+  assert.equal(canceled.mutations().length, 0);
+  const revised = closure();
+  await assert.rejects(revised.close({ reason: 'not_planned', beforeWrite: () => {
+    revised.issue.body = 'Revised requirements';
+  } }), /delivery_issue_changed/);
+  assert.equal(revised.mutations().length, 0);
+  for (const reason of ['completed', 'not_planned']) {
+    const other = reason === 'completed' ? 'not_planned' : 'completed';
+    const s = closure();
+    const mismatch = { message: 'issue_close_reason_mismatch', details: { requested_reason: reason, state_reason: other } };
+    await assert.rejects(s.close({ reason, beforeWrite: () => {
+      Object.assign(s.issue, { state: 'closed', state_reason: other });
+    } }), mismatch);
+    assert.equal(s.mutations().length, 0);
+    await assert.rejects(s.close({ reason }), mismatch);
+    assert.equal(s.mutations().length, 0);
+    const changed = closure();
+    changed.state.intercept = args => {
+      if (!args.includes('PATCH')) return;
+      Object.assign(changed.issue, { state: 'closed', state_reason: other });
+      return '{}';
+    };
+    await assert.rejects(changed.close({ reason }), mismatch);
+    assert.equal(changed.mutations().length, 1);
+  }
+});
+
 test('direct delivery closure does not query PRs, and changed delivery can stop a pending write', async () => {
   const s = closure();
-  assert.deepEqual(await s.close(), { issue_closed: true, already_closed: false });
+  assert.deepEqual(await s.close(), { issue_closed: true, state_reason: 'completed', already_closed: false });
   assert.equal(s.state.calls.some(args => args.at(-1) === 'graphql'), false);
-  assert.deepEqual(await s.close(), { issue_closed: true, already_closed: true });
+  assert.deepEqual(await s.close(), { issue_closed: true, state_reason: 'completed', already_closed: true });
   assert.equal(s.mutations().length, 1);
   const changed = closure();
   await assert.rejects(changed.close({ pr: changed.pr, beforeWrite: async () => { throw new Error('delivery_target_changed'); } }),

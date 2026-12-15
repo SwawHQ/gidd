@@ -49,7 +49,9 @@ Use `task.new --replace` for a task with a registered GitHub Issue. For a local 
 
 若 `push_from = "target"`，推送的是整个任务目标分支。多个任务共用该分支时，`.steps` 会提示其他已登记的任务编号。即使推送到不同的接收分支，也可能带上其他任务的提交。推送前请核对待推送的提交。
 
-由用户或 Agent 核对需求是否已满足。直推任务即使没有新提交，也可能已满足需求。`.close-issue` 核验交付后，会以 `completed` 关闭开放的 Issue。决定不做或发现重复时，请在 GitHub 上选择对应的关闭原因或标记重复。
+由用户或 Agent 按 `close_issue` 的授权约定选择关闭原因。需求已满足时，运行 `gidd 001.close-issue`，默认原因是 `completed`。决定不做时，运行 `gidd 001.close-issue --reason not_planned`。即使没有新提交，GIDD 也不会自动改变关闭原因。重复的 Issue 请在 GitHub 上标记。
+
+两种原因都需要通过原有的交付核验。`not_planned` 不会添加可能自动关闭 Issue 的 PR 关联。成功后，`state_reason` 显示 GitHub 确认的原因。若 Issue 已关闭且原因不符，GIDD 停止，保留原原因。
 
 若返回 `phase = "configure_contract"`，表示合同仍需填写或修正。查询成功只表示 GIDD 已返回检查结果。
 
@@ -80,7 +82,9 @@ The operator must complete each step's `before` checks and follow its authorizat
 
 With `push_from = "target"`, Git pushes the entire target branch. When tasks share that branch, `.steps` lists the other registered tasks. Even a push to a separate destination branch can include their commits. Review outgoing commits before pushing.
 
-The user or agent checks whether the requirements are met. A direct delivery can meet them without a new commit. After delivery checks, `.close-issue` closes an open Issue as `completed`. For work you decide to skip or a duplicate Issue, select the appropriate reason or mark the duplicate on GitHub.
+The user or agent selects the reason under the `close_issue` authorization. If the requirements are met, run `gidd 001.close-issue`. The default reason is `completed`. If you decide against the work, run `gidd 001.close-issue --reason not_planned`. GIDD does not change the reason based on the number of new commits. Mark duplicate Issues on GitHub.
+
+Both reasons require the same delivery checks. With `not_planned`, GIDD skips the PR association that could automatically close the Issue. On success, `state_reason` shows the reason confirmed by GitHub. If the Issue is already closed with a different reason, GIDD stops and keeps that reason.
 
 If the result includes `phase = "configure_contract"`, the contract still needs input or corrections. A successful query means only that GIDD returned the check results.
 

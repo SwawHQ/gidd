@@ -52,12 +52,36 @@ test('github-issue.commit-push closure requires published target commits and pre
   } finally { await s.dispose(); }
 });
 
+test('a direct task without new commits uses the selected closure reason and defaults to completed', async t => {
+  const s = installation(t);
+  try {
+    await s.command('workspace', ['1']);
+    assert.equal((await s.command('close-issue', ['1'])).state_reason, 'completed');
+    assert.equal((await s.command('close-issue', ['1', '--reason', 'completed'])).already_closed, true);
+    assert.equal(s.control.issues.get(1).state_reason, 'completed');
+    await s.command('cleanup', ['1']);
+    await s.command('workspace', ['10']);
+    const close = () => s.command('close-issue', ['10', '--reason', 'not_planned']);
+    s.control.intercept = (_, args) => args.includes('PATCH') ? { ok: false, reason: 'command_failed' } : undefined;
+    await assert.rejects(close(), error => {
+      assert.equal(error.workspace.retry, s.taskId(10) + '.close-issue --reason not_planned');
+      return true;
+    });
+    s.control.intercept = null;
+    assert.equal((await close()).state_reason, 'not_planned');
+    assert.equal(s.control.issues.get(10).state_reason, 'not_planned');
+    await assert.rejects(s.command('close-issue', ['10']), /issue_close_reason_mismatch/);
+    assert.equal(s.control.issues.get(10).state_reason, 'not_planned');
+    assert.equal(s.native(['rev-parse', 'HEAD']), s.initial);
+  } finally { await s.dispose(); }
+});
+
 test('github-issue.merge-push closure requires the working branch tip to be merged and pushed, without releasing it', async (t) => {
   const s = installation(t);
   try {
     const workspace = await s.command('workspace', ['2']);
     const head = s.change(workspace.workspace.path);
-    await assert.rejects(s.command('close-issue', ['2']), /worktree_not_delivered/);
+    await assert.rejects(s.command('close-issue', ['2', '--reason', 'not_planned']), /worktree_not_delivered/);
     await s.command('merge', ['2']);
     await assert.rejects(s.command('close-issue', ['2']), /delivery_target_not_pushed/);
     assert.equal(s.control.calls.some(args => args.includes('PATCH')), false);
@@ -85,7 +109,7 @@ test('PR closure verifies unique delivery and target synchronization before crea
     s.native(['update-ref', 'refs/heads/main', s.initial, merge], s.bare);
     await assert.rejects(s.command('close-issue', ['7']), /delivery_remote_not_delivered/);
     s.native(['update-ref', 'refs/heads/main', merge, s.initial], s.bare);
-    await assert.rejects(s.command('close-issue', ['7']), /delivery_target_not_synced/);
+    await assert.rejects(s.command('close-issue', ['7', '--reason', 'not_planned']), /delivery_target_not_synced/);
     assert.equal(s.control.calls.some(args => args.at(-1) === 'graphql' || args.includes('PATCH')), false);
     await s.command('target-sync', ['7']);
     const result = await s.command('close-issue', ['7'], workspace.workspace.path);

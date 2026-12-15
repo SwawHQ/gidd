@@ -22,7 +22,7 @@ GIDD (Windows x64 / PowerShell 5.1)
   gidd <task-id>.pr-create [--ready <pr-number>]            #Create a draft PR or mark the specified PR ready for review
   gidd <task-id>.merge [--message <title>]                  #Merge using the contract method
   gidd <task-id>.target-sync                                #Sync the task target branch after the PR merges
-  gidd <task-id>.close-issue                                #Verify delivery for the mode, then close the Issue
+  gidd <task-id>.close-issue [--reason <reason>]            #Verify delivery and close as completed (default) or not_planned
   gidd <task-id>.cleanup                                    #Clean up a local task or release a registered task’s workspace
   gidd <task-id>.discard                                    #Discard a pending replacement task
   gidd worktree [<path>]                                    #List other worktrees or show the task and Git state for a workspace

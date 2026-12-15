@@ -1,5 +1,7 @@
 const fail = reason => { throw new Error(reason); };
 export const issueNumber = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
+export const validCloseReason = value => value === 'completed' || value === 'not_planned';
+export const closeIssueRetry = (id, reason) => id + '.close-issue' + (reason === 'not_planned' ? ' --reason not_planned' : '');
 
 function parseIssue(text, target, number) {
   let issue;
@@ -65,9 +67,16 @@ const linkMutation = `mutation($issue:ID!,$pr:ID!) {
 // exact repository/branch/commit matching, not Issue prose or ordinary Refs.
 // Read server state on every call: no local closure journal or rollback of a
 // successful association is needed when closing fails or a response is lost.
-export async function closeIssue(connection, number, { pr, beforeWrite = async () => {} } = {}) {
+export async function closeIssue(connection, number, { pr, reason = 'completed', beforeWrite = async () => {} } = {}) {
+  if (!validCloseReason(reason)) fail('invalid_arguments');
   const { target } = connection, repository = new URL(target.repository).pathname.slice(1);
   const progress = {};
+  const checkReason = issue => {
+    if (issue.state === 'closed' && issue.state_reason !== reason)
+      throw Object.assign(new Error('issue_close_reason_mismatch'), {
+        details: { requested_reason: reason, state_reason: issue.state_reason ?? null },
+      });
+  };
   const graphql = async (query, variables) => {
     const args = ['api', '--hostname', target.hostname, '--method', 'POST', '--raw-field', 'query=' + query];
     for (const [key, value] of Object.entries(variables)) args.push('--raw-field', key + '=' + value);
@@ -81,9 +90,23 @@ export async function closeIssue(connection, number, { pr, beforeWrite = async (
   try {
     const issue = await fetchIssue(connection, number);
     if (!nodeId(issue.node_id)) fail('issue_response_invalid');
-    // A canceled Issue needs an explicit decision, not silent reclassification.
-    if (issue.state === 'closed' && issue.state_reason === 'not_planned') fail('issue_not_completed');
-    if (pr) {
+    checkReason(issue);
+    const refresh = async () => {
+      const latest = await fetchIssue(connection, number);
+      if (latest.node_id !== issue.node_id) fail('issue_response_invalid');
+      checkReason(latest);
+      return latest;
+    };
+    const verifyWrite = async () => {
+      await beforeWrite();
+      // Another actor may have changed or closed the Issue during delivery verification.
+      const latest = await refresh();
+      if (latest.title !== issue.title || latest.body !== issue.body) fail('delivery_issue_changed');
+      return latest;
+    };
+    // Linking a merged PR can close the Issue as completed. Never add that
+    // association when the caller chose not_planned.
+    if (pr && reason === 'completed') {
       if (!Number.isSafeInteger(pr.number) || pr.number <= 0 || !nodeId(pr.node_id)) fail('worktree_pr_response_invalid');
       progress.pr = pr.number;
       const linked = async () => {
@@ -98,7 +121,7 @@ export async function closeIssue(connection, number, { pr, beforeWrite = async (
       };
       const alreadyLinked = await linked();
       if (!alreadyLinked) {
-        await beforeWrite();
+        await verifyWrite();
         const result = await graphql(linkMutation, { issue: issue.node_id, pr: pr.node_id });
         if (result.addCloseIssueReferences?.issue?.id !== issue.node_id) fail('issue_response_invalid');
         if (!await linked()) fail('issue_link_unconfirmed');
@@ -106,23 +129,17 @@ export async function closeIssue(connection, number, { pr, beforeWrite = async (
       progress.pr_linked = true;
       progress.already_linked = alreadyLinked;
     }
-    // Linking a merged PR may itself close the Issue under repository settings.
-    // Refresh before PATCH; an already closed Issue is never reopened.
-    const beforeClose = pr ? await fetchIssue(connection, number) : issue;
-    if (beforeClose.node_id !== issue.node_id) fail('issue_response_invalid');
-    if (beforeClose.state === 'closed' && beforeClose.state_reason === 'not_planned') fail('issue_not_completed');
-    let confirmed = beforeClose;
-    if (beforeClose.state !== 'closed') {
-      await beforeWrite();
+    let confirmed = progress.pr_linked ? await refresh() : issue;
+    if (confirmed.state === 'open') confirmed = await verifyWrite();
+    if (confirmed.state === 'open') {
       await connection.call('gh', ['api', '--hostname', target.hostname, '--method', 'PATCH',
-        '--raw-field', 'state=closed', '--raw-field', 'state_reason=completed', `repos/${repository}/issues/${number}`]);
-      confirmed = await fetchIssue(connection, number);
+        '--raw-field', 'state=closed', '--raw-field', 'state_reason=' + reason, `repos/${repository}/issues/${number}`]);
+      confirmed = await refresh();
     }
-    if (confirmed.node_id !== issue.node_id || confirmed.state !== 'closed' || confirmed.state_reason === 'not_planned')
-      fail('issue_close_unconfirmed');
-    return { ...progress, issue_closed: true, already_closed: issue.state === 'closed' };
+    if (confirmed.state !== 'closed') fail('issue_close_unconfirmed');
+    return { ...progress, issue_closed: true, state_reason: confirmed.state_reason, already_closed: issue.state === 'closed' };
   } catch (error) {
-    error.issueClosure = { ...progress, retry: number + '.close-issue' };
+    error.issueClosure = { ...progress, retry: closeIssueRetry(number, reason) };
     throw error;
   }
 }

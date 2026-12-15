@@ -235,14 +235,14 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
       return english
         ? 'The Issue has more PR associations than this command can inspect. Inspect its Development links before retrying.'
         : '此 Issue 关联的 PR 数量超出本命令的检查上限。请检查 Development 关联后再重试。';
-    case 'issue_not_completed':
+    case 'issue_close_reason_mismatch':
       return english
-        ? 'The Issue was closed as not planned. Confirm how it should be resolved before retrying.'
-        : '此 Issue 已按“不计划处理”关闭。请确认处理方式后再重试。';
+        ? 'The Issue is closed. GitHub did not confirm the requested reason. Check the closure details on GitHub.'
+        : '此 Issue 已关闭，GitHub 未确认所选的关闭原因。请在 GitHub 核对关闭记录。';
     case 'issue_close_unconfirmed':
       return english
-        ? `Issue closure is not confirmed. Inspect its state and retry ${id}.close-issue. Resources are retained.`
-        : `尚未确认 Issue 已关闭。GIDD 已保留资源。请检查 Issue 状态，再重试 ${id}.close-issue。`;
+        ? 'Issue closure is not confirmed. Check the state and reason on GitHub, then retry the same command. GIDD kept the task resources.'
+        : '尚未确认 Issue 已关闭。GIDD 已保留任务资源。请在 GitHub 核对状态和关闭原因，再重试原命令。';
     case 'worktree_branch_exists':
       return english
         ? 'The generated working branch already exists. Inspect it and worktree. Continue its recorded task or resolve the existing branch before preparing this Issue again.'

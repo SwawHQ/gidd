@@ -20,7 +20,7 @@ import { repositoryConnection } from '../shared/repository-remote.mjs';
 import { plainPath } from '../shared/storage.mjs';
 import { localMergeRecord, readRecords } from '../shared/workspace/records.mjs';
 import { prConnection } from '../shared/pull-requests.mjs';
-import { closeIssue } from '../shared/issues.mjs';
+import { closeIssue, closeIssueRetry } from '../shared/issues.mjs';
 import { requireWorkingBranch } from '../shared/workspace-branch.mjs';
 import { dirtyCheckoutVersion, inspectWorkspace, workspaceState } from '../shared/workspace-state.mjs';
 import { registryLocation, updateRegistry, samePath as same } from '../shared/managed-storage.mjs';
@@ -741,12 +741,12 @@ export async function executeTaskOperation(repository, options, { execute, signa
             fail('delivery_target_changed');
           await verifyIssue();
         };
-        const result = await closeIssue(connection, current.issue, { pr: proof, beforeWrite });
+        const result = await closeIssue(connection, current.issue, { pr: proof, reason: options.closeReason, beforeWrite });
         return report({ ...summary, ...result });
       } catch (error) {
         const { reason: diagnosticReason, ...retryContext } = summary;
         error.workspace = { ...retryContext, ...error.workspace, ...error.issueClosure,
-          retry: (localId ?? basename(taskDirectory(storage, current.issue))) + '.close-issue' };
+          retry: closeIssueRetry(localId ?? basename(taskDirectory(storage, current.issue)), options.closeReason) };
         throw error;
       }
     }
