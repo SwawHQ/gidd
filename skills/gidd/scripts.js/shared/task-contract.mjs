@@ -1,7 +1,9 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { changedLocalContract } from './task-directory.mjs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { remoteAddress } from './config.mjs';
+import { gitTransport } from './git-transport.mjs';
 import { parse } from '../vendor/toml.mjs';
 import { plainPath } from './storage.mjs';
 import { parseList } from './git-worktrees.mjs';
@@ -115,6 +117,12 @@ export function validateTaskContract(contract) {
   for (const [key, rule] of Object.entries(plan.properties.git?.properties ?? {})) {
     if (Object.hasOwn(git, key)) check(git[key], rule, 'git.' + key);
   }
+  for (const key of ['fetch_url', 'push_url']) {
+    const url = git[key];
+    if (!url || remoteAddress(url)) continue;
+    const transport = plan.title.startsWith('local-issue.') && gitTransport(url);
+    if (!transport || (transport === 'path' && !isAbsolute(url))) invalid('git.' + key);
+  }
   const workBranch = git.work_branch ?? (contract.github?.issue?.number ? 'gidd-issue-' + contract.github.issue.number : undefined);
   if (workspace === 'worktree' && workBranch === contract.target.branch) invalid('git.work_branch');
   if (push_from === 'work' && (git.push_branch ?? workBranch) === contract.target.branch) invalid('git.push_branch');
@@ -149,10 +157,7 @@ export async function inspectContractRepository(contract, git, mode = validateTa
   // GitHub API calls use the push repository even when no Git push is planned.
   // Local Issue tasks resolve their optional Git destination in local-push.mjs.
   if (mode.startsWith('local-issue.')) return;
-  const remote = await resolveRemoteBinding(git, repository, branch);
+  const remote = await resolveRemoteBinding(git, repository, branch, options);
   checkCredentialHost(remote, options.credential_provider);
-  for (const [key, actual] of Object.entries({ fetch_url: remote.fetch.url, fetch_branch: remote.fetch.branch, push_url: remote.push.url })) {
-    if (options[key] !== undefined && options[key] !== actual) invalid('git.' + key);
-  }
   return remote;
 }

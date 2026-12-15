@@ -97,7 +97,8 @@ test('PR pushes claim the remote branch and only advance their last confirmed ti
   } finally { await s.dispose(); }
 });
 
-test('separate fetch and delivery repositories stay distinct through PR merge, sync, Issue closure and cleanup', async (t) => {
+for (const sourceKind of ['remote', 'contract'])
+test('separate fetch and delivery repositories stay distinct through PR merge, sync, Issue closure and cleanup: ' + sourceKind, async (t) => {
   const s = installation(t);
   try {
     const source = join(s.root, 'source.git');
@@ -105,7 +106,16 @@ test('separate fetch and delivery repositories stay distinct through PR merge, s
     s.control.fetchBare = source;
     s.native(['remote', 'add', 'for.swaw.gidd', 'https://github.com/upstream/repo.git']);
     s.native(['config', 'remote.for.swaw.gidd.pushurl', 'https://github.com/test/repo.git']);
-    const prepared = await s.command('workspace', ['7']);
+    const file = s.contractFile('separate', { number: 7 });
+    const wrong = join(s.root, 'wrong.git').replaceAll('\\', '/');
+    s.native(['init', '--bare', wrong]);
+    if (sourceKind === 'contract') {
+      s.native(['remote', 'set-url', 'for.swaw.gidd', 'https://github.com/unrelated/other.git']);
+      s.native(['remote', 'set-url', '--push', 'for.swaw.gidd', 'https://github.com/unrelated/other.git']);
+      write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nfetch_url = "https://github.com/upstream/repo.git"\npush_url = "https://github.com/test/repo.git"'));
+    }
+    s.native(['config', 'url.' + wrong + '.pushInsteadOf', 'https://github.com/test/repo.git']);
+    const prepared = await s.prepareContract(file);
     assert.equal(prepared.target.remote.fetch.repository, 'https://github.com/upstream/repo');
     assert.equal(prepared.target.remote.push.repository, 'https://github.com/test/repo');
     assert.equal(prepared.issue.url, 'https://github.com/test/repo/issues/7');
@@ -124,6 +134,8 @@ test('separate fetch and delivery repositories stay distinct through PR merge, s
     assert.equal(s.native(['rev-parse', 'main']), head);
     assert.equal(s.native(['rev-parse', 'main'], source), s.initial);
     assert.equal(s.native(['branch', '--list', 'gidd-issue-7'], s.bare), '');
+    assert.equal(s.native(['for-each-ref'], wrong), '');
+    assert.equal(s.native(['remote']), 'for.swaw.gidd\norigin');
     assert.ok(s.control.calls.filter(args => args.includes('fetch')).every(args => args.includes('https://github.com/test/repo.git')));
     assert.ok(s.control.calls.filter(args => args[0] === 'api').every(args => !args.at(-1).includes('repos/upstream/')));
   } finally { await s.dispose(); }
@@ -144,7 +156,7 @@ test('task delivery follows the target branch after alias and transport changes 
     await s.command('push', ['2']);
     assert.equal(s.native(['rev-parse', 'main'], s.bare), head);
     const push = s.control.calls.findLast(args => args.includes('push'));
-    assert.ok(push.includes('git@github.com:test/repo.git'));
+    assert.ok(push.some(arg => arg.endsWith('.pushurl=git@github.com:test/repo.git')));
     assert.ok(!push.includes('renamed') && !push.includes('other'));
     s.native(['config', '--add', 'remote.renamed.pushurl', 'https://github.com/test/repo.git']);
     await assert.rejects(s.command('push', ['2']), /remote_multiple_push_urls/);

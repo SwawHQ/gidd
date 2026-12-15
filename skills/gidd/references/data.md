@@ -143,6 +143,23 @@ PR 推送前，任务保存接收分支和待推送提交，上次确认的提�
 
 Before a PR push, the task records the receiving branch and intended commit. It keeps the last confirmed commit in `published_head`. After an interruption, retry `gidd <task-id>.push`. If it reports `delivery_push_unconfirmed`, verify the source of the branch update in the hosting service activity or push logs. Once you confirm that this task made the update, run `gidd <task-id>.push --confirm <full-commit-id>`. This confirms only that commit. Run the normal push again to publish later commits.
 
+### 任务远端 / Task remotes
+
+开发任务可在合同的 `[git]` 表中分别指定拉取和推送地址。省略某个地址时，GIDD 优先使用 `for.swaw.gidd` 的对应地址，其次采用目标分支及仓库的 Git 配置。两个方向互不替代。本地推送任务只需推送地址。仅发布 Issue 的模板沿用 Git 远端。
+
+Development tasks can set the fetch and push URLs independently in `[git]`. For each omitted URL, GIDD uses the corresponding URL of `for.swaw.gidd` if present, then the target branch and repository settings. A local push task only needs a push destination. Publish-only tasks use Git remotes.
+
+```toml
+[git]
+fetch_url = "https://github.com/upstream/project.git"
+fetch_branch = "main"
+push_url = "git@github.com:team/project.git"
+```
+
+此例从 `upstream/project` 的 `main` 准备工作区，在 `team/project` 上处理 Issue、推送、PR 和交付核验。使用最终地址，不要写入凭据。省略 `fetch_branch` 时，使用任务目标分支的上游分支，未设置上游时使用任务目标分支。GIDD 不修改 Git 配置。登记后按已保存的合同核对仓库和来源分支。若 Git 再次改写已选地址，先检查 `url.*.insteadOf`。
+
+This example prepares the workspace from `main` in `upstream/project`. GIDD uses `team/project` for Issues, pushes, PRs and delivery checks. Supply final URLs without credentials. If you omit `fetch_branch`, GIDD uses the target branch's upstream branch, or the target branch itself when it has no upstream. GIDD leaves Git settings unchanged. After registration, GIDD checks the repositories and source branch against the saved contract. If Git rewrites a selected URL again, check `url.*.insteadOf`.
+
 ### GitHub 账号与 Git 凭据 / GitHub accounts and Git credentials
 
 要为任务 `001` 指定 GitHub 账号，请在 `<目标仓库>.gidd/tasks/001/contract.toml` 的 `[github]` 下填写 `account = "octocat"`，将 `octocat` 换成实际登录名。

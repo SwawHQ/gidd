@@ -1,21 +1,21 @@
 import { createHash } from 'node:crypto';
-import { remoteSelection } from './remote-binding.mjs';
+import { pushToUrl, remoteSelection } from './remote-binding.mjs';
 import { remoteAddress } from './config.mjs';
 import { checkPushBranchOwner, checkReceivingBranch } from './task-registration.mjs';
 import { readTasks } from './task-records.mjs';
 import { resolveLanguage } from './language.mjs';
 
-export async function resolveLocalPushRemote(git, repository, branch) {
-  const { remotes, pushName } = await remoteSelection(git, repository, branch);
-  if (!remotes.includes(pushName) || pushName.startsWith('-')) throw new Error('remote_name_unavailable');
-  const url = await git(repository, ['remote', 'get-url', '--push', '--all', pushName]);
-  if (!url || /[\r\n]/.test(url)) throw new Error('remote_multiple_push_urls');
-  return { url, pushName, digest: createHash('sha256').update(url).digest('hex') };
-}
-
 export async function inspectLocalPushTarget(repository, contract, git, saved, id) {
   const branch = contract.target.branch;
-  const { url, pushName, digest } = await resolveLocalPushRemote(git, repository, branch);
+  let url = contract.git?.push_url, pushName;
+  if (!url) {
+    const selection = await remoteSelection(git, repository, branch);
+    pushName = selection.pushName;
+    if (!selection.remotes.includes(pushName) || pushName.startsWith('-')) throw new Error('remote_name_unavailable');
+    url = await git(repository, ['remote', 'get-url', '--push', '--all', pushName]);
+    if (!url || /[\r\n]/.test(url)) throw new Error('remote_multiple_push_urls');
+  }
+  const digest = createHash('sha256').update(url).digest('hex');
   // Git expands the remote name for push, but resolves the resulting URL again for reads.
   const verificationUrl = await git(repository, ['ls-remote', '--get-url', '--', url]);
   if (verificationUrl !== url) throw Object.assign(new Error('delivery_remote_changed'), {
@@ -24,10 +24,6 @@ export async function inspectLocalPushTarget(repository, contract, git, saved, i
       : 'Git 再次解析推送地址时指向了其他地址。请检查 url.*.insteadOf 规则，确保推送与核验使用同一地址。' },
   });
   const destination = contract.git?.push_branch ?? branch;
-  if (contract.git?.push_url !== undefined && contract.git.push_url !== url)
-    throw Object.assign(new Error('delivery_remote_changed'), { details: { hint: resolveLanguage() === 'en'
-      ? 'Check that the Git push URL matches git.push_url in the contract.'
-      : '请检查 Git 推送地址，使其与合同 git.push_url 一致。' } });
   if (saved && (saved.digest !== digest || saved.branch !== destination))
     throw Object.assign(new Error('delivery_remote_changed'), { details: {
       hint: resolveLanguage() === 'en'
@@ -83,7 +79,8 @@ export async function deliverLocalPush(repository, contract, context, workspace,
   const { url, record } = await localPushTarget(repository, contract, context, workspace.push, id);
   const ref = 'refs/heads/' + record.branch;
   if (push) {
-    await git(repository, ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no',
+    await git(repository, contract.git?.push_url ? pushToUrl(url, ['--no-force'], head + ':' + ref)
+      : ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no',
       '--no-force', '--', record.name, head + ':' + ref]);
     return { pushed_branch: record.branch, pushed_commit: head };
   }

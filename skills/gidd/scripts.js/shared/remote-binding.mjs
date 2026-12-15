@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { remoteAddress } from './config.mjs';
 
 export const dedicatedRemote = 'for.swaw.gidd';
@@ -25,39 +26,64 @@ async function endpoint(git, path, name, push, remotes) {
   return { name, url: urls[0] };
 }
 
-export async function remoteSelection(git, path, branch) {
+export async function remoteSelection(git, path, branch, options = {}) {
   const remotes = (await git(path, ['remote'])).split('\n').filter(Boolean);
   const config = await gitConfiguration(git, path);
   const last = key => config.get(key)?.at(-1);
   if (branch === undefined) branch = (await git(path, ['branch', '--show-current'])) || null;
   const dedicated = remotes.includes(dedicatedRemote);
-  if (dedicated && ((config.get(`remote.${dedicatedRemote}.url`)?.length ?? 0) !== 1 ||
-      (config.get(`remote.${dedicatedRemote}.pushurl`)?.length ?? 0) > 1)) fail('remote_dedicated_urls_invalid');
+  if (dedicated) {
+    const urls = config.get(`remote.${dedicatedRemote}.url`) ?? [];
+    const pushUrls = config.get(`remote.${dedicatedRemote}.pushurl`) ?? [];
+    if ((!options.fetch_url && urls.length !== 1) ||
+        (!options.push_url && (pushUrls.length > 1 || (!pushUrls.length && urls.length !== 1))))
+      fail('remote_dedicated_urls_invalid');
+  }
   const fetchName = dedicated ? dedicatedRemote : (branch && last(`branch.${branch}.remote`)) ||
     (remotes.length === 1 ? remotes[0] : 'origin');
   const pushName = dedicated ? dedicatedRemote : (branch && last(`branch.${branch}.pushremote`)) || last('remote.pushdefault') || fetchName;
   return { config, remotes, branch, dedicated, fetchName, pushName };
 }
 
-export async function resolveRemoteBinding(git, path, targetBranch) {
-  const binding = await resolveGitRemote(git, path, await remoteSelection(git, path, targetBranch));
+export async function resolveRemoteBinding(git, path, targetBranch, options = {}) {
+  const selection = await remoteSelection(git, path, targetBranch, options);
+  const binding = await resolveGitRemote(git, path, selection, options);
+  const checked = new Set();
   for (const endpoint of [binding.fetch, binding.push]) {
     const address = remoteAddress(endpoint.url);
     if (!address) fail('remote_address_unsupported');
     endpoint.repository = address.identity;
+    // A resolved URL is used again for fetch and ls-remote, including push verification.
+    // Ask Git about a second lookup only when an alias or rewrite can apply.
+    if (checked.has(endpoint.url)) continue;
+    checked.add(endpoint.url);
+    if (selection.remotes.includes(endpoint.url) || [...selection.config.keys()].some(
+      key => key.startsWith('url.') && key.endsWith('.insteadof'))) {
+      if (await git(path, ['ls-remote', '--get-url', '--', endpoint.url]) !== endpoint.url)
+        fail('delivery_remote_changed');
+    }
   }
   return binding;
 }
 
 // Transport URLs are private until validated. Git-only remotes need no GitHub identity.
-export async function resolveGitRemote(git, path, selection) {
+export async function resolveGitRemote(git, path, selection, options = {}) {
   const { config, remotes, branch, dedicated, fetchName, pushName } = selection;
   const merges = branch ? config.get(`branch.${branch}.merge`) ?? [] : [];
-  if (merges.length > 1 || (merges.length && !merges[0].startsWith('refs/heads/'))) fail('remote_upstream_branch_unsupported');
-  const fetch = await endpoint(git, path, fetchName, false, remotes);
-  const push = await endpoint(git, path, pushName, true, remotes);
-  return { selection: dedicated ? 'dedicated' : 'branch',
-    fetch: { ...fetch, branch: merges[0]?.slice('refs/heads/'.length) || branch }, push };
+  if (!options.fetch_branch && (merges.length > 1 || (merges.length && !merges[0].startsWith('refs/heads/'))))
+    fail('remote_upstream_branch_unsupported');
+  const fetch = options.fetch_url ? { url: options.fetch_url } : await endpoint(git, path, fetchName, false, remotes);
+  const push = options.push_url ? { url: options.push_url } : await endpoint(git, path, pushName, true, remotes);
+  return { selection: options.fetch_url || options.push_url ? 'contract' : dedicated ? 'dedicated' : 'branch',
+    fetch: { ...fetch, branch: options.fetch_branch || merges[0]?.slice('refs/heads/'.length) || branch }, push };
+}
+
+// Passing a resolved URL directly to "git push" can apply pushInsteadOf again.
+// A private remote with an explicit pushurl disables that rewrite for this command.
+export function pushToUrl(url, flags, refspec) {
+  const name = 'gidd-' + randomUUID();
+  return ['-c', 'remote.' + name + '.url=' + url, '-c', 'remote.' + name + '.pushurl=' + url,
+    'push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', ...flags, '--', name, refspec];
 }
 
 // Persist repository identity, not a local alias or a transport choice.
@@ -96,10 +122,8 @@ export function sameRemoteBinding(left, right) {
 }
 
 export async function verifyRemoteBinding(git, path, record) {
-  const actual = await resolveRemoteBinding(git, path, record.target_branch);
   const constraints = record.contract?.git;
-  if (constraints?.fetch_url !== undefined && constraints.fetch_url !== actual.fetch.url ||
-      constraints?.push_url !== undefined && constraints.push_url !== actual.push.url) throw new Error('delivery_remote_changed');
+  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints);
   if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
   });

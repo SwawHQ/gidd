@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { parse, stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { existsSync, renameSync, unlinkSync } from 'node:fs';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { assert, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { installation, taskCli } from './support/issue-task.mjs';
 
@@ -203,6 +204,35 @@ for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers 
     assert.equal(cli('worktree', path).workspace.state, 'available');
     assert.equal(s.native(['branch', '--list', branch]), '');
     assert.notEqual(s.native(['rev-parse', destination], s.bare), s.native(['rev-parse', 'main']));
+  } finally { await s.dispose(); }
+});
+
+test('a local contract supplies its own push URL and pushInsteadOf cannot redirect it', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target), task = cli('task.new');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    contract.git.push_url = pathToFileURL(s.bare).href;
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Delivery\n\nPush only to the repository in the contract.');
+    const wrong = join(s.root, 'wrong.git').replaceAll('\\', '/');
+    s.native(['init', '--bare', wrong]);
+    s.native(['remote', 'remove', 'origin']);
+    s.native(['config', 'url.' + wrong + '.pushInsteadOf', contract.git.push_url]);
+    assert.equal(cli(task.task + '.workspace.prepare').status, 'success');
+    const head = s.change(s.target, 'contract only');
+    assert.equal(cli(task.task + '.push').pushed_commit, head);
+    assert.equal(s.native(['rev-parse', 'main'], s.bare), head);
+    assert.equal(s.native(['for-each-ref'], wrong), '');
+    assert.equal(s.native(['remote']), '');
+    assert.equal(cli('doctor', '--offline').checks.find(c => c.id === 'folder.gidd.remote').status, 'ready');
+    assert.equal(cli(task.task + '.cleanup').status, 'confirmation_required');
+    for (const value of ['--mirror', 'ext::program', 'https://name:secret@host.test/team/repo']) {
+      const draft = cli('task.new');
+      write(draft.contract_path, stringify({ ...contract, git: { push_url: value } }));
+      assert.equal(cli(draft.task + '.steps').field, 'git.push_url');
+    }
   } finally { await s.dispose(); }
 });
 
@@ -537,5 +567,23 @@ test('cleanup removes only reviewed local task files', async t => {
     assert.equal(existsSync(draft.directory), false);
     assert.equal(s.native(['rev-parse', 'HEAD']), head);
     assert.deepEqual(cli('task').tasks, []);
+  } finally { await s.dispose(); }
+});
+
+test('local contract accepts a Windows push path with spaces', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target), task = cli('task.new');
+    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
+    contract.target.repository = s.target;
+    const destination = join(s.root, 'remote with spaces.git');
+    s.native(['init', '--bare', destination]);
+    contract.git.push_url = destination;
+    write(task.contract_path, stringify(contract));
+    write(task.issue_path, '# Delivery\n\nPush to a Windows path.');
+    assert.equal(cli(task.task + '.workspace.prepare').status, 'success');
+    const head = s.change(s.target, 'Windows path');
+    assert.equal(cli(task.task + '.push').pushed_commit, head);
+    assert.equal(s.native(['rev-parse', 'main'], destination), head);
   } finally { await s.dispose(); }
 });

@@ -312,3 +312,13 @@ test('preparation rejects occupied resources and closed Issues before advancing 
     assert.equal(s.control.calls.some(args => args.includes('fetch') || args.includes('ls-remote')), false);
   } finally { await s.dispose(); }
 });
+
+for (const issue of [1, 2]) test(`Issue ${issue} preparation rejects a missing explicit fetch branch`, async t => {
+  const s = installation(t);
+  try {
+    const file = s.contractFile('missing-source', { number: issue });
+    write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nfetch_branch = "missing-source"'));
+    await assert.rejects(s.prepareContract(file), /delivery_remote_target_missing/);
+    await noPreparedResources(s, s.initial);
+  } finally { await s.dispose(); }
+});

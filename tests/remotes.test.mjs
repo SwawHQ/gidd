@@ -77,6 +77,41 @@ test('dedicated remote isolates multi-push defaults and invalid dedicated settin
   } finally { s.dispose(); }
 });
 
+test('contract endpoints override Git independently and the saved contract also works without a remote', async () => {
+  const s = setup();
+  try {
+    s.native(['remote', 'add', 'for.swaw.gidd', 'https://github.com/a/repo.git']);
+    s.native(['config', 'remote.for.swaw.gidd.pushurl', 'https://github.com/b/repo.git']);
+    const fetch_url = 'https://github.com/source/repo.git', push_url = 'git@github.com:team/repo.git';
+    const resolve = options => resolveRemoteBinding(s.git, s.root, 'main', options);
+    assert.equal((await resolve({ fetch_url })).push.repository, 'https://github.com/b/repo');
+    assert.equal((await resolve({ push_url })).fetch.repository, 'https://github.com/a/repo');
+    s.native(['config', '--add', 'remote.for.swaw.gidd.pushurl', 'https://github.com/c/repo.git']);
+    const git = { fetch_url, push_url, fetch_branch: 'trunk' };
+    const binding = await resolve(git);
+    assert.equal(binding.fetch.branch, 'trunk');
+    assert.equal(binding.push.repository, 'https://github.com/team/repo');
+    const record = { target_branch: 'main', contract: { git }, delivery: { remote: remoteIdentity(binding) } };
+    s.native(['remote', 'remove', 'for.swaw.gidd']);
+    s.native(['remote', 'remove', 'origin']);
+    assert.deepEqual(await verifyRemoteBinding(s.git, s.root, record), binding);
+    s.native(['config', 'url.https://github.com/wrong/.insteadOf', 'git@github.com:team/']);
+    await assert.rejects(verifyRemoteBinding(s.git, s.root, record), /delivery_remote_changed/);
+    assert.equal(s.native(['remote']), '');
+  } finally { s.dispose(); }
+});
+
+test('chained insteadOf rules cannot silently change the repository after resolution', async () => {
+  const s = setup();
+  try {
+    s.native(['remote', 'set-url', 'origin', 'alias:repo']);
+    s.native(['config', 'url.https://github.com/team/.insteadOf', 'alias:']);
+    assert.equal((await s.resolve()).fetch.repository, 'https://github.com/team/repo');
+    s.native(['config', 'url.https://github.com/wrong/.insteadOf', 'https://github.com/team/']);
+    await assert.rejects(s.resolve(), /delivery_remote_changed/);
+  } finally { s.dispose(); }
+});
+
 test('records pin repositories and fetch branch while aliases, transport and working defaults may change', async () => {
   const s = setup();
   try {

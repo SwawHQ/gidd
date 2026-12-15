@@ -216,7 +216,19 @@ test('repository checks resolve the push destination separately from the fetch s
   contract.git.push_url = url + 'destination';
   assert.equal((await inspectContractRepository(contract, git)).push.url, contract.git.push_url);
   contract.git.push_url = url + 'source';
-  await assert.rejects(inspectContractRepository(contract, git), e => e.details.field === 'git.push_url');
+  const overridden = await inspectContractRepository(contract, git);
+  assert.equal(overridden.fetch.url, url + 'source');
+  assert.equal(overridden.push.url, url + 'source');
+  assert.equal(overridden.push.name, undefined);
+  contract.git.fetch_url = url + 'upstream';
+  contract.git.fetch_branch = 'trunk';
+  const pinned = await inspectContractRepository(contract, git);
+  assert.equal(pinned.fetch.url, url + 'upstream');
+  assert.equal(pinned.fetch.branch, 'trunk');
+  for (const value of ['https://secret@github.com/team/repo.git', 'ext::command', '--mirror', 'origin']) {
+    contract.git.push_url = value;
+    assert.throws(() => validateTaskContract(contract), e => e.details.field === 'git.push_url');
+  }
   const { contract: worktree } = readTaskContract(templatePath('github-issue.merge-push'));
   worktree.target.repository = contract.target.repository;
   worktree.git.work_branch = 'a'.repeat(255) + '/' + '😀'.repeat(125);

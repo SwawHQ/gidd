@@ -4,7 +4,6 @@ import { repositoryConnection } from '../shared/repository-remote.mjs';
 import { saveTask } from '../shared/task-records.mjs';
 
 const fail = reason => { throw new Error(reason); };
-const pushArgs = ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no'];
 
 // A local Issue uses the native Git remote saved during workspace preparation.
 // A GitHub Issue uses the account and remote binding of the registered task.
@@ -13,8 +12,7 @@ export async function pushTarget(context, { contract, record, workspace }, head)
   if (workspace) return deliverLocalPush(repository, contract, commandContext, workspace, head, true, localId);
   const destination = contract.git?.push_branch ?? record.target_branch;
   const connection = await repositoryConnection(repository, { execute, signal, record });
-  await connection.verifyRemote();
-  await connection.git(repository, [...pushArgs, '--no-force', connection.remote.push.url, head + ':refs/heads/' + destination]);
+  await connection.push(['--no-force'], head + ':refs/heads/' + destination);
   return { pushed_branch: destination, pushed_commit: head };
 }
 
@@ -54,8 +52,7 @@ export async function pushPrSource(context, task, current, head, confirm) {
   if (previous !== head) {
     task.pending_push = { branch: destination, head };
     saveTask(storage, task);
-    const result = await connection.git(repository, [...pushArgs, '--porcelain', '--force-with-lease=' + ref + ':' + (previous ?? ''),
-      connection.remote.push.url, head + ':' + ref]);
+    const result = await connection.push(['--porcelain', '--force-with-lease=' + ref + ':' + (previous ?? '')], head + ':' + ref);
     // Git reports an identical competing push as up to date even with a lease.
     const flag = previous ? ' ' : '*';
     const status = result.split(/\r?\n/).find(line => line.slice(1).startsWith('\t' + head + ':' + ref + '\t'));

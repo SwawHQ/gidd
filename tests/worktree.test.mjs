@@ -109,7 +109,8 @@ async function prInstallation() {
         if (endpoint.endsWith('/pulls/42')) return { ok: true, text: JSON.stringify(control.pr) };
         throw new Error('unexpected fixture API request');
       }
-      const redirected = args.includes('ls-remote') || args.includes('push') ? args.map(arg => ['origin','https://github.com/test/repo.git'].includes(arg) ? bare : arg) : args;
+      const redirected = args.includes('ls-remote') || args.includes('push')
+        ? ['-c', `url.${bare.replaceAll('\\', '/')}.insteadOf=https://github.com/test/repo.git`, ...args] : args;
       return runCommand(exe, redirected, options);
     };
     return { ...s, a, head, merge, bare, control, execute,

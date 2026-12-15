@@ -586,7 +586,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (!task.preparation) {
         const incoming = await issueConnection.branchHead(delivery.remote.fetch.branch, 'fetch');
         if (mode === 'github-issue.pr-merge' && !await issueConnection.branchHead(base)) fail('delivery_remote_target_missing');
-        if (!incoming && mode === 'github-issue.pr-merge') fail('delivery_remote_target_missing');
+        if (!incoming && (task.contract.git?.fetch_branch || mode === 'github-issue.pr-merge')) fail('delivery_remote_target_missing');
         const previous = await entryHead();
         task.preparation = { start_commit: incoming ?? previous, previous_commit: previous,
           ...(incoming ? { reference: 'refs/gidd/delivery/' + randomUUID() } : {}) };

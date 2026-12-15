@@ -1,5 +1,5 @@
 import { boundExecutor, boundTools } from './bindings.mjs';
-import { resolveRemoteBinding, remoteTarget, verifyRemoteBinding, sameRemoteBinding } from './remote-binding.mjs';
+import { resolveRemoteBinding, remoteTarget, verifyRemoteBinding, sameRemoteBinding, pushToUrl } from './remote-binding.mjs';
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { toolsRoot } from './storage.mjs';
 import { remoteAddress } from './config.mjs';
@@ -68,11 +68,11 @@ export async function repositoryConnection(repository, { execute, signal, github
     gh = executable;
   }
   if (github) await authorize();
-  const call = async (tool, args, cwd = repository, input) => {
+  const call = async (tool, args, cwd = repository, input, pushUrl) => {
     if (tool === 'gh') await authorize();
     const commandEnv = tool === 'git' ? { ...gitEnv } : selected.env;
-    const url = tool === 'git' && useGh && [remote.push.url, remote.fetch.url].find(
-      value => remoteAddress(value)?.protocol === 'https' && args.includes(value));
+    const url = tool === 'git' && useGh && (pushUrl ? [pushUrl] : [remote.push.url, remote.fetch.url]).find(
+      value => remoteAddress(value)?.protocol === 'https' && (pushUrl || args.includes(value)));
     if (url) {
       if (new URL(url).hostname !== target.hostname) throw new Error('credential_host_mismatch');
       await authorize();
@@ -95,7 +95,7 @@ export async function repositoryConnection(repository, { execute, signal, github
         commandEnv[name] = selected.env[name];
       }
     }
-    const sshPush = tool === 'git' && args[2] === 'push' && remoteAddress(remote.push.url)?.protocol === 'ssh';
+    const sshPush = pushUrl && remoteAddress(pushUrl)?.protocol === 'ssh';
     let writeDenied = false;
     const result = await invoke(bindings[tool].path, args, { cwd, env: commandEnv,
       signal, timeoutMs: 60000, input, onStderrLine: sshPush ? line => {
@@ -123,5 +123,12 @@ export async function repositoryConnection(repository, { execute, signal, github
       throw new Error('delivery_remote_response_invalid');
     return head;
   }
-  return { target, remote, git, verifyRemote, call, branchHead };
+  async function push(flags, refspec, { disableHooks = false } = {}) {
+    await verifyRemote();
+    const url = remote.push.url;
+    const args = ['-C', repository, ...(disableHooks ? ['-c', 'core.hooksPath=NUL'] : []),
+      ...pushToUrl(url, flags, refspec)];
+    return call('git', args, repository, undefined, url);
+  }
+  return { target, remote, git, verifyRemote, call, branchHead, push };
 }

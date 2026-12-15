@@ -112,7 +112,6 @@ export async function prConnection(repository, execute, signal, record) {
     const remote = await remoteHead(branch);
     if (remote.head === null) return;
     if (remote.head !== expected) fail('worktree_remote_branch_changed');
-    await call('git', ['-C', repository, '-c', 'core.hooksPath=NUL',
-      'push', '--no-mirror', '--no-follow-tags', `--force-with-lease=${remote.ref}:${expected}`, connection.remote.push.url, ':' + remote.ref]);
+    await connection.push([`--force-with-lease=${remote.ref}:${expected}`], ':' + remote.ref, { disableHooks: true });
   } };
 }

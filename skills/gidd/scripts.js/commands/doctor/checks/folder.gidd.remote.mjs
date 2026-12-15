@@ -1,4 +1,5 @@
-import { resolveLocalPushRemote } from '../../../shared/local-push.mjs';
+import { inspectLocalPushTarget } from '../../../shared/local-push.mjs';
+import { readTaskContract } from '../../../shared/task-contract.mjs';
 import { readRecords } from '../../../shared/workspace/records.mjs';
 import { verifyRemoteBinding } from '../../../shared/remote-binding.mjs';
 import { safeReason } from '../shared/result.mjs';
@@ -28,8 +29,8 @@ export async function run(context) {
       const workspace = taskState(join(storage.path, 'tasks', task)).local_workspace;
       if (!workspace?.push) continue;
       try {
-        const { digest } = await resolveLocalPushRemote(git, context.configRoot, workspace.branch);
-        if (digest !== workspace.push.digest) issues.push({ task, code: 'delivery_remote_changed' });
+        const { contract } = readTaskContract(join(storage.path, 'tasks', task, 'contract.toml'), workspace);
+        await inspectLocalPushTarget(context.configRoot, contract, git, workspace.push, task);
       } catch (error) { issues.push({ task, code: safeReason(error, 'remote_unavailable') }); }
     }
     const tasks = readTasks(storage);
