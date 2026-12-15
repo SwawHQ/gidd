@@ -15,13 +15,14 @@ Try asking your AI agent to do any of the following:
 
 GIDD guides the agent through these steps:
 
-1. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
-2. **Agree on delivery.** Run `gidd 001.steps` to see the task steps. If the **task contract and step permissions** are missing, GIDD explains how to set them up and asks the user when needed.
-3. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
-4. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the contract, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
-5. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening and merging a PR, and task cleanup.
+1. **Check the environment.** Run `gidd doctor --offline` to check the local setup. Confirm the Git commit identity with the user as needed. For GitHub tasks, check the account and permissions separately.
+2. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
+3. **Agree on delivery.** Run `gidd 001.steps` to see the task steps. If the **task contract and step permissions** are missing, GIDD explains how to set them up and asks the user when needed.
+4. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
+5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the contract, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
+6. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening and merging a PR, and task cleanup.
 
-- Automatically sets up Git, GitHub CLI, Node.js, and Bun out of the box—and handles everyday tasks like cloning repos and managing issues, PRs, and releases.
+- Automatically sets up Git, GitHub CLI, and either Bun or Node.js. Handles everyday tasks like cloning repos and managing issues, PRs, and releases.
 - Supports both local issues and GitHub issues, with contract-driven delivery from local commits and local merges to pull requests.
 - Grants per-step permissions in the contract, including separate control over whether the agent may handle errors during merges, pushes, and branch syncs.
 - Ships multiple contract templates so different agents can split the work (for example, one can stop after filing an issue while another starts by pulling from that GitHub issue).
@@ -58,6 +59,8 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 ```powershell
 npx skills add SwawHQ/gidd --skill gidd
 ```
+
+Before first use, run `tools.ensure.cmd` from the installed skill directory to prepare the tools.
 
 Git can track GIDD files installed in a project repository. Ignore or commit them as needed.
 

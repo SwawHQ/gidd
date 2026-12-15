@@ -15,13 +15,14 @@ by [Swaw](https://swaw.com) · [GitHub](https://github.com/SwawHQ)
 
 GIDD 会引导 Agent：
 
-1. **查询或新建任务** 用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
-2. **约定交付方式** 运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
-3. **确认需求** 运行 `gidd 001.steps` 可能提醒完善任务`issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
-4. **建立工作区** 运行 `gidd 001.workspace.prepare` 会视合同约定，使用主工作区，或建立专用工作区并使用专用工作分支
-5. **开发和交付** 可包含开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
+1. **检查环境** 运行 `gidd doctor --offline` 检查本地环境，按需与用户确认 Git 提交署名。涉及 GitHub 时，另行核对账号和权限
+2. **查询或新建任务** 用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
+3. **约定交付方式** 运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
+4. **确认需求** 运行 `gidd 001.steps` 可能提醒完善任务的 `issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
+5. **建立工作区** 运行 `gidd 001.workspace.prepare` 会视合同约定，使用主工作区，或建立专用工作区并使用专用工作分支
+6. **开发和交付** 可包含开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
 
-- 能自动准备 Git/GitHub CLI/Node/Bun，开箱即用，也能用于 clone、Issue、PR、Release 等日常操作
+- 能自动准备 Git、GitHub CLI 和运行时（Bun 或 Node.js），开箱即用，也能用于 clone、Issue、PR、Release 等日常操作
 - 支持纯本地 Issue 与 GitHub Issue 两种方式，本地提交、本地合并与 PR 合并均可按合同约定
 - 每个步骤，以及合并、推送、同步分支遇到错误时，是否让 Agent 自动处理，可在合同里单独授权
 - 为便于多种 Agent 协作，各自负责不同的部分，不同合同模板约定的步骤不尽相同（例如，有的截止到提 Issue，有的从拉取 GitHub Issue 开始）
@@ -55,6 +56,8 @@ gh skill install SwawHQ/gidd skills/gidd --scope project
 ```powershell
 npx skills add SwawHQ/gidd --skill gidd
 ```
+
+首次使用前，运行技能安装目录中的 `tools.ensure.cmd` 准备工具。
 
 安装到项目/仓库时，可能被 Git 跟踪，请按需处理忽略或提交。
 
