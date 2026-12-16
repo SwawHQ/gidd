@@ -1,8 +1,6 @@
 # GIDD
 
-by [Swaw](https://swaw.com) · [GitHub](https://github.com/SwawHQ)
-
-[English](README.md)
+[GitHub](https://github.com/SwawHQ) · [English](README.md)
 
 一个 Git Issue-Driven Development (GIDD) 技能。你当甲方，一个或多个 Agent 当乙方。提需求、约交付，让它们交叉协作，并行干活，顺手还能搞定 clone、push、Issue、PR、Release 等日常琐事。开箱即用。
 

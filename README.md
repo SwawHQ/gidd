@@ -1,8 +1,6 @@
 # GIDD
 
-by [Swaw](https://swaw.com) · [GitHub](https://github.com/SwawHQ)
-
-[中文](README.zh-CN.md)
+[GitHub](https://github.com/SwawHQ) · [中文](README.zh-CN.md)
 
 A Git Issue-Driven Development (GIDD) skill. You're the client; one or more agents are your contractors. Spec tasks, agree on delivery, let them collaborate and ship in parallel—plus offload chores like clone, push, Issues, PRs, and Releases. Works out of the box.
 
