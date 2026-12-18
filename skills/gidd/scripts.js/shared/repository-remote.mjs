@@ -3,6 +3,7 @@ import { resolveRemoteBinding, remoteTarget, verifyRemoteBinding, sameRemoteBind
 import { noninteractiveEnvironment } from './noninteractive.mjs';
 import { toolsRoot } from './storage.mjs';
 import { remoteAddress } from './config.mjs';
+import { verifyContributionRepositories } from './contribution.mjs';
 import { githubEnvironment, isGitHubCloud, selectGitHubAccount, verifyRecordedAccount } from './execution-env.mjs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -113,6 +114,11 @@ export async function repositoryConnection(repository, { execute, signal, github
     Object.assign(target, remoteTarget(actual, target.account));
   };
   if (github) await verifyRemote();
+  async function verifyContribution() {
+    if (!remote.github) return;
+    await verifyRemote();
+    await verifyContributionRepositories(remote, call, record.contract.git.credential_provider);
+  }
   async function branchHead(branch, direction = 'push') {
     await verifyRemote();
     const ref = 'refs/heads/' + branch;
@@ -130,5 +136,5 @@ export async function repositoryConnection(repository, { execute, signal, github
       ...pushToUrl(url, flags, refspec)];
     return call('git', args, repository, undefined, url);
   }
-  return { target, remote, git, verifyRemote, call, branchHead, push };
+  return { target, remote, git, verifyRemote, verifyContribution, call, branchHead, push };
 }

@@ -164,7 +164,7 @@ test('workspace.prepare recovers the confirmed Issue only for the original unbou
     assert.equal(diagnostic.checks[0].details.expected_issue, 11);
     assert.equal(diagnostic.checks[0].details.actual_issue, 1);
     const start = s.control.calls.length;
-    for (const action of ['gh.auth', 'issue.check', 'issue.pull', 'issue.push', 'workspace.prepare']) {
+    for (const action of ['gh.auth', 'issue.compare', 'issue.pull', 'issue.push', 'workspace.prepare']) {
       await assert.rejects(s.invoke(action, [original.task]), {
         message: 'issue_binding_mismatch', details: { expected_issue: 11, actual_issue: 1 },
       });

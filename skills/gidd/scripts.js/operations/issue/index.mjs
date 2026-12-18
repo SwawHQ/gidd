@@ -67,7 +67,7 @@ async function handleGitHubIssue(context, request, state) {
   }
   if (publish && issue) {
     await resumeIssuePush(context, { issue, source, sha256 }, pending);
-    return executeTaskOperation(repository, { action: 'issue.check', taskId: localId, transfer: 'push', confirm }, runtime);
+    return executeTaskOperation(repository, { action: 'issue.compare', taskId: localId, transfer: 'push', confirm }, runtime);
   }
 
   if (!issue && !publish && pending?.phase === 'created' && sameCreationRequest(pending, source, sha256))

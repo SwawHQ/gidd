@@ -1,5 +1,6 @@
 import { storageLocation } from '../../../shared/managed-storage.mjs';
 import { inspectData } from '../../../shared/data-inspection.mjs';
+import { apiRepository } from '../../../shared/remote-binding.mjs';
 import { safeReason } from '../shared/result.mjs';
 
 export const id = 'folder.gidd';
@@ -14,7 +15,7 @@ export async function run(context) {
     };
     const storage = await storageLocation(context.configRoot, git);
     const details = await inspectData(storage, git, {
-      onTask: task => context.githubHosts.add(new URL(task.delivery.remote.push.repository).hostname),
+      onTask: task => context.githubHosts.add(new URL(apiRepository(task.delivery.remote)).hostname),
     });
     if (!details.issues.length) return { id, status: 'ready', details };
     const missing = details.issues.length === 1 && details.issues[0].code === 'data_missing';

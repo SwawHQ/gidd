@@ -39,7 +39,7 @@
 | `worktree` | worktree | 工作树准备、复用和清理 |
 | `gh` | gh | 任务账号登录 |
 | `issue` | issues、issue、issue-publish | Issue 创建、登记和仅发布流程 |
-| `issue-task` | issue-task、issue-task-create、issue-task-prepare、issue-task-delivery、issue-task-closure、issue-task-merge | 任务命令、创建 Issue、准备工作区、交付、关闭 Issue 和本地合并 |
+| `issue-task` | issue-task、issue-task-create、issue-task-prepare、issue-task-delivery、issue-task-closure、issue-task-merge、issue-task-contribution | 任务命令、创建 Issue、准备工作区、交付、关闭 Issue、本地合并和社区 PR |
 | `data` | data | 本地数据巡检 |
 | `init` | init | 数据目录初始化 |
 

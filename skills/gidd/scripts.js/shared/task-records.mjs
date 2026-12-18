@@ -1,11 +1,11 @@
 import { activeTaskIds, pendingPublicationIds, publicationStage, taskState, taskId, validTaskId, updateState } from './task-directory.mjs';
 import { existsSync, lstatSync, mkdirSync, renameSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { atomicWrite, initializeStorage } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
+import { isPrDelivery } from './contract/steps.mjs';
 import { validRemoteBinding } from './remote-binding.mjs';
 import { issueKey } from './issue-identity.mjs';
 import { stringify } from '../vendor/toml.mjs';
@@ -58,26 +58,33 @@ export function validTask(record) {
     if (validateTaskContract(record.contract) !== record.delivery?.mode || record.contract.target.branch !== record.target_branch ||
         record.contract.github?.issue?.number !== undefined && record.contract.github.issue.number !== record.issue) return false;
   } catch { return false; }
+  const pr = isPrDelivery(record.delivery.mode);
+  const contribution = record.delivery.mode === 'github-issue.pr-create';
   return record?.schema === 'gidd.task/v1' &&
-    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push', 'reference', 'pr'].includes(key)) &&
-    (record.pr === undefined || record.delivery.mode === 'github-issue.pr-merge' && Number.isSafeInteger(record.pr) && record.pr > 0) &&
+    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push', 'pending_pr', 'reference', 'pr'].includes(key)) &&
+    (record.pr === undefined || pr && Number.isSafeInteger(record.pr) && record.pr > 0) &&
+    (record.pending_pr === undefined || contribution && record.pending_pr === true &&
+      record.workspace && record.published_head && record.pr === undefined) &&
     (record.reference === undefined || ['include', 'exclude'].includes(record.reference)) &&
-    (record.pending_push === undefined || record.delivery.mode === 'github-issue.pr-merge' && record.workspace && record.pending_push &&
+    (record.pending_push === undefined || pr && record.workspace && record.pending_push &&
       Object.keys(record.pending_push).length === 2 && oid(record.pending_push.head) && record.pending_push.head !== record.published_head &&
       record.pending_push.branch === (record.contract.git?.push_branch ?? record.contract.git?.work_branch ?? 'gidd-issue-' + record.issue)) &&
-    (record.published_head === undefined || record.delivery.mode === 'github-issue.pr-merge' && record.workspace && oid(record.published_head)) &&
+    (record.published_head === undefined || pr && record.workspace && oid(record.published_head)) &&
     (record.registration === undefined || record.registration && Object.keys(record.registration).length === 2 &&
       uuid(record.registration.id) && typeof record.registration.complete === 'boolean') &&
     (record.preparation === undefined || record.preparation &&
       Object.keys(record.preparation).every(key => ['start_commit', 'previous_commit', 'reference'].includes(key)) &&
-      oid(record.preparation.start_commit) && oid(record.preparation.previous_commit) &&
+      oid(record.preparation.start_commit) && (contribution
+        ? record.preparation.previous_commit === undefined && !!record.preparation.reference
+        : oid(record.preparation.previous_commit)) &&
       (record.preparation.reference === undefined || typeof record.preparation.reference === 'string' && record.preparation.reference.startsWith('refs/gidd/delivery/') &&
         uuid(record.preparation.reference.slice('refs/gidd/delivery/'.length)))) &&
     typeof record.github_account === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/i.test(record.github_account) &&
     typeof record.target_branch === 'string' && !!record.target_branch &&
     !/^[-/.]|[\x00-\x20\x7f\\:]/.test(record.target_branch) && !record.target_branch.startsWith('refs/') &&
     record.delivery && Object.keys(record.delivery).length === 2 &&
-    ['github-issue.publish', 'github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(record.delivery.mode) && validRemoteBinding(record.delivery.remote) &&
+    (pr || ['github-issue.publish', 'github-issue.commit-push', 'github-issue.merge-push'].includes(record.delivery.mode)) &&
+    validRemoteBinding(record.delivery.remote, record.delivery.mode) &&
     (record.delivery.mode !== 'github-issue.publish' || record.workspace === undefined && record.preparation === undefined) &&
     Number.isSafeInteger(record.issue) && record.issue > 0 &&
     (record.workspace === undefined ? record.start_commit === undefined :
@@ -243,42 +250,55 @@ function pruneArchives(storage) {
   return warnings;
 }
 
-export function taskReferences(storage) {
-  plainPath(storage.path);
-  const local = activeTaskIds(storage).flatMap(task => {
-    const directory = join(storage.path, 'tasks', task), path = join(directory, 'contract.toml');
-    if (!existsSync(path)) return [];
-    return [{ task, path, source: 'local', time: lstatSync(path).mtimeMs }];
-  });
-  const warnings = [];
-  const candidates = [...local, ...archives(storage, warnings).filter(item => existsSync(item.path))]
-    .sort((a, b) => b.time - a.time);
-  const contract_template_directory = resolve(fileURLToPath(new URL('../../references/contract/', import.meta.url)));
-  const recent = [];
-  for (const candidate of candidates) {
-    const { task, path } = candidate;
-    let { source } = candidate;
-    try {
-      plainPath(path);
-      const record = taskState(dirname(path));
-      if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
-      if (source === 'local' && record.issue) source = 'active';
-      if (record.reference === 'exclude') continue;
-      if (source === 'active') registeredTask(dirname(path), record);
-      else {
-        const snapshot = readTaskContract(path);
-        if (source === 'archive' && snapshot.sha256 !== record.contract_sha256) continue;
-          if (record.local_workspace && snapshot.sha256 !== record.local_workspace.contract_sha256) continue;
-      }
-    } catch (error) {
-      if (error.message === 'data_record_invalid' || ['EACCES', 'EPERM'].includes(error.code)) continue;
-      if (['task_contract_invalid', 'task_contract_unreadable', 'task_invalid'].includes(error.message)) continue;
-      throw error;
+// The same reference preference and registration checks apply to both files.
+export function referenceContract(path, source = 'local') {
+  try {
+    plainPath(path);
+    const directory = dirname(path);
+    const record = taskState(directory);
+    if (record.reference === 'exclude') return;
+    const snapshot = readTaskContract(path);
+    if (source === 'local' && record.issue) {
+      registeredTask(directory, record, snapshot);
+      source = 'active';
     }
-    recent.push({ task, source, path });
-    if (recent.length === 3) break;
+    if (source === 'archive' && snapshot.sha256 !== record.contract_sha256) return;
+    if (record.local_workspace && snapshot.sha256 !== record.local_workspace.contract_sha256) return;
+    return { source, contract: snapshot.contract };
+  } catch (error) {
+    if (['EACCES', 'EPERM'].includes(error.code)) return;
+    if (['data_record_invalid', 'task_contract_invalid', 'task_contract_unreadable', 'task_invalid'].includes(error.message)) return;
+    throw error;
   }
-  return { recent, contract_template_directory, ...(warnings.length && { archive_warnings: warnings }) };
+}
+
+export function taskReferences(storage, identify, filter) {
+  plainPath(storage.path);
+  const local = activeTaskIds(storage).map(task => ({
+    task, path: join(storage.path, 'tasks', task, 'contract.toml'), source: 'local',
+  }));
+  const warnings = [], referenceWarnings = [], matches = [];
+  for (const candidate of [...local, ...archives(storage, warnings)]) {
+    const { task, path } = candidate;
+    let reference, time;
+    try {
+      time = candidate.time ?? lstatSync(path).mtimeMs;
+      reference = referenceContract(path, candidate.source);
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      if (error.message !== 'reparse_path' && !['EACCES', 'EPERM'].includes(error.code)) throw error;
+      referenceWarnings.push({ task, path: error.details?.path ?? path, code: error.code ?? error.message });
+      continue;
+    }
+    if (!reference) continue;
+    const { source, contract } = reference;
+    const template = identify(contract);
+    if (!template || filter && template !== filter) continue;
+    matches.push({ time, task, source, path, ...(!filter && { template }) });
+  }
+  const recent = matches.sort((a, b) => b.time - a.time).slice(0, 3).map(({ time, ...item }) => item);
+  return { recent, total: matches.length, ...(warnings.length && { archive_warnings: warnings }),
+    ...(referenceWarnings.length && { reference_warnings: referenceWarnings }) };
 }
 
 export function pendingRemovals(storage) {

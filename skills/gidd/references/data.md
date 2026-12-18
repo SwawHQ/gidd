@@ -6,9 +6,11 @@
 
 Run `gidd task.new` to get a local task ID and directory. This guide uses `001`. Use `gidd 001` even if the task is linked to GitHub Issue #7. A repository and its worktrees share `<repository>.gidd/`. For example, task 001 for `D:/repos/demo` lives in `D:/repos/demo.gidd/tasks/001/`.
 
-1. Run `gidd task.new.helper` to find recent contracts and [built-in templates](contract/). Copy the selected template into the task's `contract.toml`. Check the repository, branches, Issue number and permissions before registration.
-2. Run `gidd 001.steps`. If the phase is `configure_contract`, follow the hints and retry. This command reads only local data. When taking over a task, review `gidd 001.note`, the conversation and the current Git status.
+1. Run `gidd task.contract.helper` to choose a [built-in template](contract/). Run `gidd task.contract.recent <name>` to review authorizations and checks in up to three recent matching contracts. For example, use `gidd task.contract.recent github-issue.pull.pr-create`. Confirm each step’s authorization with the user for this task. Use the selected template to complete the contract at `contract_path`. Check the repository, branches and any applicable Issue number before registration.
+2. Run `gidd 001.steps`. If the phase is `configure_contract`, follow the hints and retry. This command reads only local data. If the checked-out branch differs from the registered branch, check `expected_branch` and `actual_branch` before you continue. When taking over a task, review `gidd 001.note`, the conversation and the current Git status.
 3. Follow the contract in order. Run each step's `before` checks. For `ask`, get user approval for this operation. For `auto`, stay within the agreed scope. Check `error_authorization` separately on failure. A command's `--confirm` value cannot grant user approval.
+
+Run `gidd task.contract.recent` without a name to see up to three contracts across all templates. Use a result's `template` to filter the next query. The `total` counts valid matches and excludes tasks marked `exclude`. Results use the modification time for local contracts and the archive time for archived contracts. If `contract.toml` or `state.json` is a symbolic link or junction, GIDD skips that task and reports its ID, file path and reason in `reference_warnings`.
 
 ## Requirements and Issue sync
 
@@ -21,7 +23,11 @@ Use the first-level heading in `issue.md` for the title and the body for require
 | `github-issue.publish.<delivery>.toml` | Publish local requirements before development. Omit the number for a new Issue. To update an existing Issue, set `issue.number` under `[github]`. |
 | `github-issue.pull.*` | Set the existing Issue number. Run `gidd 001.issue.pull` before confirming requirements even if the copies match. This workflow has no `.issue.push` step. |
 
-For development tasks, use `gidd 001.issue.check` to compare both copies. Sync is manual. When authorized, run `gidd 001.issue.check --sync` to apply nonconflicting remote changes or refresh the sync baseline. Pull contracts still require the initial pull. Save any edits you need before overwriting them. Recheck acceptance criteria when requirements change.
+`gidd 001.issue.helper` gives writing or review guidance for the current contract template. `recent` lists titles and paths for up to three other tasks with the same template, sorted by the modification time of `issue.md`. It skips initial templates, invalid documents, cleaned tasks and tasks marked `ref exclude`. Use `gidd 001.issue.helper local-issue.merge` to select a different template for the examples. The guidance still follows the current contract.
+
+`gidd 001.issue.check` checks the file at `issue_path` offline. `format` reports the title, basic validity and whether the file still matches the initial template. With a saved baseline and a valid document, `issue_sync.local_changed` reports whether the local content has changed. Review the requirements and acceptance criteria at `issue_confirm` even when the format is valid.
+
+For development tasks linked to a GitHub Issue, use `gidd 001.issue.compare` to compare the local copy with GitHub. Sync is manual. When authorized, run `gidd 001.issue.compare --sync` to apply nonconflicting remote changes or refresh the sync baseline. Pull contracts still require the initial pull. Save any edits you need before overwriting them. Recheck acceptance criteria when requirements change.
 
 Different repositories can have active tasks with the same Issue number. Run `gidd task --issue 7` and check the push repository in each registered task's `issue_url`. SSH and HTTPS URLs for the same repository identify the same Issue.
 
@@ -33,9 +39,9 @@ Different repositories can have active tasks with the same Issue number. Run `gi
 
 ## Branches and delivery
 
-Set `target.branch` to the branch checked out in the main workspace at registration. For a dedicated worktree, work in the path returned by `gidd 001.workspace.prepare`. If two tasks need `gidd-issue-7`, set a different `git.work_branch` for one of them.
+For development contracts other than `github-issue.pull.pr-create.toml`, set `target.branch` to the branch checked out in the main workspace at registration. For a dedicated worktree, work in the path returned by `gidd 001.workspace.prepare`. If two tasks need `gidd-issue-7`, set a different `git.work_branch` for one of them.
 
-GitHub development contracts can set separate fetch and push URLs under `[git]`. Local tasks that push only need the push URL. For each omitted URL, GIDD checks `for.swaw.gidd` first, then the target branch and repository settings. The contract leaves Git remote settings unchanged. Keep credentials out of URLs.
+GitHub development contracts can set separate fetch and push URLs under `[git]`. Local tasks that push only need the push URL. Where the contract permits an omitted URL, GIDD checks `for.swaw.gidd` first, then the target branch and repository settings. The contract leaves Git remote settings unchanged. Keep credentials out of URLs.
 
 ```toml
 [git]
@@ -44,11 +50,23 @@ fetch_branch = "main"
 push_url = "git@github.com:team/project.git"
 ```
 
-This example prepares the workspace from `main` in `upstream/project` and uses `team/project` for Issues, pushes and PRs.
+For a `pr-merge` contract, this example prepares the workspace from `main` in `upstream/project` and uses `team/project` for Issues, pushes and PRs.
 
 **Review the commits before pushing.** With `push_from = "target"`, GIDD pushes the entire task target branch. It may include other tasks' commits even if you set a different `git.push_branch` or see no shared branch warning in `.steps`. PR workflows push the working branch.
 
-Follow the `close_issue` authorization. If the requirements are met, use `gidd 001.close-issue` (default reason `completed`). If you decide against doing the work, use `gidd 001.close-issue --reason not_planned`. Both require delivery verification. Do not infer the reason from a lack of new commits. Mark duplicates on GitHub.
+If the contract includes `close_issue`, follow its authorization. If the requirements are met, use `gidd 001.close-issue` (default reason `completed`). If you decide against doing the work, use `gidd 001.close-issue --reason not_planned`. Both require delivery verification. Do not infer the reason from a lack of new commits. Mark duplicates on GitHub.
+
+## Submit a PR for maintainer review
+
+Use [github-issue.pull.pr-create.toml](contract/github-issue.pull.pr-create.toml) in a clone of the upstream project or its fork. Verify the local clone yourself. GIDD checks the two repositories specified by the contract and leaves `origin` unchanged. Prepare a fork first if needed.
+
+1. Set `github.repository` to the upstream owner and repository, and `github.issue.number` to an existing Issue. Set `git.fetch_url` to the upstream URL. Set `git.push_url` to a fork in the same network or to the upstream repository if you can push there.
+2. Set `target.branch` to the upstream PR base. Check the planned repositories and branches with `gidd 001.steps`. Use `gidd 001.doctor` for online checks.
+3. Pull and confirm the Issue. Run `gidd 001.workspace.prepare`. The worktree starts at the upstream commit on `git.fetch_branch`, which defaults to `target.branch`. The local base branch can be absent. Preparation leaves the main workspace unchanged.
+4. Develop, test and commit in the worktree. Review the changes, then run `gidd 001.push`. Write `pr.md` at the `contribution.pr_path` shown by `.steps`. Use `# <title>` on the first line and include a nonempty body.
+5. Confirm the PR text and branches. Run `gidd 001.pr-create` to create a draft. If the response is lost, repeat that command to recover the PR number. Follow the separate `pr_ready` authorization before running `gidd 001.pr-create --ready <PR#>`.
+
+Delivery ends when the PR is ready for review. Keep the workspace and working branch for follow-up commits. This task has no merge, target sync, Issue closure, replacement or cleanup after preparation.
 
 ## Recovery
 
@@ -67,4 +85,4 @@ For remaining work on a registered GitHub Issue, get user approval and run `gidd
 
 Save any copy of `issue.md` you need before running `gidd 001.cleanup`. If confirmation is required, review the files and changes, then run the full command in `next`. If the contents change, review them again and use the new confirmation value. After delivery, GIDD archives the contract and notes and removes the local Issue copy. When creating a task, GIDD attempts to delete archives older than 100 days.
 
-For a dedicated worktree, cleanup verifies delivery, deletes the local working branch and releases the directory for reuse. For PRs, it also deletes the remote PR source branch (`git.push_branch` or the working branch name). To remove a released directory, check its path with `gidd worktree` and run `gidd worktree.remove <path>`. Before deleting the entire data directory, read its [README.md](worktree-directory.md).
+For a dedicated worktree, cleanup verifies delivery, deletes the local working branch and releases the directory for reuse. For `pr-merge` tasks, it also deletes the remote PR source branch (`git.push_branch` or the working branch name). To remove a released directory, check its path with `gidd worktree` and run `gidd worktree.remove <path>`. Before deleting the entire data directory, read its [README.md](worktree-directory.md).

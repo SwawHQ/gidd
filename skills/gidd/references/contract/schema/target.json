@@ -15,7 +15,7 @@
     "branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "Use the branch checked out in the main workspace at registration. GIDD keeps this target branch for the task."
+      "description": "For github-issue.pr-create, use the upstream PR base branch. It need not exist locally. For other tasks, use the branch checked out in the main workspace at registration."
     }
   }
 }

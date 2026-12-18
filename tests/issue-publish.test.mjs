@@ -57,10 +57,14 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     assert.deepEqual(repeated.issue, report.issue);
     for (const action of ['workspace.prepare', 'issue.pull', 'push', 'merge', 'pr-create', 'target-sync', 'close-issue'])
       await assert.rejects(d.run(action), /delivery_not_applicable/);
-    await assert.rejects(d.run('issue.check', '--sync'), /delivery_not_applicable/);
+    await assert.rejects(d.run('issue.compare', '--sync'), /delivery_not_applicable/);
     write(d.issue_path, edited);
     assert.equal((await d.publish()).issue_sync.status, 'local_changed');
     assert.match((await d.run('steps')).hint, /\.cleanup/);
+    const offline = await d.run('issue.check');
+    assert.equal(offline.issue_sync.local_changed, true);
+    assert.match(offline.hint, /\.cleanup/);
+    assert.equal((await d.run('issue.helper')).template, 'github-issue.publish');
     assert.ok(!s.control.calls.slice(count).some(args => args[0] === 'api'));
     assert.deepEqual(taskState(d.directory), registered);
     await d.run('note', 'Published');
@@ -76,7 +80,7 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     assert.equal(taskState(archived).issue_url, report.issue.url);
     assert.equal(taskState(archived).issue, 11);
     assert.ok(existsSync(join(archived, 'notes.json')));
-    assert.ok(taskCli(s.target)('task.new.helper').recent.some(row => row.task === d.task && row.source === 'archive'));
+    assert.ok(taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task && row.source === 'archive'));
     assert.equal(s.control.issues.get(11).state, 'open');
     assert.deepEqual(writes(s), ['POST']);
     assert.deepEqual(checkout(), before);
@@ -132,7 +136,7 @@ test('a confirmed POST reserves the Issue against another task before registrati
     assert.equal(pending.phase, 'created');
     const other = await s.loadContract(s.contractFile('other', { number: 11 }));
     write(other.issue_path, original);
-    await s.invoke('issue.check', [other.task, '--sync']);
+    await s.invoke('issue.compare', [other.task, '--sync']);
     write(other.issue_path, edited);
     const before = { ...s.control.issues.get(11) };
     const push = (...args) => s.invoke('issue.push', [other.task, ...args]);
@@ -458,7 +462,7 @@ test('publish-only cleanup can retry and release the open Issue for an independe
     const saved = taskState(join(archive, readdirSync(archive)[0]));
     assert.equal(saved.reference, 'exclude');
     assert.equal(saved.issue, 11);
-    assert.ok(!taskCli(s.target)('task.new.helper').recent.some(row => row.task === d.task));
+    assert.ok(!taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task));
     assert.equal((await prepare()).issue.number, 11);
     assert.equal(taskState(developer.directory).workspace, 'target');
     assert.equal(readFileSync(developer.issue_path, 'utf8'), original);

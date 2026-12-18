@@ -135,7 +135,7 @@ for (const method of ['merge', 'squash']) test('local-issue.merge without remote
     assert.equal(result.status, 'success', JSON.stringify(result));
     assert.equal(s.native(['branch', '--list', branch]), '');
     assert.equal(cli('worktree', path).workspace.state, 'available');
-    assert.equal(cli('task.new.helper').recent[0].source, 'archive');
+    assert.equal(cli('task.contract.recent', 'local-issue.merge').recent[0].source, 'archive');
   } finally { await s.dispose(); }
 });
 
@@ -378,7 +378,7 @@ test('local-issue.commit-push checks the push endpoint and requires every new co
     const preview = cli(id + '.cleanup');
     assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
     assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
-    assert.equal(cli('task.new.helper').recent[0].source, 'archive');
+    assert.equal(cli('task.contract.recent', 'local-issue.commit-push').recent[0].source, 'archive');
   } finally { await s.dispose(); }
 });
 
@@ -534,7 +534,7 @@ test('local workspace cleanup archives reference preferences and notes', async t
       assert.deepEqual(JSON.parse(readFileSync(join(archived, 'state.json'))), {
         reference, contract_sha256: createHash('sha256').update(text).digest('hex'),
       });
-      const matches = cli('task.new.helper').recent.filter(row => row.task === id);
+      const matches = cli('task.contract.recent', 'local-issue.commit').recent.filter(row => row.task === id);
       assert.deepEqual(matches, reference === 'include' ? [{ task: id, source: 'archive', path: join(archived, 'contract.toml') }] : []);
     }
   } finally { await s.dispose(); }

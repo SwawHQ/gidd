@@ -60,6 +60,10 @@ hint.en = "Resolve the {blocked_by} check, then rerun doctor."
 hint.zh-CN = "请先解决 {blocked_by} 检查项的问题，然后重新运行 doctor。"
 commands = []
 
+[reasons."delivery_repository_mismatch"]
+hint.en = "Check that github.repository matches git.fetch_url and that git.push_url uses the same host. Check for renamed repositories."
+hint.zh-CN = "请核对 github.repository 和 git.fetch_url 是否指向同一仓库，git.push_url 是否使用同一主机，并检查仓库是否已改名。"
+
 [commands."ensure"]
 executable = "ensure"
 args = []
@@ -233,6 +237,18 @@ commands = []
 enabled = true
 hint.en = "Check the reported read probes in details. Skipped checks remain unverified. Read access does not prove write permission."
 hint.zh-CN = "请查看 details 中各项读取检查的结果。已跳过的检查仍未验证。读取成功不能证明具有写入权限。"
+
+[checks."folder.git.remote..online".reasons."delivery_fork_network_mismatch"]
+hint.en = "Check git.push_url. Use the upstream repository or an existing fork in the same GitHub fork network."
+hint.zh-CN = "请核对 git.push_url。请使用上游仓库或同一 GitHub Fork 网络中已有的仓库。"
+
+[checks."folder.git.remote..online".reasons."delivery_repository_unavailable"]
+hint.en = "Check the repository in details.request and the selected account's access. If the fork is missing, prepare it before retrying."
+hint.zh-CN = "请核对 details.request 所指的仓库和所选账号的访问权限。若缺少 Fork，请先准备好 Fork 再重试。"
+
+[checks."folder.git.remote..online".reasons."delivery_push_permission_denied"]
+hint.en = "Check whether the push repository is archived or disabled and whether the selected account can push to it."
+hint.zh-CN = "请检查推送仓库是否已归档或停用，并核对所选账号的推送权限。"
 
 [checks."folder.git.remote"]
 enabled = true

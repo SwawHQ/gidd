@@ -11,7 +11,9 @@ import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { taskDirectory } from '../../shared/task-records.mjs';
 import { checkCreatedIssueOwner, checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { inspectContractRepository } from '../../shared/task-contract.mjs';
-import { remoteIdentity } from '../../shared/remote-binding.mjs';
+import { issueKey } from '../../shared/issue-identity.mjs';
+import { remoteAddress } from '../../shared/config.mjs';
+import { contributionRepository, remoteIdentity } from '../../shared/remote-binding.mjs';
 
 const reviewHint = () => resolveLanguage() === 'en'
   ? 'Review the changed requirements and acceptance criteria. Decide whether to update the plan or repeat any checks.'
@@ -25,24 +27,30 @@ function saveIssueSync(directory, number, url, sha256, pulled) {
   updateState(directory, { issue_sync: { number, url, sha256, ...(pulled && { pulled: true }) } });
 }
 
-export async function inspectTaskIssue(directory, contract, record, options, { git, execute, signal, storage }) {
-  const only = contract.workspace === 'none';
-  if (only && options.action !== 'steps') throw new Error('delivery_not_applicable');
-  if (only || (!record && options.action !== 'steps')) {
+// Read only saved binding information. Neither steps nor issue.check contacts GitHub.
+export function localIssueState(directory, contract, record) {
+  const state = taskState(directory);
+  if (contract.workspace === 'none') {
     const pending = creationForTask(directory);
-    checkPublicationBinding(contract, taskState(directory), pending);
-    if (only && ['creating', 'created'].includes(pending?.phase))
+    checkPublicationBinding(contract, state, pending);
+    if (['creating', 'created'].includes(pending?.phase))
       return { recovery: pending.phase === 'creating' && !contract.github?.issue ? 'number' : 'register' };
   }
-  if (options.action === 'steps') {
-    const saved = taskState(directory).issue_sync;
-    const number = contract.github?.issue?.number ?? record?.issue;
-    verifyIssueBinding(saved, number, record && record.delivery.remote.push.repository + '/issues/' + number);
-    if (!number) return {};
-    const cached = usesIssuePull(contract) ? hasPulledIssue(saved) : saved?.sha256;
-    if (!cached) return { issue_sync: { status: 'unverified', number } };
-    return { issue_sync: { status: 'cached', number, url: saved.url }, baseline: saved.sha256 };
-  }
+  const saved = state.issue_sync;
+  const number = contract.github?.issue?.number ?? record?.issue;
+  const repository = contract.github?.repository
+    ? contributionRepository(contract.git, contract.github.repository)
+    : remoteAddress(contract.git?.push_url)?.identity;
+  verifyIssueBinding(saved, number, record ? issueKey(record) : repository && repository + '/issues/' + number);
+  if (!number) return {};
+  const cached = usesIssuePull(contract) ? hasPulledIssue(saved) : saved?.sha256;
+  if (!cached) return { issue_sync: { status: 'unverified', number } };
+  return { issue_sync: { status: 'cached', number, url: saved.url }, baseline: saved.sha256 };
+}
+
+export async function compareTaskIssue(directory, contract, record, options, { git, execute, signal, storage }) {
+  if (contract.workspace === 'none') throw new Error('delivery_not_applicable');
+  if (!record) checkPublicationBinding(contract, taskState(directory), creationForTask(directory));
   const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal, storage,
     transfer: options.transfer, confirm: options.confirm, sync: options.sync });
   return options.transfer && issue_sync.status === 'confirmation_required'
@@ -91,7 +99,7 @@ export async function checkDeliveryIssue(directory, record, { localOnly, execute
   const path = join(directory, 'issue.md');
   const local = readLocalIssue(path);
   const localHash = local === null ? null : documentHash(local);
-  const check = 'gidd ' + basename(directory) + '.issue.check';
+  const check = 'gidd ' + basename(directory) + '.issue.compare';
   let result;
   if (localOnly && saved?.sha256 && saved.number === record.issue) {
     if (localHash === saved.sha256) return;
@@ -126,7 +134,7 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
     checkCreatedIssueOwner(storage, record);
     taskDirectory(storage, record);
   }
-  const url = record.delivery.remote.push.repository + '/issues/' + number;
+  const url = issueKey(record);
   verifyIssueBinding(saved, number, url);
   const connection = await repositoryConnection(repository, { execute, signal, github: true, record });
   const issue = await readIssue(connection, number, { document: true });
@@ -146,7 +154,7 @@ async function checkTaskIssue(directory, contract, { record, git, execute, signa
 function equalCopyHint(prefix, saved, remoteHash, pullOnly) {
   const firstPull = pullOnly && !hasPulledIssue(saved);
   if (!firstPull && (!saved?.sha256 || saved.sha256 === remoteHash)) return;
-  const command = prefix + (firstPull ? '.issue.pull' : '.issue.check --sync');
+  const command = prefix + (firstPull ? '.issue.pull' : '.issue.compare --sync');
   if (resolveLanguage() === 'en') {
     const reason = firstPull ? 'The copies match, but the initial pull is still required. '
       : 'The copies match, but the sync baseline is out of date. ';

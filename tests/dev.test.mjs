@@ -48,12 +48,12 @@ test('test command executes every suite and rejects failures or premature zero e
     assert.match(selected.stdout,/PASS tests\/task-doctor\.test\.mjs/);
     assert.doesNotMatch(selected.stdout,/Rerun \(PowerShell\):/);
     const tasks = ok(run(process.execPath, [runner, '.test', 'issue-task']));
-    assert.match(tasks.stdout, /Suite summary: 6 passed, 0 failed/);
-    for (const suffix of ['', '-create', '-prepare', '-delivery', '-closure', '-merge']) assert.match(tasks.stdout, new RegExp(`PASS tests/issue-task${suffix}\\.test\\.mjs`));
+    assert.match(tasks.stdout, /Suite summary: 7 passed, 0 failed/);
+    for (const suffix of ['', '-create', '-prepare', '-delivery', '-closure', '-merge', '-contribution']) assert.match(tasks.stdout, new RegExp(`PASS tests/issue-task${suffix}\\.test\\.mjs`));
     write(join(f.root, 'tests/issue-task-merge.test.mjs'), "import {test} from 'node:test'; test('unfinished', () => process.exit(0));");
     const unfinished = run(process.execPath, [runner, '.test', 'issue-task']);
     assert.equal(unfinished.status, 1);
-    assert.match(unfinished.stdout, /Suite summary: 5 passed, 1 failed/);
+    assert.match(unfinished.stdout, /Suite summary: 6 passed, 1 failed/);
     assert.match(unfinished.stdout, /Rerun \(PowerShell\): .*\.test-(bun|node) issue-task\r?\n/);
     assert.notEqual(run(process.execPath,[runner,'.test','unknown']).status,0);
     assert.notEqual(run(process.execPath,[runner,'.test-live',f.root]).status,0);

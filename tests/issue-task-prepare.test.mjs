@@ -1,9 +1,80 @@
 import { test } from 'node:test';
 import { unlinkSync } from 'node:fs';
 import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
+import { checkPushBranchOwner } from '../skills/gidd/scripts.js/shared/task-registration.mjs';
 import { readTask, readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { assert, existsSync, join, readFileSync, write } from './support/helpers.mjs';
-import { installation, noPreparedResources, taskCli } from './support/issue-task.mjs';
+import { contributionTask, installation, noPreparedResources, taskCli } from './support/issue-task.mjs';
+
+test('a PR base reserves its branch upstream and not on the fork', () => {
+  const upstream = 'https://github.com/upstream/repo', fork = 'https://github.com/test/repo';
+  const active = { issue: 7, workspace: 'active', target_branch: 'main',
+    delivery: { mode: 'github-issue.pr-create', remote: { github: upstream, push: { repository: fork } } },
+    contract: { workspace: 'worktree', push_from: 'work' } };
+  const proposed = repository => ({ issue: 8, target_branch: 'release',
+    delivery: { mode: 'github-issue.pr-merge', remote: { push: { repository } } },
+    contract: { workspace: 'worktree', push_from: 'work', git: { push_branch: 'main' } } });
+  checkPushBranchOwner(proposed(fork), [active]);
+  assert.throws(() => checkPushBranchOwner(proposed(upstream), [active]), /delivery_push_branch_in_use/);
+  assert.throws(() => checkPushBranchOwner(active, [{ ...proposed(upstream), workspace: 'other' }]), /delivery_push_branch_in_use/);
+});
+
+test('community preparation pins the selected upstream commit across retries without a local target', async t => {
+  const s = installation(t);
+  try {
+    const draft = await contributionTask(s, { git: { fetch_branch: 'next', work_branch: 'fix-7', push_branch: 'review/fix-7' } });
+    const { task, upstreamHead } = draft;
+    s.native(['branch', '-m', 'develop']);
+    const base = s.native(['commit-tree', 'HEAD^{tree}', '-p', upstreamHead, '-m', 'Before interruption']);
+    s.native(['push', s.control.fetchBare, base + ':refs/heads/next']);
+    write(join(s.target, 'tracked.txt'), 'local edits\n');
+    s.control.calls.length = 0;
+    const steps = await s.invoke('steps', [task]);
+    assert.equal(steps.contribution.issue_url, 'https://github.com/upstream/repo/issues/7');
+    assert.deepEqual(steps.contribution.fetch, { repository: 'https://github.com/upstream/repo', branch: 'next' });
+    assert.deepEqual(steps.contribution.head, { repository: 'https://github.com/test/repo', branch: 'review/fix-7' });
+    assert.deepEqual(steps.contribution.base, { repository: 'https://github.com/upstream/repo', branch: 'main' });
+    assert.equal(steps.contribution.pr_path, join(draft.directory, 'pr.md'));
+    assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
+    await s.invoke('issue.pull', [task]);
+    const original = readFileSync(draft.contract_path, 'utf8');
+    write(draft.contract_path, original.replaceAll('upstream/repo', 'other/repo'));
+    await assert.rejects(s.invoke('steps', [task]), /issue_binding_mismatch/);
+    write(draft.contract_path, original);
+    s.control.fetchFailure = true;
+    await assert.rejects(s.invoke('workspace.prepare', [task]), /delivery_remote_failed/);
+    s.control.fetchFailure = false;
+    const moved = s.native(['commit-tree', 'HEAD^{tree}', '-p', base, '-m', 'New changes']);
+    s.native(['push', s.control.fetchBare, moved + ':refs/heads/next']);
+    const result = await s.invoke('workspace.prepare', [task]);
+    assert.equal(result.workspace.start_commit, base);
+    assert.equal(s.native(['rev-parse', 'HEAD'], result.workspace.path), base);
+    assert.equal(s.native(['branch', '--show-current']), 'develop');
+    assert.equal(s.native(['branch', '--list', 'main']), '');
+    assert.equal(s.native(['for-each-ref', 'refs/gidd/delivery/']), '');
+    assert.equal(readFileSync(join(s.target, 'tracked.txt'), 'utf8'), 'local edits\n');
+    s.control.calls.length = 0;
+    assert.equal((await s.invoke('workspace.prepare', [task])).workspace.path, result.workspace.path);
+    assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
+  } finally { await s.dispose(); }
+});
+
+test('a fork Issue and an upstream contribution with the same number have distinct owners', async t => {
+  const s = installation(t);
+  try {
+    const original = await s.invoke('workspace', ['7']);
+    const draft = await contributionTask(s, { git: { work_branch: 'another-7' } });
+    await s.invoke('issue.pull', [draft.task]);
+    const upstream = await s.invoke('workspace.prepare', [draft.task]);
+    assert.equal(original.issue.url, 'https://github.com/test/repo/issues/7');
+    assert.equal(upstream.issue.url, 'https://github.com/upstream/repo/issues/7');
+    assert.notEqual(upstream.workspace.path, original.workspace.path);
+    assert.equal((await s.invoke('steps', [draft.task])).issue_sync.url, upstream.issue.url);
+    assert.equal((await s.invoke('status', ['001'])).issue.url, original.issue.url);
+    assert.equal((await s.invoke('status', [draft.task])).issue.url, upstream.issue.url);
+    assert.equal(taskCli(s.target)('task.new', '--replace', draft.task).details.code, 'delivery_not_applicable');
+  } finally { await s.dispose(); }
+});
 
 test('workspace registration retains its plan after preparation fails and repeats offline', async (t) => {
   const s = installation(t);

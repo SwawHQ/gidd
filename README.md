@@ -71,7 +71,7 @@ GIDD stores Git, GitHub CLI, Bun, Node.js, and global settings in `~/.agents/ski
 
 ## Built-in contract templates
 
-Run `gidd task.new.helper` to see recent task contracts and the [built-in contract template directory](skills/gidd/references/contract/).
+Run `gidd task.contract.helper` to see the [built-in contract templates](skills/gidd/references/contract/) and `gidd task.contract.recent [name]` to see recent contracts.
 
 ```text
 local-issue.commit.toml                #Keep requirements locally, commit to the target branch without pushing
@@ -86,6 +86,7 @@ github-issue.publish.pr-merge.toml     #Publish requirements to a GitHub issue, 
 
 github-issue.pull.commit-push.toml     #Pull requirements from a GitHub issue, commit to the target branch and push
 github-issue.pull.merge-push.toml      #Pull requirements from a GitHub issue, work in a separate workspace, merge locally, then push
+github-issue.pull.pr-create.toml       #Pull requirements from an upstream issue and submit a PR for maintainer review
 github-issue.pull.pr-merge.toml        #Pull requirements from a GitHub issue, work in a separate workspace and merge via a PR
 ```
 
@@ -100,7 +101,8 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd doctor [--offline]                                   #Check local setup, remote access and the default gh account
 
   gidd task.new [--replace <old-task-id>]                   #Create a task or get the pending replacement directory
-  gidd task.new.helper                                      #Show recent contracts and the template directory
+  gidd task.contract.helper                                 #List contract templates and their uses
+  gidd task.contract.recent [name]                          #Show up to three recent contracts, optionally by template
   gidd task [--issue <number> | --pr <number>]              #List active tasks or filter by registered Issue or PR
   gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
   gidd <task-id>.note ["<text>"]                            #Show notes or append a note
@@ -108,7 +110,9 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd <task-id>                                            #Show local task and workspace state
   gidd <task-id>.steps                                      #Read local issue.md and list steps, permissions and commands
   gidd <task-id>.gh.auth                                    #Verify the task's GitHub account or sign in if needed
-  gidd <task-id>.issue.check [--sync]                       #Compare Issue copies; --sync applies safe local updates
+  gidd <task-id>.issue.helper [name]                        #Show writing guidance and recent issues by template
+  gidd <task-id>.issue.check                                #Check local issue.md and saved sync information offline
+  gidd <task-id>.issue.compare [--sync]                     #Compare with GitHub and use --sync for safe local updates
   gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
   gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task
   gidd <task-id>.issue.push                                 #Publish a new Issue or update the linked Issue

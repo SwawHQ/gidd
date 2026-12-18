@@ -7,6 +7,7 @@ const fail = reason => { throw new Error(reason); };
 
 export async function cleanupWorktree({ repository, record, git, rows, inspect, key, report, save, execute, signal, account, contract, publishedHead, pr, taskId, expectedHead }) {
   const mode = record.delivery.mode;
+  if (mode === 'github-issue.pr-create') fail('delivery_not_applicable');
   if (!record.branch || !record.target_branch || !record.start_commit || record.branch === record.target_branch) fail('worktree_delivery_metadata_missing');
   if (record.cleanup && record.cleanup.mode !== mode) fail('worktree_cleanup_mode_mismatch');
   const branchRef = 'refs/heads/' + record.branch, targetRef = 'refs/heads/' + record.target_branch;

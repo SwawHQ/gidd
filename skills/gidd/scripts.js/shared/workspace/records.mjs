@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { remoteAddress } from '../config.mjs';
 import { validLocalMerge } from '../local-delivery.mjs';
 import { registryLocation, readRegistry, updateRegistry } from '../managed-storage.mjs';
+import { isPrDelivery } from '../contract/steps.mjs';
 import { validRemoteBinding } from '../remote-binding.mjs';
 import { plainPath } from '../storage.mjs';
 import { validTaskId } from '../task-directory.mjs';
@@ -15,8 +16,8 @@ export const validBranchArgument = value => typeof value === 'string' && value.l
 
 export function validDeliveryContext(value) {
   if (['local-issue.merge', 'local-issue.merge-push'].includes(value?.mode)) return Object.keys(value).length === 2 && typeof value.task === 'string' && validTaskId(value.task);
-  return value && ['github-issue.commit-push', 'github-issue.merge-push', 'github-issue.pr-merge'].includes(value.mode) &&
-    Object.keys(value).every(field => ['mode', 'remote'].includes(field)) && validRemoteBinding(value.remote);
+  return value && (isPrDelivery(value.mode) || ['github-issue.commit-push', 'github-issue.merge-push'].includes(value.mode)) &&
+    Object.keys(value).every(field => ['mode', 'remote'].includes(field)) && validRemoteBinding(value.remote, value.mode);
 }
 
 function validCleanupRecord(value) {

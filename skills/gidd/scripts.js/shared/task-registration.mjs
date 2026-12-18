@@ -1,7 +1,7 @@
 import { activeTaskIds, taskState } from './task-directory.mjs';
 import { issueKey, sameIssue } from './issue-identity.mjs';
 import { recordIssueCopy } from './issue-sync.mjs';
-import { usesIssuePull } from './contract/steps.mjs';
+import { isPrDelivery, usesIssuePull } from './contract/steps.mjs';
 import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +11,7 @@ import { readRecords } from './workspace/records.mjs';
 import { registryLocation, samePath } from './managed-storage.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { inspectContractRepository } from './task-contract.mjs';
-import { remoteIdentity, sameRemoteBinding } from './remote-binding.mjs';
+import { apiRepository, remoteIdentity, sameRemoteBinding } from './remote-binding.mjs';
 import { newTask, readTasks, readTask, saveTask, taskPath, issuePath, saveIssue } from './task-records.mjs';
 
 export function checkRequestedContract(task, contract) {
@@ -74,12 +74,15 @@ function receivingBranchesConflict(branch, reserved, exclusive) {
 }
 
 function receivingConflict(task, other) {
-  if (other.delivery.remote.push.repository !== task.delivery.remote.push.repository) return;
+  const destination = task.delivery.remote.push.repository, otherDestination = other.delivery.remote.push.repository;
   const branch = receivingBranch(task), reserved = receivingBranch(other);
-  const pr = task.delivery.mode === 'github-issue.pr-merge', otherPr = other.delivery.mode === 'github-issue.pr-merge';
-  if (pr && otherPr && task.target_branch === reserved) return reserved;
-  if (pr && otherPr && branch === other.target_branch) return branch;
-  if (receivingBranchesConflict(branch, reserved, pr || otherPr)) return branch;
+  const pr = isPrDelivery(task.delivery.mode), otherPr = isPrDelivery(other.delivery.mode);
+  if (pr && otherPr) {
+    // A PR base belongs to the upstream repository, which may differ from the push destination.
+    if (apiRepository(task.delivery.remote) === otherDestination && task.target_branch === reserved) return reserved;
+    if (apiRepository(other.delivery.remote) === destination && branch === other.target_branch) return branch;
+  }
+  if (destination === otherDestination && receivingBranchesConflict(branch, reserved, pr || otherPr)) return branch;
 }
 
 export function editedBranchWarning(task, id, owner, edited) {
@@ -102,7 +105,7 @@ export function checkPushBranchOwner(task, tasks, storage, digest) {
       const push = taskState(join(storage.path, 'tasks', id)).local_workspace?.push;
       if (push && ((digest && push.digest === digest) ||
           (push.repository && push.repository === task.delivery.remote.push.repository)) &&
-          receivingBranchesConflict(branch, push.branch, task.delivery.mode === 'github-issue.pr-merge'))
+          receivingBranchesConflict(branch, push.branch, isPrDelivery(task.delivery.mode)))
         throw Object.assign(new Error('delivery_push_branch_in_use'), {
           details: { push_branch: branch, owner_task: id },
         });
@@ -143,7 +146,7 @@ export function checkWorkBranchOwner(branch, tasks, task) {
   });
   if (owner) throw Object.assign(new Error('worktree_branch_exists'), {
     details: { work_branch: branch, owner_issue: owner.issue,
-      ...(task && task.delivery.remote.push.repository !== owner.delivery.remote.push.repository
+      ...(task && apiRepository(task.delivery.remote) !== apiRepository(owner.delivery.remote)
         ? { owner_issue_url: issueKey(owner) } : {}) },
   });
 }
@@ -171,7 +174,7 @@ export async function checkWorkspaceBranches(repository, task, tasks, git, conne
   const destination = receivingBranch(task);
   if (destination) {
     await connection.verifyRemote();
-    await checkReceivingBranch(destination, task.delivery.mode !== 'github-issue.pr-merge', patterns =>
+    await checkReceivingBranch(destination, !isPrDelivery(task.delivery.mode), patterns =>
       connection.git(repository, ['ls-remote', '--heads', connection.remote.push.url, ...patterns]));
   }
 }
@@ -199,13 +202,14 @@ async function checkDevelopmentBase(repository, branch, git) {
   if (base !== branch) throw new Error('delivery_target_branch_mismatch');
 }
 
-// Every GitHub task binds its repository. Only development needs a base commit.
+// A contribution starts at an upstream commit. Only workflows that operate on
+// the local target branch need it checked out in the main workspace.
 export async function prepareTaskRegistration(repository, options, { storage, git }) {
   const tasks = readTasks(storage);
   const { contract, mode } = options;
   const remote = await inspectContractRepository(contract, git, mode);
   const branch = contract.target.branch;
-  if (contract.workspace !== 'none') await checkDevelopmentBase(repository, branch, git);
+  if (contract.workspace !== 'none' && mode !== 'github-issue.pr-create') await checkDevelopmentBase(repository, branch, git);
   const delivery = { mode, remote: remoteIdentity(remote) };
   const task = newTask(options.issue, delivery, branch);
   task.contract = JSON.parse(JSON.stringify(contract));

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "github-issue.pr-create",
+  "required": ["push_from", "git", "github"],
+  "properties": {
+    "workspace": { "const": "worktree" },
+    "push_from": { "const": "work" },
+    "git": {
+      "required": ["fetch_url", "push_url"],
+      "properties": { "merge_method": false }
+    },
+    "github": { "required": ["repository"] },
+    "steps": {
+      "minItems": 12,
+      "maxItems": 12,
+      "prefixItems": [
+        { "properties": { "action": { "const": "issue_pull" } } },
+        { "properties": { "action": { "const": "issue_confirm" } } },
+        { "properties": { "action": { "const": "workspace_prepare" } } },
+        { "properties": { "action": { "const": "development" } } },
+        { "properties": { "action": { "const": "internal_acceptance" } } },
+        { "properties": { "action": { "const": "add" } } },
+        { "properties": { "action": { "const": "commit" } } },
+        { "properties": { "action": { "const": "push" } } },
+        { "properties": { "action": { "const": "pr_write" } } },
+        { "properties": { "action": { "const": "pr_confirm" } } },
+        { "properties": { "action": { "const": "pr_create" } } },
+        { "properties": { "action": { "const": "pr_ready" } } }
+      ]
+    }
+  }
+}

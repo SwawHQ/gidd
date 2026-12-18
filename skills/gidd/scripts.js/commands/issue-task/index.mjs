@@ -9,20 +9,25 @@ export function parseIssueTaskArguments(route, args) {
   if (route === 'task' && !args.length) return { action: 'list' };
   if (route === 'task' && args.length === 2 && ['--issue', '--pr'].includes(args[0]) && issueNumber(args[1]))
     return { action: 'list', filter: args[0].slice(2), number: Number(args[1]) };
-  if (route === 'task.new.helper' && !args.length) return { action: 'new-helper' };
+  if (route === 'task.contract.helper' && !args.length) return { action: 'contract-helper' };
+  if (route === 'task.contract.recent' && (!args.length || args.length === 1 && args[0]))
+    return { action: 'contract-recent', template: args[0] };
   if (route === 'task.new' && !args.length) return { action: 'new' };
   if (route === 'task.new' && args.length === 2 && args[0] === '--replace' && validTaskId(args[1]))
     return { action: 'new', replaces: args[1] };
   const id = route.split('.')[0];
   if (!validTaskId(id)) fail('invalid_arguments');
   if (route === id + '.gh.auth' && !args.length) return { action: 'gh.auth', taskId: id };
+  if (route === id + '.issue.check' && !args.length) return { action: 'issue.check', taskId: id };
+  if (route === id + '.issue.helper' && (!args.length || args.length === 1 && args[0]))
+    return { action: 'issue.helper', taskId: id, template: args[0] };
   if (route === id + '.issue.pull') {
     if (args.length && !(args.length === 2 && args[0] === '--confirm' && /^[a-f0-9]{64}$/.test(args[1]))) fail('invalid_arguments');
-    return { action: 'issue.check', transfer: route.split('.')[2], taskId: id, confirm: args[1] };
+    return { action: 'issue.compare', transfer: route.split('.')[2], taskId: id, confirm: args[1] };
   }
-  if (route === id + '.issue.check') {
+  if (route === id + '.issue.compare') {
     if (args.length && !(args.length === 1 && args[0] === '--sync')) fail('invalid_arguments');
-    return { action: 'issue.check', taskId: id, sync: args.length === 1 };
+    return { action: 'issue.compare', taskId: id, sync: args.length === 1 };
   }
   const manual = /^([0-9]+)\.(note|ref)$/.exec(route);
   if (manual) {

@@ -1,10 +1,51 @@
 import { checkGitHubRepository } from '../../../shared/github.mjs';
+import { verifyContributionRepositories } from '../../../shared/contribution.mjs';
+import { readIssue } from '../../../shared/issues.mjs';
 import { remoteAddress } from '../../../shared/config.mjs';
 import { isGitHubCloud, matchesGitHubHost, withoutEnvironment } from '../../../shared/execution-env.mjs';
-import { check, blockCheck } from '../shared/result.mjs';
+import { check, blockCheck, safeReason } from '../shared/result.mjs';
 
 export const id = 'folder.git.remote..online';
 export const online = true;
+
+// Use only the account just checked by doctor, even for SSH Git URLs.
+async function checkContribution(context, env) {
+  const { remote, details, published } = context.contribution;
+  const target = context.taskTarget;
+  let request;
+  const call = async (_, args) => {
+    request = args.at(-1);
+    const result = await context.execute(context.bindings().bindings.gh.path, args, { cwd: context.target, env, timeoutMs: 15000 });
+    if (!result.ok) throw new Error(result.reason);
+    return result.text;
+  };
+  const branchHead = async (repository, branch) => {
+    const endpoint = 'repos' + new URL(repository).pathname + '/branches/' + encodeURIComponent(branch);
+    const text = await call('gh', ['api', '--hostname', target.hostname, '--method', 'GET', endpoint]);
+    let response;
+    try { response = JSON.parse(text); } catch { throw new Error('delivery_remote_response_invalid'); }
+    if (response?.name !== branch || typeof response.commit?.sha !== 'string' ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(response.commit.sha))
+      throw new Error('delivery_remote_response_invalid');
+    return response.commit.sha;
+  };
+  try {
+    await verifyContributionRepositories(remote, call, details.credential_provider);
+    const issue = await readIssue({ target, call }, details.issue);
+    const heads = { target_head: await branchHead(target.repository, details.target_branch) };
+    if (details.fetch_branch !== details.target_branch)
+      heads.fetch_head = await branchHead(target.repository, details.fetch_branch);
+    // The source branch is created by the first push.
+    if (published) {
+      heads.push_head = await branchHead(details.push_repository, details.push_branch);
+      if (heads.push_head !== published) throw new Error('delivery_push_branch_changed');
+    }
+    return check(id, 'ready', undefined, { gh_remote_read: { status: 'ready' }, issue_state: issue.state, ...heads });
+  } catch (error) {
+    return check(id, 'failed', safeReason(error, 'online_probe_failed'), { request });
+  }
+}
+
 export async function run(context) {
   const remote = context.taskTarget ? null : await context.run('folder.git.remote');
   if (remote && remote.status !== 'ready') return blockCheck(check(id, 'ready'), remote.id);
@@ -12,6 +53,7 @@ export async function run(context) {
   const account = await context.run(accountId);
   if (context.taskTarget && account.status !== 'ready') return blockCheck(check(id, 'ready'), accountId);
   const { env } = await context.account();
+  if (context.contribution) return checkContribution(context, env);
   const { env: gitEnv } = await context.environment();
   const probes = {};
   if (account.status === 'not_applicable') probes.gh_remote_read = { status: account.status, reason: account.reason };

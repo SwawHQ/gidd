@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { assert, copySkill, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
 import { fixtureContract, templateName } from './support/task-contract.mjs';
 import { readTaskContract, validateTaskContract, inspectContractRepository } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
-import { deliveryOperations, stepsWithCommands, usesIssuePull } from '../skills/gidd/scripts.js/shared/contract/steps.mjs';
+import { deliveryOperations, isPrDelivery, stepsWithCommands, usesIssuePull } from '../skills/gidd/scripts.js/shared/contract/steps.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 
 const templatePath = (mode, direction) => join(repo, 'skills/gidd/references/contract', templateName(mode, direction) + '.toml');
@@ -21,6 +21,7 @@ const cases = {
 test('delivery and command hints follow the template direction even with a linked Issue', () => {
   for (const [mode, [merge, push]] of Object.entries(cases)) {
     const github = mode.startsWith('github-issue.');
+    assert.equal(isPrDelivery(mode), mode === 'github-issue.pr-merge');
     for (const direction of github ? ['publish', 'pull'] : ['local']) {
       const name = templateName(mode, direction);
       const contract = fixtureContract('D:/repo', mode, github ? { number: 42 } : {}, direction);
@@ -34,6 +35,8 @@ test('delivery and command hints follow the template direction even with a linke
       assert.deepEqual(names(false), setup, name);
       assert.deepEqual(names(true), [...setup, 'gidd 021.cleanup'], name);
       const steps = stepsWithCommands(contract, '021', { showDelivery: true, showCleanup: true });
+      assert.equal(steps[0].helper, direction === 'pull' ? undefined : 'gidd 021.issue.helper', name);
+      assert.equal(steps[1].check, 'gidd 021.issue.check', name);
       const commands = [...setup];
       if (merge === 'local') commands.push('gidd 021.merge');
       if (push) commands.push('gidd 021.push');
@@ -42,7 +45,7 @@ test('delivery and command hints follow the template direction even with a linke
       assert.deepEqual(steps.map(step => step.command).filter(Boolean), [...commands, 'gidd 021.cleanup'], name);
       assert.equal(steps.find(s => s.action === 'development').command, undefined);
       assert.equal(steps.at(-1).command, 'gidd 021.cleanup');
-      assert.deepEqual(steps.map(({ command, ...step }) => step), contract.steps.map(step => ({ ...step })));
+      assert.deepEqual(steps.map(({ command, helper, check, ...step }) => step), contract.steps.map(step => ({ ...step })));
       assert.ok(contract.steps.every(step => !Object.hasOwn(step, 'command')));
     }
   }
@@ -84,6 +87,57 @@ test('publish-only fixes four steps and accepts an account without Git delivery 
   assert.deepEqual(deliveryOperations(contract), { merge: undefined, push: undefined });
   for (const field of [{ git: {} }, { push_from: 'target' }, { workspace: 'target' }])
     assert.throws(() => validateTaskContract({ ...contract, ...field }), /task_contract_invalid/);
+});
+
+test('github-issue.pr-create pulls an Issue and ends with review of the pushed working branch', () => {
+  const mode = 'github-issue.pr-create';
+  assert.equal(isPrDelivery(mode), true);
+  assert.throws(() => readTaskContract(templatePath(mode)),
+    { message: 'task_contract_invalid', details: { field: 'contract.github.issue.number' } });
+  const contract = fixtureContract('D:/repo', mode, { number: 42 });
+  checkStepOrder(mode, contract);
+  assert.equal(usesIssuePull(contract), true);
+  assert.deepEqual(deliveryOperations(contract), { merge: undefined, push: 'pr-source' });
+  const commands = (showDelivery, prNumber) => stepsWithCommands(contract, '021', { showDelivery, showCleanup: true, prNumber })
+    .map(step => step.command).filter(Boolean);
+  const setup = ['gidd 021.issue.pull', 'gidd 021.workspace.prepare'];
+  const delivery = [...setup, 'gidd 021.push', 'gidd 021.pr-create'];
+  assert.deepEqual(commands(false), setup);
+  assert.deepEqual(commands(true), [...delivery, 'gidd 021.pr-create --ready <PR#>']);
+  assert.deepEqual(commands(true, 73), [...delivery, 'gidd 021.pr-create --ready 73']);
+  for (const step of contract.steps.filter(s => ['pr_write', 'pr_confirm'].includes(s.action)))
+    assert.match(step.description, /pr\.md/);
+  contract.steps.find(s => s.action === 'pr_create').authorization = 'auto';
+  assert.equal(validateTaskContract(contract), mode);
+  assert.equal(contract.steps.at(-1).authorization, 'ask');
+  contract.steps.at(-1).error_authorization = 'auto';
+  assert.throws(() => validateTaskContract(contract), { message: 'task_contract_invalid', details: { field: 'steps[11].error_authorization' } });
+});
+
+test('only github-issue.pr-create binds an explicit upstream GitHub repository and requires both Git URLs', () => {
+  const mode = 'github-issue.pr-create';
+  const contract = fixtureContract('D:/repo', mode, { number: 42 });
+  const invalid = (change, field) => assert.throws(() => validateTaskContract({ ...contract, ...change }),
+    { message: 'task_contract_invalid', details: { field } });
+  invalid({ github: { issue: { number: 42 } } }, 'github.repository');
+  invalid({ github: { ...contract.github, repository: 'https://github.com/team/project' } }, 'contract.github.repository');
+  const noGit = { ...contract };
+  delete noGit.git;
+  assert.throws(() => validateTaskContract(noGit), { message: 'task_contract_invalid', details: { field: 'git' } });
+  for (const key of ['fetch_url', 'push_url']) {
+    const git = { ...contract.git };
+    delete git[key];
+    invalid({ git }, 'git.' + key);
+    invalid({ git: { ...git, [key]: 'origin' } }, 'git.' + key);
+  }
+  for (const [key, value] of [['merge_method', 'merge'], ['work_branch', 'main'], ['push_branch', 'main']])
+    invalid({ git: { ...contract.git, [key]: value } }, 'git.' + key);
+  invalid({ push_from: 'target' }, 'push_from');
+  for (const other of ['github-issue.publish', ...Object.keys(cases)]) {
+    const task = fixtureContract('D:/repo', other);
+    task.github = { repository: contract.github.repository };
+    assert.throws(() => validateTaskContract(task), /task_contract_invalid/, other);
+  }
 });
 
 for (const mode of Object.keys(cases)) test(mode + ' requires the template action order when reading TOML', () => {
@@ -233,4 +287,34 @@ test('repository checks resolve the push destination separately from the fetch s
   worktree.target.repository = contract.target.repository;
   worktree.git.work_branch = 'a'.repeat(255) + '/' + '😀'.repeat(125);
   await inspectContractRepository(worktree, git);
+});
+
+test('only github-issue.pr-create can target an upstream branch absent from the main workspace', async () => {
+  const repository = fixture().root;
+  const contract = fixtureContract(repository, 'github-issue.pr-create', { number: 42 });
+  const git = async (path, args) => {
+    assert.equal(path, repository);
+    switch (args[0]) {
+      case 'worktree': return 'worktree ' + path + '\0branch refs/heads/contributor\0\0';
+      case 'remote': return '';
+      case 'config': return 'branch.main.merge\nrefs/heads/other\0';
+      case 'check-ref-format':
+        if (args[1].includes('..')) throw new Error('invalid ref');
+        return '';
+      default: assert.fail(args);
+    }
+  };
+  const remote = await inspectContractRepository(contract, git);
+  assert.equal(remote.fetch.branch, 'main');
+  assert.equal(remote.github, 'https://github.com/team/project');
+  assert.equal(remote.push.url, contract.git.push_url);
+  const fork = { ...contract, github: { ...contract.github, repository: 'contributor/project' } };
+  await assert.rejects(inspectContractRepository(fork, git), /delivery_repository_mismatch/);
+  contract.git.fetch_branch = 'release';
+  assert.equal((await inspectContractRepository(contract, git)).fetch.branch, 'release');
+  const invalid = { message: 'task_contract_invalid', details: { field: 'target.branch' } };
+  contract.target.branch = 'bad..ref';
+  await assert.rejects(inspectContractRepository(contract, git), invalid);
+  const other = fixtureContract(repository, 'github-issue.pr-merge', { number: 42 }, 'pull');
+  await assert.rejects(inspectContractRepository(other, git), invalid);
 });

@@ -168,7 +168,10 @@ export function prepareReplacement(root, replaces, ids, pending) {
   if (!validTaskId(replaces)) throw new Error('invalid_arguments');
   const source = join(root, replaces);
   if (!ids.includes(replaces)) throw new Error('task_required');
-  if (!taskState(source).issue) throw new Error('delivery_context_required');
+  const state = taskState(source);
+  if (!state.issue) throw new Error('delivery_context_required');
+  // A replacement depends on cleanup of the original task.
+  if (state.delivery?.mode === 'github-issue.pr-create') throw new Error('delivery_not_applicable');
   const existing = pending.find(item => item.replaces === replaces);
   if (existing) return { existing: pendingResult(existing) };
   const issue = join(source, 'issue.md');

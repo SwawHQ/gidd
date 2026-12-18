@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { atomicWrite, readJson } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
-import { resolveLanguage } from './language.mjs';
 
 import { activeTaskIds, pendingPublicationIds, taskId } from './task-directory.mjs';
 import { pendingReplacements, prepareReplacement, newReplacementResult } from './task-replacements.mjs';
@@ -42,10 +41,7 @@ export function newLocalTask(storage, replaces) {
     renameSync(staging, directory);
   } finally { if (existsSync(staging)) rmSync(staging, { recursive: true }); }
   if (replaces) return newReplacementResult(directory, id, replaces);
-  const hint = resolveLanguage() === 'en'
-    ? 'To exclude this contract from future task references, run gidd ' + id + '.ref exclude.'
-    : '如不希望后续新任务参考本任务合同，运行 gidd ' + id + '.ref exclude。';
-  return { task: id, directory, hint, next: 'gidd ' + id + '.steps', contract_path: join(directory, 'contract.toml'), issue_path: join(directory, 'issue.md') };
+  return { task: id, directory, next: 'gidd ' + id + '.steps', contract_path: join(directory, 'contract.toml'), issue_path: join(directory, 'issue.md') };
 }
 
 export function taskNotes(directory, text) {

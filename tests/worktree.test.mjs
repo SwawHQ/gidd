@@ -1096,7 +1096,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     assert.equal(json(cli(['001'], caller)).details.code, 'execution_worktree_unregistered');
     ok(cli(['lang.set', 'en']));
     const first = json(ok(cli(['task.new'])));
-    assert.match(first.hint, /To exclude this contract.*gidd 001\.ref exclude/);
+    assert.equal(first.hint, undefined);
     const bodyFile = first.contract_path, body = '需求与验收\r\n"quoted" $literal `code`\n';
     const title = '[gidd] 创建测试', publishedBody = body.replaceAll('\r\n', '\n');
     define(7, title, publishedBody);
@@ -1111,7 +1111,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     assert.deepEqual(JSON.parse(readFileSync(inputFile, 'utf8')), { title, body: publishedBody });
     define(7, title, 'Remote edit');
     write(first.issue_path, '# ' + title + '\n\nLocal edit');
-    assert.equal(json(ok(cli(['001.issue.check']))).issue_sync.status, 'conflict');
+    assert.equal(json(ok(cli(['001.issue.compare']))).issue_sync.status, 'conflict');
     for (const command of ['001.issue.pull', '001.issue.push']) {
       const result = cli([command]), report = json(result);
       assert.equal(result.status, 1);

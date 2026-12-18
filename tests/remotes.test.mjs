@@ -1,5 +1,9 @@
 import { test } from 'node:test';
-import { resolveRemoteBinding, verifyRemoteBinding, remoteIdentity, validRemoteBinding } from '../skills/gidd/scripts.js/shared/remote-binding.mjs';
+import { resolveRemoteBinding, verifyRemoteBinding, remoteIdentity, validRemoteBinding, sameRemoteBinding, remoteTarget } from '../skills/gidd/scripts.js/shared/remote-binding.mjs';
+import { issueKey } from '../skills/gidd/scripts.js/shared/issue-identity.mjs';
+import { verifyContributionRepositories } from '../skills/gidd/scripts.js/shared/contribution.mjs';
+import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
+import { contributionTask, installation } from './support/issue-task.mjs';
 import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
 import { repositoryConnection } from '../skills/gidd/scripts.js/shared/repository-remote.mjs';
 import { assert, bindFixture, fixture, findGit, join, ok, run, readFileSync } from './support/helpers.mjs';
@@ -110,6 +114,98 @@ test('chained insteadOf rules cannot silently change the repository after resolu
     s.native(['config', 'url.https://github.com/wrong/.insteadOf', 'https://github.com/team/']);
     await assert.rejects(s.resolve(), /delivery_remote_changed/);
   } finally { s.dispose(); }
+});
+
+test('contributions bind the upstream Issue independently of the push repository and local tracking', async () => {
+  const s = setup();
+  try {
+    s.native(['config', 'branch.main.merge', 'refs/tags/ignore']);
+    const mode = 'github-issue.pr-create', repository = 'Team/Project';
+    const git = { fetch_url: 'git@github.com:team/project.git', push_url: 'https://github.com/me/fork.git' };
+    const resolve = (options, name = repository) => resolveRemoteBinding(s.git, s.root, 'main', options, name);
+    const binding = await resolve(git), remote = remoteIdentity(binding);
+    assert.equal(remote.fetch.branch, 'main');
+    assert.equal(remote.github, 'https://github.com/team/project');
+    assert.equal(remoteTarget(binding).address, git.fetch_url);
+    assert.equal(validRemoteBinding(remote, mode), true);
+    assert.equal(validRemoteBinding(remote, 'github-issue.pr-merge'), false);
+    assert.equal(validRemoteBinding({ ...remote, github: remote.push.repository }), false);
+    const record = { target_branch: 'main', issue: 7, contract: { git, github: { repository } }, delivery: { mode, remote } };
+    assert.equal(issueKey(record), remote.github + '/issues/7');
+    assert.deepEqual(await verifyRemoteBinding(s.git, s.root, record), binding);
+    const legacy = await resolveRemoteBinding(s.git, s.root, 'main', { ...git, fetch_branch: 'main' });
+    assert.equal(remoteTarget(legacy).address, git.push_url);
+    assert.equal(sameRemoteBinding(remote, legacy), false);
+    assert.equal(validRemoteBinding(remoteIdentity(legacy), mode), false);
+    await assert.rejects(resolve(git, 'me/fork'), /delivery_repository_mismatch/);
+    await assert.rejects(resolve({ ...git, push_url: 'git@enterprise.test:me/fork' }), /delivery_repository_mismatch/);
+    await assert.rejects(resolve({ fetch_url: git.fetch_url }), /delivery_repository_mismatch/);
+    await assert.rejects(resolve({ push_url: git.push_url }), /delivery_repository_mismatch/);
+  } finally { s.dispose(); }
+});
+
+test('contribution checks compare fork roots, reject redirects and respect the Git credential provider', async () => {
+  const upstream = 'https://github.com/team/project', push = 'https://github.com/me/fork';
+  const remote = { github: upstream, push: { repository: push, url: push } };
+  const calls = [], root = { full_name: 'Source/Project' };
+  const base = { full_name: 'Team/Project', fork: true, source: root };
+  const fork = { full_name: 'me/fork', fork: true, source: root, permissions: { push: false } };
+  const call = async (tool, args) => {
+    assert.equal(tool, 'gh');
+    assert.deepEqual(args.slice(0, -1), ['api', '--hostname', 'github.com', '--method', 'GET']);
+    calls.push(args.at(-1));
+    return JSON.stringify(args.at(-1) === 'repos/team/project' ? base : fork);
+  };
+  await verifyContributionRepositories(remote, call, 'native');
+  assert.deepEqual(calls, ['repos/team/project', 'repos/me/fork']);
+  await assert.rejects(verifyContributionRepositories(remote, call, 'gh'), /delivery_push_permission_denied/);
+  remote.push.url = 'git@github.com:me/fork.git';
+  await verifyContributionRepositories(remote, call, 'gh');
+  fork.source = { full_name: 'unrelated/project' };
+  await assert.rejects(verifyContributionRepositories(remote, call), /delivery_fork_network_mismatch/);
+  delete fork.source;
+  await assert.rejects(verifyContributionRepositories(remote, call), /delivery_remote_response_invalid/);
+  fork.full_name = 'renamed/fork';
+  await assert.rejects(verifyContributionRepositories(remote, call), /delivery_repository_mismatch/);
+  calls.length = 0;
+  await verifyContributionRepositories({ github: upstream, push: { repository: upstream, url: upstream } }, call);
+  assert.deepEqual(calls, ['repos/team/project']);
+  const missing = async () => { throw new Error('worktree_remote_failed'); };
+  await assert.rejects(verifyContributionRepositories(remote, missing), {
+    message: 'delivery_repository_unavailable', details: { repository: upstream },
+  });
+});
+
+test('contribution doctor checks only the selected repositories, upstream Issue and upstream branches', async t => {
+  const s = installation(t);
+  try {
+    const draft = await contributionTask(s, { git: { fetch_branch: 'release/next' } });
+    s.native(['branch', '-m', 'local-only']);
+    const { calls, repositories, fetchBare, issues } = s.control;
+    const diagnose = (offline = false) => doctor(s.target, { taskId: draft.task, execute: s.execute, offline });
+    calls.length = 0;
+    const local = await diagnose(true);
+    assert.equal(local.status, 'local_ready', JSON.stringify(local));
+    assert.equal(local.checks[0].details.repository, 'https://github.com/upstream/repo');
+    assert.equal(local.checks[0].details.push_repository, 'https://github.com/test/repo');
+    assert.ok(calls.every(args => !['auth', 'api', 'repo'].includes(args[0]) && !args.includes('ls-remote')));
+    const missing = await diagnose();
+    assert.equal(missing.status, 'needs_attention', JSON.stringify(missing));
+    assert.equal(missing.checks.at(-1).details.request, 'repos/upstream/repo/branches/release%2Fnext');
+    s.native(['update-ref', 'refs/heads/release/next', s.initial], fetchBare);
+    calls.length = 0;
+    const online = await diagnose();
+    assert.equal(online.status, 'checks_passed', JSON.stringify(online));
+    assert.equal(online.checks.at(-1).details.target_head, draft.upstreamHead);
+    assert.equal(online.checks.at(-1).details.fetch_head, s.initial);
+    assert.deepEqual(calls.filter(args => args[0] === 'api' && args[5] !== 'user').map(args => args.at(-1)),
+      ['repos/upstream/repo', 'repos/test/repo', 'repos/upstream/repo/issues/7',
+        'repos/upstream/repo/branches/main', 'repos/upstream/repo/branches/release%2Fnext']);
+    issues.get(7).html_url = 'https://github.com/test/repo/issues/7';
+    assert.equal((await diagnose()).checks.at(-1).details.code, 'issue_response_invalid');
+    repositories.get('test/repo').source.full_name = 'someone/other';
+    assert.equal((await diagnose()).checks.at(-1).details.code, 'delivery_fork_network_mismatch');
+  } finally { await s.dispose(); }
 });
 
 test('records pin repositories and fetch branch while aliases, transport and working defaults may change', async () => {

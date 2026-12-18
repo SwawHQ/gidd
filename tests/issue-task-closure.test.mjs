@@ -281,7 +281,7 @@ test('cleanup confirms only the reviewed Issue copy and still checks delivery', 
   const s = installation(t);
   try {
     const first = await s.command('workspace', ['2']);
-    await s.command('issue.check', ['2', '--sync']);
+    await s.command('issue.compare', ['2', '--sync']);
     s.change(first.workspace.path);
     await s.command('merge', ['2']);
     const file = join(s.target + '.gidd', 'tasks', s.taskId(2), 'issue.md');

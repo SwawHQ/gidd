@@ -8,7 +8,7 @@ test('Issue changes stop local merge, code push, PR creation and PR merge', asyn
   const s = installation(t);
   try {
     const direct = await s.command('workspace', ['2']);
-    await s.command('issue.check', ['2', '--sync']);
+    await s.command('issue.compare', ['2', '--sync']);
     const file = join(s.target + '.gidd', 'tasks', s.taskId(2), 'issue.md');
     const original = readFileSync(file, 'utf8'), main = s.native(['rev-parse', 'main']);
     s.change(direct.workspace.path);
@@ -377,7 +377,7 @@ for (const [mode, issue] of [['github-issue.commit-push', 1], ['github-issue.mer
         ? join(s.target + '.gidd', 'tasks', String(issue).padStart(3, '0'), 'state.json')
         : join(s.target + '.gidd', 'storage.json'), 'utf8');
       s.control.calls.length = 0;
-      for (const action of ['workspace', 'push', 'merge', 'target-sync', 'close-issue', 'cleanup']) {
+      for (const action of ['steps', 'workspace', 'push', 'merge', 'target-sync', 'close-issue', 'cleanup']) {
         const args = [String(issue)];
         await assert.rejects(s.command(action, args), error => {
           assert.equal(error.message, 'workspace_branch_changed');
@@ -468,7 +468,11 @@ test('PR proof failures and partial cleanup remain inspectable and retry through
     assert.equal(Object.hasOwn(continued.workspace, 'checked_out_branch'), false);
     assert.equal(continued.workspace.branch, 'gidd-issue-7');
     assert.equal(continued.workspace.detached, true);
+    const { steps } = await s.command('steps', ['7']);
+    assert.equal(steps.find(step => step.action === 'cleanup').command, 'gidd ' + s.taskId(7) + '.cleanup');
+    assert.equal(steps.find(step => step.action === 'push').command, undefined);
     s.native(['checkout', '--detach', s.initial], workspace.workspace.path);
+    await assert.rejects(s.command('steps', ['7']), /workspace_branch_changed/);
     await assert.rejects(s.command('status', ['7']), error => {
       assert.equal(error.message, 'workspace_branch_changed');
       assert.deepEqual(error.details, { path: workspace.workspace.path, expected_branch: 'gidd-issue-7', actual_branch: null });

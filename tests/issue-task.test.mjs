@@ -107,7 +107,7 @@ test('a named task uses the caller gh configuration and ignores environment toke
     s.native(['config', 'branch.gidd-issue-8.pushRemote', 'other']);
     const configBefore = readFileSync(join(s.target, '.git/config'), 'utf8');
     s.control.calls.length = 0;
-    await s.invoke('issue.check', ['8'], prepared.workspace.path);
+    await s.invoke('issue.compare', ['8'], prepared.workspace.path);
     assert.deepEqual(s.control.calls.filter(args => args[0] === 'auth'),
       [['auth', 'token', '--hostname', 'github.com', '--user', 'Tester']]);
     assert.equal(existsSync(join(s.target + '.gidd', 'gh')), false);
@@ -293,7 +293,7 @@ test('a changed default login blocks remote actions without selecting credential
     assert.ok(s.control.calls.every(args => args[0] !== 'api' || args.includes('user')));
     assert.equal(JSON.parse(readFileSync(state)).github_account, 'tester');
     s.control.account = 'TESTER';
-    assert.equal((await s.invoke('issue.check', ['8'])).issue_sync.status, 'equal');
+    assert.equal((await s.invoke('issue.compare', ['8'])).issue_sync.status, 'equal');
     await s.command('cleanup', ['8']);
   } finally { await s.dispose(); }
 });

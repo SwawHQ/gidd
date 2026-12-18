@@ -14,7 +14,7 @@ const contextFields = ({ target_repository, target_branch, target_head, path, br
   ...(delivery?.task && { task: delivery.task }),
   // A failed command reports its primary problem once, at the result root.
   ...(fields.status === 'error' && reason ? { details: diagnostic(reason, details) } : {}),
-  ...(issue !== undefined ? { issue: { number: issue, ...(delivery ? { url: `${delivery.remote.push.repository}/issues/${issue}` } : {}) } } : {}),
+  ...(issue !== undefined ? { issue: { number: issue, ...(delivery ? { url: issueKey({ issue, delivery }) } : {}) } } : {}),
   ...group('target', defined({ path: target_repository, branch: target_branch, head: target_head,
     ...(delivery ? { remote: delivery.remote } : {}) })),
   ...(!path && !state ? (delivery ? { delivery_mode: delivery.mode } : {}) : group('workspace', defined({ path, state, delivery_mode: delivery?.mode,

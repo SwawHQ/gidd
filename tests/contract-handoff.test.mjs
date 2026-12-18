@@ -10,6 +10,112 @@ import { discardReplacement, pendingReplacements, recoverReplacements } from '..
 import { installation, taskCli } from './support/issue-task.mjs';
 import { fixtureContract } from './support/task-contract.mjs';
 import { readTask, readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
+import { contractHelper, recentContracts } from '../skills/gidd/scripts.js/operations/contract-helper.mjs';
+
+test('contract catalog selects only the requested template across mixed task histories', () => {
+  const f = fixture();
+  try {
+    const { templates, contract_template_directory: root } = contractHelper();
+    const files = fs.readdirSync(root).filter(file => file.endsWith('.toml')).sort();
+    assert.deepEqual(templates.map(item => item.name + '.toml').sort(), files);
+    const ids = templates.map(({ name }, index) => {
+      const task = String(index + 1).padStart(3, '0');
+      const contract = parse(readFileSync(join(root, name + '.toml'), 'utf8'));
+      if (contract.steps[0].action === 'issue_pull') contract.github.issue = { number: 7 };
+      contract.steps[0].authorization = 'auto';
+      contract.steps[0].before = 'Check scope';
+      const path = join(f.root, 'tasks', task, 'contract.toml');
+      write(path, stringify(contract));
+      fs.utimesSync(path, 1700000000, 1700000000 + index);
+      return task;
+    });
+    for (const [index, { name }] of templates.entries()) {
+      const { recent, total } = recentContracts({ path: f.root }, name);
+      assert.equal(total, 1);
+      assert.deepEqual(recent.map(item => item.task), [ids[index]], name);
+    }
+    write(join(f.root, 'tasks', ids.at(-1), 'state.json'), JSON.stringify({ reference: 'exclude' }));
+    write(join(f.root, 'tasks', '099', 'contract.toml'), 'invalid');
+    const all = recentContracts({ path: f.root });
+    assert.equal(all.total, ids.length - 1);
+    assert.deepEqual(all.recent.map(item => item.task), ids.slice(-4, -1).reverse());
+    assert.deepEqual(all.recent.map(item => item.template), templates.slice(-4, -1).reverse().map(item => item.name));
+  } finally { f.dispose(); }
+});
+
+test('recent contracts skip linked state and contract files even beyond the three displayed results', () => {
+  const f = fixture();
+  try {
+    const contract = stringify(fixtureContract('D:/temp/repo', 'local-issue.commit', {}));
+    const directory = id => join(f.root, 'tasks', id);
+    const linkedState = join(directory('001'), 'state.json');
+    const older = join(directory('001'), 'contract.toml');
+    write(older, contract);
+    fs.utimesSync(older, 1600000000, 1600000000);
+    for (const id of ['002', '003', '004']) {
+      const path = join(directory(id), 'contract.toml');
+      write(path, contract);
+      fs.utimesSync(path, 1700000000, 1700000000 + Number(id));
+    }
+    fs.symlinkSync(directory('002'), linkedState, 'junction');
+    const archive = join(f.root, 'archive', '005-1500000000000-00000000-0000-0000-0000-000000000005');
+    fs.mkdirSync(archive, { recursive: true });
+    const linkedContract = join(archive, 'contract.toml');
+    fs.symlinkSync(directory('002'), linkedContract, 'junction');
+    for (const template of [undefined, 'local-issue.commit']) {
+      const result = recentContracts({ path: f.root }, template);
+      assert.equal(result.total, 3);
+      assert.deepEqual(result.recent.map(item => item.task), ['004', '003', '002']);
+      assert.deepEqual(result.reference_warnings, [
+        { task: '001', path: linkedState, code: 'reparse_path' },
+        { task: '005', path: linkedContract, code: 'reparse_path' },
+      ]);
+    }
+    assert.ok(fs.lstatSync(linkedState).isSymbolicLink());
+    assert.ok(fs.lstatSync(linkedContract).isSymbolicLink());
+  } finally { f.dispose(); }
+});
+
+test('issue.helper lists up to three eligible documents by issue edit time for the current template', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target);
+    assert.equal(cli('lang.set', 'en').code, 0);
+    const draft = await s.loadContract(s.contractFile('local', {}, 'local-issue.commit'));
+    const initial = readFileSync(draft.issue_path, 'utf8');
+    write(draft.issue_path, '# Current task\n\nMust not appear.');
+    const root = dirname(draft.directory);
+    const candidates = ['002', '003', '004', '005', '006', '007', '008', '009', '010'];
+    for (const task of candidates) {
+      const contract = fixtureContract(s.target, task === '007' ? 'local-issue.merge' : 'local-issue.commit', {});
+      contract.steps[0].authorization = 'auto';
+      const directory = join(root, task);
+      write(join(directory, 'contract.toml'), stringify(contract));
+      const issue = join(directory, 'issue.md');
+      write(issue, task === '008' ? initial : task === '009' ? '# No body' : '# Task ' + task + '\n\nExample body');
+      fs.utimesSync(issue, 1700000000, 1700000000 + Number(task));
+    }
+    write(join(root, '006', 'state.json'), JSON.stringify({ reference: 'exclude' }));
+    write(join(root, '010', 'state.json'), '{');
+    fs.utimesSync(join(root, '002', 'issue.md'), 1700000200, 1700000200);
+    const result = cli(draft.task + '.issue.helper');
+    assert.equal(result.template, 'local-issue.commit');
+    assert.equal(result.issue_path, draft.issue_path);
+    assert.equal(readFileSync(result.issue_template_path, 'utf8'), initial);
+    assert.match(result.hint, /expected result/);
+    assert.deepEqual(result.recent, ['002', '005', '004'].map(task =>
+      ({ task, title: 'Task ' + task, path: join(root, task, 'issue.md') })));
+    const other = cli(draft.task + '.issue.helper', 'local-issue.merge.toml');
+    assert.equal(other.template, result.template);
+    assert.equal(other.hint, result.hint);
+    assert.equal(other.recent_template, 'local-issue.merge');
+    assert.deepEqual(other.recent.map(item => item.task), ['007']);
+    assert.equal(cli(draft.task + '.issue.helper', '../local-issue.commit').details.code, 'invalid_arguments');
+    assert.equal(cli(draft.task + '.issue.check', '--sync').details.code, 'invalid_arguments');
+    assert.equal(cli(draft.task + '.issue.helper', '--sync').details.code, 'invalid_arguments');
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), '# Current task\n\nMust not appear.');
+  } finally { await s.dispose(); }
+});
 
 test('first steps follows English language setting and first workspace reports conflicting Issue copies', async t => {
   const s = installation(t);
@@ -17,19 +123,23 @@ test('first steps follows English language setting and first workspace reports c
     const cli = taskCli(s.target);
     assert.equal(cli('lang.set', 'en').code, 0);
     const draft = cli('task.new'), steps = cli(draft.task + '.steps');
-    const helper = cli('task.new.helper');
-    assert.match(helper.hint, /local-issue.*github-issue\.publish.*github-issue\.pull.*github\.issue\.number/);
-    assert.doesNotMatch(helper.hint, /[\u3400-\u9fff]/);
-    assert.match(draft.hint, /exclude/);
-    assert.match(steps.hint, /Run gidd task.new.helper/);
-    assert.equal(steps.next, 'gidd task.new.helper');
+    const helper = cli('task.contract.helper');
+    assert.equal(Object.hasOwn(helper, 'hint'), false);
+    assert.ok(helper.templates.every(item => item.description && !/[\u3400-\u9fff]/.test(item.description)));
+    assert.equal(cli('task.contract.recent', 'local-issue.commit').hint,
+      'To exclude this contract from future task references, run gidd <task-id>.ref exclude.');
+    assert.equal(draft.hint, undefined);
+    assert.match(cli('task.contract.recent').hint, /0.*3.*gidd task\.contract\.recent <name>.*ref exclude/);
+    assert.match(steps.hint, /Run gidd task\.contract\.helper.*gidd task\.contract\.recent <name>.*Confirm.*ask or auto.*contract_path.*rerun gidd 001\.steps/);
+    assert.equal(steps.next, 'gidd task.contract.helper');
     assert.equal(steps.helper, undefined);
-    assert.equal(steps.issue_format.template, true);
+    assert.equal(steps.issue_format, undefined);
     assert.doesNotMatch(steps.hint, /\.note/);
     assert.doesNotMatch(steps.hint, /[\u3400-\u9fff]/);
     write(draft.contract_path, readFileSync(s.contractFile('linked', { number: 1 })));
     const ready = cli(draft.task + '.steps');
-    assert.match(ready.hint, /issue_write.*ask.*issue\.md/);
+    assert.equal(ready.hint, 'issue.md is still the initial template. Complete it first.');
+    assert.equal(ready.steps[0].authorization, 'ask');
     assert.doesNotMatch(ready.hint, /[\u3400-\u9fff]|\.note/);
     assert.deepEqual(ready.github, { source: 'gh_default', hint: ready.github.hint });
     assert.match(ready.github.hint, /gidd 001\.doctor.*verify.*sign in.*gidd 001\.gh\.auth/);
@@ -54,13 +164,21 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     const read = () => s.invoke('steps', [draft.task]);
     const local = parse(readFileSync(draft.contract_path, 'utf8'));
     unlinkSync(draft.contract_path);
-    assert.equal((await read()).next, 'gidd task.new.helper');
+    assert.equal((await read()).next, 'gidd task.contract.helper');
     assert.equal(existsSync(draft.contract_path), false);
 
     Object.assign(local.steps[0], { before: 'Check the brief', authorization: 'auto' });
     write(draft.contract_path, stringify(local));
+    const check = () => s.invoke('issue.check', [draft.task]);
     const initial = await read();
-    assert.match(initial.hint, /issue_write.*before.*auto/);
+    assert.equal(initial.issue_format, undefined);
+    assert.equal(initial.steps[0].helper, 'gidd 001.issue.helper');
+    assert.equal(initial.steps[1].check, 'gidd 001.issue.check');
+    assert.equal((await check()).format.template, true);
+    assert.equal(initial.hint, 'issue.md 仍是初始模板，应优先完善。');
+    assert.equal(initial.steps[0].authorization, 'auto');
+    assert.equal(initial.steps[1].command, undefined);
+    await assert.rejects(s.invoke('issue.compare', [draft.task]), /delivery_not_applicable/);
     assert.equal(initial.github, undefined);
     assert.equal(initial.git, undefined);
     assert.doesNotMatch(initial.hint, /询问用户|user approval/);
@@ -71,8 +189,7 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     const template = readFileSync(draft.issue_path, 'utf8');
     write(draft.issue_path, template.replace(/^# .*/, '# New title'));
     const partial = await read();
-    assert.equal(partial.issue_format.valid, true);
-    assert.equal(partial.issue_format.template, false);
+    assert.deepEqual((await check()).format, { valid: true, template: false, title: 'New title' });
     assert.match(partial.hint, /issue_write.*issue_confirm/);
     assert.equal(partial.next, undefined);
 
@@ -84,7 +201,10 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     const text = '# Draft\n\nKeep this change.';
     write(draft.issue_path, text);
     const filled = await read();
-    assert.equal(filled.issue_format.template, false);
+    const offline = await check();
+    assert.equal(offline.format.template, false);
+    assert.equal(offline.hint, filled.hint);
+    assert.deepEqual(offline.issue_sync, { status: 'unverified', number: 7 });
     assert.deepEqual(filled.github, { source: 'contract', account: 'Example', hint: filled.github.hint });
     assert.match(filled.github.hint, /gidd 001\.doctor.*核验.*登录.*gidd 001\.gh\.auth/);
     assert.deepEqual(filled.git, { credential_provider: 'gh' });
@@ -93,12 +213,12 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     assert.equal(readFileSync(draft.issue_path, 'utf8'), text);
     unlinkSync(draft.issue_path);
     const missing = await read();
-    assert.equal(missing.issue_format.code, 'issue_document_unreadable');
+    assert.equal((await check()).format.code, 'issue_document_unreadable');
     assert.match(missing.hint, /gidd 001\.issue\.pull/);
     assert.equal(existsSync(draft.issue_path), false);
     fs.mkdirSync(draft.issue_path);
     const blocked = await read();
-    assert.equal(blocked.issue_format.valid, false);
+    assert.equal((await check()).format.valid, false);
     assert.doesNotMatch(blocked.hint, /\.issue\.pull/);
     assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])));
   } finally { await s.dispose(); }
@@ -115,15 +235,15 @@ test('Issue templates with LF or CRLF cannot be published', async t => {
     for (const newline of ['\r\n', '\n']) for (const prefix of ['', '\uFEFF']) {
       write(draft.issue_path, prefix + template.replaceAll('\n', newline));
       const plan = cli(draft.task + '.steps');
-      assert.equal(plan.issue_format.template, true);
-      assert.match(plan.hint, /初始模板.*issue_write.*ask.*询问用户/);
+      assert.equal((await s.invoke('issue.check', [draft.task])).format.template, true);
+      assert.equal(plan.hint, 'issue.md 仍是初始模板，应优先完善。');
       await assert.rejects(s.invoke('issue.push', [draft.task]), /draft_issue_invalid/);
     }
     const linked = s.contractFile('linked', { number: 7 });
     write(draft.contract_path, readFileSync(linked));
     await assert.rejects(s.invoke('issue.push', [draft.task]), /draft_issue_invalid/);
     assert.ok(!s.control.calls.some(args => args.includes('POST') || args.includes('PATCH')));
-    assert.equal((await s.invoke('issue.check', [draft.task, '--sync'])).issue_sync.status, 'synchronized');
+    assert.equal((await s.invoke('issue.compare', [draft.task, '--sync'])).issue_sync.status, 'synchronized');
   } finally { await s.dispose(); }
 });
 
@@ -134,12 +254,12 @@ test('a UTF-8 BOM does not change the published Issue or its sync status', async
     write(draft.contract_path, readFileSync(s.contractFile('bom', { title: 'Title', body: 'Acceptance' })));
     const text = '\uFEFF# Title\r\n\r\nAcceptance';
     write(draft.issue_path, text);
-    assert.equal(cli(draft.task + '.steps').issue_format.title, 'Title');
+    assert.equal(cli(draft.task + '.issue.check').format.title, 'Title');
     const result = await s.invoke('issue.push', [draft.task]);
     const remote = s.control.issues.get(result.issue.number);
     assert.equal(remote.title, 'Title');
     assert.equal(remote.body, 'Acceptance');
-    assert.equal((await s.invoke('issue.check', [draft.task])).issue_sync.status, 'equal');
+    assert.equal((await s.invoke('issue.compare', [draft.task])).issue_sync.status, 'equal');
     assert.equal(readFileSync(draft.issue_path, 'utf8'), text);
   } finally { await s.dispose(); }
 });
@@ -163,7 +283,7 @@ test('numbered task queries isolate invalid sibling state while Issue binding fa
     assert.equal(cli(healthy.task + '.note', 'test').code, 0);
     assert.equal(cli(healthy.task + '.note').notes[0].text, 'test');
     assert.equal(cli(healthy.task + '.steps').code, 0);
-    const references = cli('task.new.helper');
+    const references = cli('task.contract.recent', 'github-issue.publish.commit-push');
     assert.ok(references.recent.some(row => row.task === healthy.task));
     assert.ok(!references.recent.some(row => row.task === sibling.task));
     assert.ok(existsSync(references.contract_template_directory));
@@ -205,7 +325,7 @@ test('archive root permission errors preserve task creation and local references
   const s = installation(t), list = fs.readdirSync;
   try {
     const { issueTaskCommand } = await import('../skills/gidd/scripts.js/commands/issue-task/index.mjs');
-    const run = action => issueTaskCommand(s.target, { action }, { execute: s.execute, cwd: s.target });
+    const run = action => issueTaskCommand(s.target, { action, template: 'github-issue.publish.commit-push' }, { execute: s.execute, cwd: s.target });
     const first = await s.loadContract(s.contractFile('reference', { title: 'Task', body: 'Acceptance' }));
     const root = join(s.target + '.gidd', 'archive');
     fs.mkdirSync(root, { recursive: true });
@@ -214,14 +334,14 @@ test('archive root permission errors preserve task creation and local references
       return list(path, ...args);
     };
     syncBuiltinESMExports();
-    const next = await run('new'), helper = await run('new-helper');
+    const next = await run('new'), helper = await run('contract-recent');
     assert.equal(next.task, '002');
     assert.deepEqual(next.archive_warnings.map(w => [w.path, w.reason]), [[root, 'EACCES']]);
     assert.deepEqual(helper.archive_warnings, next.archive_warnings);
     assert.deepEqual(helper.recent.map(row => row.path), [first.contract_path]);
     assert.ok(existsSync(helper.contract_template_directory));
     fs.readdirSync = list; syncBuiltinESMExports();
-    assert.equal((await run('new-helper')).archive_warnings, undefined);
+    assert.equal((await run('contract-recent')).archive_warnings, undefined);
   } finally { fs.readdirSync = list; syncBuiltinESMExports(); await s.dispose(); }
 });
 
@@ -583,13 +703,13 @@ test('numbered commands recover a lost Issue response and allow the next task to
     write(first.contract_path, source.replace('# issue.number = 123', 'issue.number = 11'));
     const saved = readFileSync(journal, 'utf8'), beforeRecovery = s.control.calls.length;
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
-    for (const action of ['issue.check', 'issue.push', 'workspace.prepare'])
+    for (const action of ['issue.compare', 'issue.push', 'workspace.prepare'])
       await assert.rejects(s.invoke(action, [first.task]), /delivery_remote_changed/);
     assert.ok(s.control.calls.slice(beforeRecovery).every(args => !['auth', 'api'].includes(args[0])));
     assert.equal(readFileSync(journal, 'utf8'), saved);
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/repo.git']);
     s.control.account = 'another';
-    for (const action of ['issue.check', 'issue.push', 'workspace.prepare'])
+    for (const action of ['issue.compare', 'issue.push', 'workspace.prepare'])
       await assert.rejects(s.invoke(action, [first.task]), /unexpected_account/);
     assert.equal(readFileSync(journal, 'utf8'), saved);
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
@@ -660,7 +780,7 @@ test('steps reads only local Issue metadata and rejects a changed binding', asyn
   try {
     const draft = await s.loadContract(s.contractFile('draft', {}));
     const steps = () => s.invoke('steps', [draft.task]);
-    const check = () => s.invoke('issue.check', [draft.task]);
+    const check = () => s.invoke('issue.compare', [draft.task]);
     assert.equal((await steps()).issue_sync, undefined);
     assert.equal((await check()).issue_sync.status, 'unbound');
     await assert.rejects(s.invoke('issue.pull', [draft.task]), /issue_binding_required/);
@@ -679,8 +799,10 @@ test('steps reads only local Issue metadata and rejects a changed binding', asyn
     assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
     s.control.calls.length = 0;
     assert.equal((await steps()).issue_sync.status, 'cached');
+    assert.equal((await s.invoke('issue.check', [draft.task])).issue_sync.local_changed, false);
     await s.loadContract(s.contractFile('draft', { number: 8 }));
     await assert.rejects(steps(), /issue_binding_mismatch/);
+    await assert.rejects(s.invoke('issue.check', [draft.task]), /issue_binding_mismatch/);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
   } finally { await s.dispose(); }
 });
@@ -689,7 +811,7 @@ test('issue.push keeps the previous baseline when either copy changes after PATC
   const s = installation(t);
   try {
     const draft = await s.loadContract(s.contractFile('linked', { number: 7 }));
-    await s.invoke('issue.check', [draft.task, '--sync']);
+    await s.invoke('issue.compare', [draft.task, '--sync']);
     const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
     const saved = baseline(), remote = s.control.issues.get(7), original = remote.body;
     for (const code of ['issue_update_unconfirmed', 'issue_copy_changed']) {
@@ -716,7 +838,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 2');
     write(draft.contract_path, source);
-    const check = (...flags) => s.invoke('issue.check', [draft.task, ...flags]);
+    const check = (...flags) => s.invoke('issue.compare', [draft.task, ...flags]);
     const template = readFileSync(draft.issue_path, 'utf8');
     assert.equal((await check()).issue_sync.status, 'remote_changed');
     assert.equal(readFileSync(draft.issue_path, 'utf8'), template);
@@ -727,7 +849,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     assert.equal((await s.invoke('steps', [draft.task])).issue_sync.status, 'cached');
     write(draft.issue_path, '# Local\n\nKeep this');
     const editedPlan = await s.invoke('steps', [draft.task]);
-    assert.match(editedPlan.hint, /issue\.md.*gidd 001\.issue\.check/);
+    assert.match(editedPlan.hint, /issue\.md.*gidd 001\.issue\.compare/);
     assert.doesNotMatch(editedPlan.hint, /\.issue\.(push|pull)/);
     assert.equal((await check('--sync')).issue_sync.status, 'local_changed');
     s.control.issues.get(2).body = 'New criteria';
@@ -736,7 +858,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     write(draft.issue_path, '# ' + s.control.issues.get(2).title + '\r\n\r\nNew criteria\r\n');
     const equal = (await check()).issue_sync;
     assert.equal(equal.status, 'equal');
-    assert.match(equal.hint, /gidd 001\.issue\.check --sync/);
+    assert.match(equal.hint, /gidd 001\.issue\.compare --sync/);
     assert.doesNotMatch(equal.hint, /issue_pull|issue_push/);
     assert.equal((await check('--sync')).issue_sync.status, 'equal');
     assert.equal((await check()).issue_sync.hint, undefined);
@@ -771,7 +893,7 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     write(second.contract_path, source.replace('issue.number = 2', 'issue.number = 7'));
     write(second.issue_path, '# Existing draft\n\nKeep this too');
     assert.equal((await s.invoke('steps', [second.task])).issue_sync.status, 'unverified');
-    assert.equal((await s.invoke('issue.check', [second.task])).issue_sync.status, 'conflict');
+    assert.equal((await s.invoke('issue.compare', [second.task])).issue_sync.status, 'conflict');
     assert.equal(readFileSync(second.issue_path, 'utf8'), '# Existing draft\n\nKeep this too');
     const pull = (...args) => s.invoke('issue.pull', [second.task, ...args]);
     const preview = (await pull()).issue_sync;

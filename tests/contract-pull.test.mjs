@@ -32,6 +32,16 @@ test('a pulled Issue binds the number and repository before registration or auth
     const state = join(draft.directory, 'state.json'), before = readFileSync(state);
     const original = readFileSync(draft.contract_path, 'utf8');
     const changed = parse(original);
+    changed.git.push_url = 'https://github.com/test/other.git';
+    write(draft.contract_path, stringify(changed));
+    s.control.calls.length = 0;
+    for (const action of ['issue.check', 'steps'])
+      await assert.rejects(s.invoke(action, [draft.task]), /issue_binding_mismatch/);
+    changed.git.push_url = 'git@github.com:Test/Repo.git';
+    write(draft.contract_path, stringify(changed));
+    assert.equal((await s.invoke('issue.check', [draft.task])).issue_sync.local_changed, false);
+    assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0]) || args.includes('ls-remote')));
+    delete changed.git.push_url;
     changed.github.issue.number = 2;
     for (const field of ['number', 'repository']) {
       write(draft.contract_path, field === 'number' ? stringify(changed) : original);
@@ -40,7 +50,7 @@ test('a pulled Issue binds the number and repository before registration or auth
       const report = diagnose();
       assert.equal(report.status, 'needs_attention', field);
       assert.equal(report.checks[0].details.code, 'issue_binding_mismatch');
-      for (const action of ['gh.auth', 'issue.check', 'issue.pull', 'workspace.prepare'])
+      for (const action of ['gh.auth', 'issue.compare', 'issue.pull', 'workspace.prepare'])
         await assert.rejects(s.invoke(action, [draft.task]), /issue_binding_mismatch/, action);
       assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0])), field);
       assert.deepEqual(readFileSync(state), before);
@@ -57,7 +67,7 @@ test('issue_pull template guides the user to fill in the Issue number before the
   try {
     const cli = taskCli(s.target);
     const draft = cli('task.new');
-    const template = join(cli('task.new.helper').contract_template_directory, 'github-issue.pull.pr-merge.toml');
+    const template = join(cli('task.contract.helper').contract_template_directory, 'github-issue.pull.pr-merge.toml');
     const source = readFileSync(template, 'utf8').replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     write(draft.contract_path, source);
     const unbound = cli(draft.task + '.steps');
@@ -110,15 +120,15 @@ test('issue_pull requires an explicit first pull after a publish contract synchr
     const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
     const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
     const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
-    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.equal((await invoke('issue.compare', '--sync')).issue_sync.status, 'synchronized');
     const published = baseline(), copy = readFileSync(draft.issue_path);
     switchToPull(draft);
     assert.equal((await invoke('steps')).issue_sync.status, 'unverified');
-    const equal = (await invoke('issue.check')).issue_sync;
+    const equal = (await invoke('issue.compare')).issue_sync;
     assert.equal(equal.status, 'equal');
     assert.match(equal.hint, /issue_pull.*gidd 001\.issue\.pull/);
     assert.doesNotMatch(equal.hint, /--sync/);
-    for (const [action, ...args] of [['workspace.prepare'], ['issue.check', '--sync']])
+    for (const [action, ...args] of [['workspace.prepare'], ['issue.compare', '--sync']])
       await assert.rejects(invoke(action, ...args), { message: 'issue_pull_required', details: { next: 'gidd 001.issue.pull' } });
     assert.deepEqual(baseline(), published);
 
@@ -127,7 +137,7 @@ test('issue_pull requires an explicit first pull after a publish contract synchr
     assert.deepEqual(readFileSync(draft.issue_path), copy);
     assert.equal((await invoke('steps')).issue_sync.status, 'cached');
     s.control.issues.get(1).body = 'Updated after the first pull';
-    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.equal((await invoke('issue.compare', '--sync')).issue_sync.status, 'synchronized');
     assert.equal(baseline().pulled, true);
     assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
   } finally { await s.dispose(); }
@@ -145,20 +155,20 @@ test('issue_pull guides equal copies with a stale baseline through explicit sync
     const text = '# ' + remote.title + '\r\n\r\n' + remote.body + '\r\n';
     write(draft.issue_path, text);
 
-    assert.match((await invoke('steps')).hint, /gidd 001\.issue\.check/);
-    const equal = (await invoke('issue.check')).issue_sync;
+    assert.match((await invoke('steps')).hint, /gidd 001\.issue\.compare/);
+    const equal = (await invoke('issue.compare')).issue_sync;
     assert.equal(equal.status, 'equal');
-    assert.match(equal.hint, /issue_pull.*gidd 001\.issue\.check --sync/);
+    assert.match(equal.hint, /issue_pull.*gidd 001\.issue\.compare --sync/);
     assert.equal(equal.next, undefined);
     assert.deepEqual(readFileSync(state), before);
     await assert.rejects(invoke('workspace.prepare'), /issue_pull_required/);
 
-    const refreshed = (await invoke('issue.check', '--sync')).issue_sync;
+    const refreshed = (await invoke('issue.compare', '--sync')).issue_sync;
     assert.equal(refreshed.status, 'equal');
     assert.doesNotMatch(refreshed.hint, /--sync/);
     assert.equal(readFileSync(draft.issue_path, 'utf8'), text);
-    assert.equal((await invoke('issue.check')).issue_sync.hint, undefined);
-    assert.doesNotMatch((await invoke('steps')).hint, /\.issue\.check/);
+    assert.equal((await invoke('issue.compare')).issue_sync.hint, undefined);
+    assert.doesNotMatch((await invoke('steps')).hint, /\.issue\.compare/);
     assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
   } finally { await s.dispose(); }
 });
@@ -171,14 +181,21 @@ test('issue_pull lists steps locally and requires a current baseline to prepare 
     const before = files(), ghCalls = [];
     s.control.intercept = (exe, args) => { if (exe === process.execPath) ghCalls.push(args); };
     const { steps, issue_format, issue_sync, hint, next } = await s.invoke('steps', [draft.task]);
+    const offline = await s.invoke('issue.check', [draft.task]);
+    const helper = await s.invoke('issue.helper', [draft.task]);
     s.control.intercept = null;
     assert.deepEqual(ghCalls, []);
-    assert.equal(issue_format.template, true);
+    assert.equal(issue_format, undefined);
+    assert.equal(offline.format.template, true);
+    assert.equal(offline.hint, hint);
+    assert.equal(helper.issue_template_path, undefined);
+    assert.match(helper.hint, /issue_pull.*issue_confirm/);
+    assert.equal(steps[1].check, 'gidd 001.issue.check');
     assert.match(hint, /issue_pull.*before.*auto.*gidd 001\.issue\.pull/);
     assert.equal(next, undefined);
     assert.deepEqual(issue_sync, { status: 'unverified', number: 1 });
     assert.deepEqual(files(), before);
-    assert.deepEqual(steps.map(({ command, ...step }) => step), draft.steps);
+    assert.deepEqual(steps.map(({ command, helper, check, ...step }) => step), draft.steps);
     assert.equal(steps[0].command, 'gidd 001.issue.pull');
     assert.equal(steps[2].command, 'gidd 001.workspace.prepare');
     const lock = join(s.target + '.gidd', '.lock');
@@ -190,7 +207,7 @@ test('issue_pull lists steps locally and requires a current baseline to prepare 
     const prepare = () => s.invoke('workspace.prepare', [draft.task]);
     const pull = () => s.invoke('issue.pull', [draft.task]);
     await assert.rejects(prepare(), { message: 'issue_pull_required', details: { next: 'gidd 001.issue.pull' } });
-    await assert.rejects(s.invoke('issue.check', [draft.task, '--sync']), { message: 'issue_pull_required' });
+    await assert.rejects(s.invoke('issue.compare', [draft.task, '--sync']), { message: 'issue_pull_required' });
     await assert.rejects(s.invoke('issue.push', [draft.task]), { message: 'delivery_not_applicable' });
     assert.deepEqual(files(), before);
     assert.equal((await pull()).issue_sync.status, 'pulled');
@@ -225,18 +242,18 @@ test('publish protects the last good Issue copy and allows confirmed repair of a
     const snapshot = () => fs.readdirSync(draft.directory).map(name => [name, readFileSync(join(draft.directory, name))]);
     const template = snapshot();
     remote.body = '';
-    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    await assert.rejects(invoke('issue.compare', '--sync'), missingBody);
     await assert.rejects(invoke('workspace.prepare'), missingBody);
     assert.deepEqual(snapshot(), template);
 
     remote.body = original;
-    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.equal((await invoke('issue.compare', '--sync')).issue_sync.status, 'synchronized');
     const valid = snapshot();
     remote.body = null;
-    const check = (await invoke('issue.check')).issue_sync;
+    const check = (await invoke('issue.compare')).issue_sync;
     assert.equal(check.status, 'remote_changed');
     assert.deepEqual(snapshot(), valid);
-    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    await assert.rejects(invoke('issue.compare', '--sync'), missingBody);
     assert.match(check.hint, /issue_push.*gidd 001\.issue\.push/);
     assert.doesNotMatch(check.hint, /issue_pull|\.issue\.pull/);
     remote.body = '';
@@ -275,7 +292,7 @@ test('issue_pull keeps the template and the last good copy when the remote body 
     const remote = s.control.issues.get(1), initial = snapshot();
     const missingBody = { message: 'issue_body_required', details: { url: remote.html_url } };
     remote.body = null;
-    const check = (await invoke('issue.check')).issue_sync;
+    const check = (await invoke('issue.compare')).issue_sync;
     assert.equal(check.status, 'remote_changed');
     assert.match(check.hint, /GitHub Issue (?:正文为空|body is empty).*issue_pull.*gidd 001\.issue\.pull/);
     assert.doesNotMatch(check.hint, /\.issue\.push/);
@@ -287,7 +304,7 @@ test('issue_pull keeps the template and the last good copy when the remote body 
     assert.equal((await invoke('issue.pull')).issue_sync.status, 'pulled');
     const valid = snapshot();
     remote.body = ' \t\r\n ';
-    await assert.rejects(invoke('issue.check', '--sync'), missingBody);
+    await assert.rejects(invoke('issue.compare', '--sync'), missingBody);
     await assert.rejects(invoke('issue.pull'), missingBody);
     await assert.rejects(invoke('workspace.prepare'), missingBody);
     assert.deepEqual(snapshot(), valid);
@@ -309,14 +326,14 @@ test('issue_pull refuses a matching title-only baseline and gives offline instru
       number: 1, url: remote.html_url, sha256: createHash('sha256').update(title).digest('hex'), pulled: true,
     } }));
     s.control.calls.length = 0;
-    const { issue_format, hint } = await s.invoke('steps', [draft.task]);
-    assert.equal(issue_format.valid, false);
+    const { format, hint } = await s.invoke('issue.check', [draft.task]);
+    assert.equal(format.valid, false);
     assert.match(hint, /GitHub Issue (body|正文)/);
     assert.match(hint, /gidd 001\.issue\.pull/);
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), /issue_body_required/);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
     assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
-    assert.equal((await s.invoke('steps', [draft.task])).issue_format.valid, true);
+    assert.equal((await s.invoke('issue.check', [draft.task])).format.valid, true);
   } finally { await s.dispose(); }
 });
 
@@ -330,13 +347,16 @@ test('issue_pull with auto authorization still requires confirmation to overwrit
     const steps = () => s.invoke('steps', [draft.task]);
     s.control.calls.length = 0;
     write(draft.issue_path, '\uFEFF' + original.replaceAll('\n', '\r\n') + '\r\n');
-    assert.doesNotMatch((await steps()).hint, /\.issue\.check/);
+    assert.doesNotMatch((await steps()).hint, /\.issue\.compare/);
     write(draft.issue_path, edited);
     const statePath = join(draft.directory, 'state.json'), before = readFileSync(statePath);
     const plan = await steps();
     assert.equal(plan.issue_sync.status, 'cached');
-    assert.equal(plan.issue_format.valid, true);
-    assert.match(plan.hint, /issue\.md.*gidd 001\.issue\.check/);
+    const offline = await s.invoke('issue.check', [draft.task]);
+    assert.equal(offline.format.valid, true);
+    assert.equal(offline.issue_sync.local_changed, true);
+    assert.equal(offline.hint, plan.hint);
+    assert.match(plan.hint, /issue\.md.*gidd 001\.issue\.compare/);
     assert.doesNotMatch(plan.hint, /issue_confirm|\.issue\.push/);
     assert.equal(plan.next, undefined);
     assert.equal(plan.baseline, undefined);
@@ -344,7 +364,7 @@ test('issue_pull with auto authorization still requires confirmation to overwrit
     assert.equal(readFileSync(draft.issue_path, 'utf8'), edited);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), { message: 'issue_pull_required' });
-    const check = await s.invoke('issue.check', [draft.task]);
+    const check = await s.invoke('issue.compare', [draft.task]);
     assert.equal(check.issue_sync.status, 'local_changed');
     assert.doesNotMatch(check.issue_sync.hint ?? '', /\.issue\.push/);
     const preview = (await pull()).issue_sync;
@@ -446,11 +466,11 @@ test('issue_pull keeps ask on a registered PR task and only refreshes its cache 
     assert.doesNotMatch(hint, /\.issue\.pull|\.note/);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
     assert.deepEqual(snapshot(), before);
-    assert.equal((await invoke('issue.check')).issue_sync.status, 'remote_changed');
+    assert.equal((await invoke('issue.compare')).issue_sync.status, 'remote_changed');
     assert.deepEqual(snapshot(), before);
-    assert.equal((await invoke('issue.check', '--sync')).issue_sync.status, 'synchronized');
+    assert.equal((await invoke('issue.compare', '--sync')).issue_sync.status, 'synchronized');
     assert.match(readFileSync(draft.issue_path, 'utf8'), /Changed after workspace preparation/);
-    assert.equal((await invoke('issue.check')).issue_sync.status, 'equal');
+    assert.equal((await invoke('issue.compare')).issue_sync.status, 'equal');
     await assert.rejects(invoke('issue.push'), { message: 'delivery_not_applicable' });
   } finally { await s.dispose(); }
 });

@@ -20,7 +20,7 @@ const suites = {
   worktree: ['worktree'],
   gh: ['gh'],
   issue: ['issues', 'issue', 'issue-publish'],
-  'issue-task': ['issue-task', 'issue-task-create', 'issue-task-prepare', 'issue-task-delivery', 'issue-task-closure', 'issue-task-merge'],
+  'issue-task': ['issue-task', 'issue-task-create', 'issue-task-prepare', 'issue-task-delivery', 'issue-task-closure', 'issue-task-merge', 'issue-task-contribution'],
   data: ['data'],
   init: ['init'],
 };

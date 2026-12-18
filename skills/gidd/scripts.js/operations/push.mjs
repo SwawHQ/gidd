@@ -1,6 +1,7 @@
 import { localDeliveryCommit } from '../shared/local-delivery.mjs';
 import { deliverLocalPush } from '../shared/local-push.mjs';
 import { repositoryConnection } from '../shared/repository-remote.mjs';
+import { prConnection } from '../shared/pull-requests.mjs';
 import { saveTask } from '../shared/task-records.mjs';
 
 const fail = reason => { throw new Error(reason); };
@@ -31,7 +32,15 @@ export async function pushMergedTarget(context, plan, head, source, saveMerge) {
 export async function pushPrSource(context, task, current, head, confirm) {
   const { repository, storage, execute, signal, ancestor } = context;
   const destination = task.contract.git?.push_branch ?? current.branch;
-  const connection = await repositoryConnection(repository, { execute, signal, record: current });
+  const contribution = task.delivery.mode === 'github-issue.pr-create';
+  const followup = contribution && task.pr && !confirm;
+  const connection = followup
+    ? await prConnection(repository, execute, signal, current)
+    : await repositoryConnection(repository, { execute, signal, record: current, github: contribution });
+  if (contribution) {
+    await connection.verifyContribution();
+    if (!await connection.branchHead(task.target_branch, 'fetch')) fail('delivery_remote_target_missing');
+  }
   const ref = 'refs/heads/' + destination;
   const previous = task.published_head;
   const remote = await connection.branchHead(destination);
@@ -50,6 +59,8 @@ export async function pushPrSource(context, task, current, head, confirm) {
   if (remote !== (previous ?? null)) fail('delivery_push_branch_changed');
   if (previous && !await ancestor(previous, head)) fail('delivery_history_changed');
   if (previous !== head) {
+    // A maintainer can retarget or close the PR without moving its source branch.
+    if (followup) await connection.verifyFollowup(current, previous);
     task.pending_push = { branch: destination, head };
     saveTask(storage, task);
     const result = await connection.push(['--porcelain', '--force-with-lease=' + ref + ':' + (previous ?? '')], head + ':' + ref);

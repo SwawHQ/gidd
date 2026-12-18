@@ -181,8 +181,14 @@ export async function executeWorktreeOperation(repository, options, { execute, s
         });
         if (occupied) fail('worktree_branch_exists');
         if (records.some(item => item.cleanup && !item.ready_head && item.branch?.toLowerCase() === options.branch.toLowerCase())) fail('worktree_cleanup_pending');
-        if (!baseExists) fail('worktree_base_missing');
-        start = await git(repository, ['rev-parse', '--verify', 'refs/heads/' + base + '^{commit}']);
+        if (options.delivery.mode === 'github-issue.pr-create') {
+          // Preparation fetched this commit into a task-owned ref, independent of local branches.
+          if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(options.expected_start)) fail('worktree_base_missing');
+          start = await git(repository, ['rev-parse', '--verify', options.expected_start + '^{commit}']);
+        } else {
+          if (!baseExists) fail('worktree_base_missing');
+          start = await git(repository, ['rev-parse', '--verify', baseRef + '^{commit}']);
+        }
         // Save the verified tip once; retries never switch to a newer target.
         if (options.expected_start !== undefined && options.expected_start !== start) fail('delivery_target_changed');
         initializeStorage(storage);

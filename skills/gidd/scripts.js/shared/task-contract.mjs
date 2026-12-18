@@ -88,17 +88,20 @@ export function validateTaskContract(contract) {
   schema ??= readContractSchema();
   check(contract, schema, 'contract');
   const { git = {}, steps, workspace, push_from } = contract;
-  const plans = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const && (p.push_from === false ? push_from === undefined : push_from === p.push_from.const));
-  if (!plans.length) invalid('push_from');
-  const candidates = plans.flatMap(plan => (plan.properties.steps.oneOf ?? [plan.properties.steps])
+  const plans = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const);
+  const sequences = plans.flatMap(plan => (plan.properties.steps.oneOf ?? [plan.properties.steps])
     .map(sequence => ({ plan, sequence, order: sequence.prefixItems.map(item => item.properties.action.const) })));
   const actions = steps.map(step => step?.action);
+  const candidates = sequences.filter(({ plan }) => plan.properties.push_from?.const === push_from);
+  if (!candidates.length) invalid('push_from');
+  const sameOrder = ({ order }) => order.length === actions.length && order.every((action, i) => action === actions[i]);
   const sameLength = candidates.filter(({ sequence }) => sequence.minItems === steps.length);
-  const matches = sameLength.filter(({ order }) => order.every((action, i) => action === actions[i]));
+  const matches = sameLength.filter(sameOrder);
   if (matches.length > 1) throw new Error('task_contract_schema_invalid');
   // Use a near match only to report the offending field or step index below.
   if (!matches.length && candidates.some(({ order }) => hasExtraAction(order, actions) || hasExtraAction(actions, order)))
     invalid('steps');
+  if (!matches.length && sequences.some(sameOrder)) invalid('push_from');
   const { plan, sequence } = matches[0] ?? sameLength[0] ?? candidates[0];
   for (const [key, rule] of Object.entries(plan.properties)) {
     if (rule === false && Object.hasOwn(contract, key)) invalid(key);
@@ -114,8 +117,15 @@ export function validateTaskContract(contract) {
     if (needsGrant !== Object.hasOwn(step, 'error_authorization')) invalid(field + '.error_authorization');
   }
   if (actions[0] === 'issue_pull' && !contract.github?.issue) invalid('contract.github.issue.number');
-  for (const [key, rule] of Object.entries(plan.properties.git?.properties ?? {})) {
-    if (Object.hasOwn(git, key)) check(git[key], rule, 'git.' + key);
+  for (const key of plan.required ?? []) if (!Object.hasOwn(contract, key)) invalid(key);
+  for (const table of ['git', 'github']) {
+    const fields = contract[table];
+    if (!fields) continue;
+    const limits = plan.properties[table];
+    for (const key of limits?.required ?? []) if (!Object.hasOwn(fields, key)) invalid(table + '.' + key);
+    for (const [key, rule] of Object.entries(limits?.properties ?? {})) {
+      if (Object.hasOwn(fields, key)) check(fields[key], rule, table + '.' + key);
+    }
   }
   for (const key of ['fetch_url', 'push_url']) {
     const url = git[key];
@@ -134,7 +144,11 @@ export async function inspectContractRepository(contract, git, mode = validateTa
   const { repository, branch } = contract.target;
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !samePath(main.path, repository)) invalid('target.repository');
-  if (main.branch !== branch) invalid('target.branch');
+  if (mode === 'github-issue.pr-create') {
+    // The upstream PR base may have no local ref.
+    try { await git(repository, ['check-ref-format', 'refs/heads/' + branch]); }
+    catch { invalid('target.branch'); }
+  } else if (main.branch !== branch) invalid('target.branch');
   const options = contract.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
   const deviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
@@ -154,10 +168,9 @@ export async function inspectContractRepository(contract, git, mode = validateTa
       catch { invalid('git.' + key); }
     }
   }
-  // GitHub API calls use the push repository even when no Git push is planned.
   // Local Issue tasks resolve their optional Git destination in local-push.mjs.
   if (mode.startsWith('local-issue.')) return;
-  const remote = await resolveRemoteBinding(git, repository, branch, options);
+  const remote = await resolveRemoteBinding(git, repository, branch, options, contract.github?.repository);
   checkCredentialHost(remote, options.credential_provider);
   return remote;
 }

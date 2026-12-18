@@ -7,7 +7,7 @@ import { readTaskContract, inspectContractRepository } from './task-contract.mjs
 import { registeredTask } from './task-records.mjs';
 import { verifyIssueBinding } from './issue-sync.mjs';
 import { assertNoIssueBinding, checkPublicationBinding, creationForTask, pendingIssueAccount } from './create-pending.mjs';
-import { remoteTarget, verifyRemoteBinding } from './remote-binding.mjs';
+import { apiRepository, remoteTarget, verifyRemoteBinding } from './remote-binding.mjs';
 
 // Read the selected task only. Neither a diagnostic nor a login registers it.
 export function readTaskTarget(storage, id) {
@@ -37,7 +37,7 @@ export async function taskGitHubTarget(task, git) {
   const remote = record ? await verifyRemoteBinding(git, contract.target.repository, record)
     : await inspectContractRepository(contract, git, mode);
   const issue = contract.github?.issue?.number ?? record?.issue;
-  verifyIssueBinding(task.state.issue_sync, issue, remote.push.repository + '/issues/' + issue);
+  verifyIssueBinding(task.state.issue_sync, issue, apiRepository(remote) + '/issues/' + issue);
   const recorded = record ? record.github_account
     : pendingIssueAccount(directory, { issue, remote, sha256 });
   return { remote, target: { ...remoteTarget(remote, contract.github?.account), recorded } };

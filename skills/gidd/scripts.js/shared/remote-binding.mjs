@@ -45,8 +45,20 @@ export async function remoteSelection(git, path, branch, options = {}) {
   return { config, remotes, branch, dedicated, fetchName, pushName };
 }
 
-export async function resolveRemoteBinding(git, path, targetBranch, options = {}) {
-  const selection = await remoteSelection(git, path, targetBranch, options);
+// Also used by offline .steps before a task has a recorded binding.
+export function contributionRepository(options, githubRepository) {
+  const upstream = remoteAddress(options.fetch_url), push = remoteAddress(options.push_url);
+  if (!upstream || !push || typeof githubRepository !== 'string' ||
+      upstream.repository !== githubRepository.toLowerCase() || upstream.hostname !== push.hostname)
+    fail('delivery_repository_mismatch');
+  return upstream.identity;
+}
+
+export async function resolveRemoteBinding(git, path, targetBranch, options = {}, githubRepository) {
+  // A contribution starts from the upstream ref, independent of local branch tracking.
+  const upstream = githubRepository === undefined ? undefined : contributionRepository(options, githubRepository);
+  if (upstream) options = { ...options, fetch_branch: options.fetch_branch ?? targetBranch };
+  const selection = await remoteSelection(git, path, githubRepository === undefined ? targetBranch : null, options);
   const binding = await resolveGitRemote(git, path, selection, options);
   const checked = new Set();
   for (const endpoint of [binding.fetch, binding.push]) {
@@ -63,6 +75,7 @@ export async function resolveRemoteBinding(git, path, targetBranch, options = {}
         fail('delivery_remote_changed');
     }
   }
+  if (upstream) binding.github = upstream;
   return binding;
 }
 
@@ -89,23 +102,32 @@ export function pushToUrl(url, flags, refspec) {
 // Persist repository identity, not a local alias or a transport choice.
 export function remoteIdentity(value) {
   return { fetch: { repository: value.fetch.repository, branch: value.fetch.branch },
-    push: { repository: value.push.repository } };
+    push: { repository: value.push.repository }, ...(value.github && { github: value.github }) };
 }
 
-export function validRemoteBinding(value) {
-  if (!fields(value, ['fetch', 'push'])) return false;
+export function validRemoteBinding(value, mode) {
+  const contribution = value?.github !== undefined;
+  if (mode !== undefined && contribution !== (mode === 'github-issue.pr-create')) return false;
+  if (!fields(value, contribution ? ['fetch', 'push', 'github'] : ['fetch', 'push'])) return false;
   for (const direction of ['fetch', 'push']) {
     const item = value[direction];
     if (!fields(item, direction === 'fetch' ? ['repository', 'branch'] : ['repository']) ||
         typeof item.repository !== 'string' || remoteAddress(item.repository)?.identity !== item.repository) return false;
   }
+  if (contribution && (value.github !== value.fetch.repository ||
+      new URL(value.github).hostname !== new URL(value.push.repository).hostname)) return false;
   return typeof value.fetch.branch === 'string' && !!value.fetch.branch &&
     !/^[-/.]|[\x00-\x20\x7f\\:]/.test(value.fetch.branch);
 }
 
+export function apiRepository(binding) {
+  return binding?.github ?? binding?.push?.repository;
+}
+
 export function remoteTarget(binding, account) {
-  return { hostname: new URL(binding.push.repository).hostname,
-    repository: binding.push.repository, address: binding.push.url, remote: binding.push.name, account };
+  const repository = apiRepository(binding), endpoint = binding.github ? binding.fetch : binding.push;
+  return { hostname: new URL(repository).hostname,
+    repository, address: endpoint.url, remote: endpoint.name, account };
 }
 
 export function checkCredentialHost(binding, provider) {
@@ -116,14 +138,14 @@ export function checkCredentialHost(binding, provider) {
 }
 
 export function sameRemoteBinding(left, right) {
-  return ['fetch', 'push'].every(direction =>
+  return left.github === right.github && ['fetch', 'push'].every(direction =>
     ['repository', ...(direction === 'fetch' ? ['branch'] : [])]
       .every(field => left[direction][field] === right[direction][field]));
 }
 
 export async function verifyRemoteBinding(git, path, record) {
   const constraints = record.contract?.git;
-  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints);
+  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints, record.contract?.github?.repository);
   if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
   });

@@ -19,7 +19,7 @@
     "fetch_url": {
       "type": "string",
       "pattern": "^[^\\s\\\\\\u0000-\\u001f]+(?![\\s\\S])",
-      "description": "Optional fetch source for workspace preparation. Use the final HTTPS or SSH URL without credentials. A second Git URL rewrite stops the task.",
+      "description": "Fetch source for workspace preparation. For github-issue.pr-create, specify the upstream repository. For other tasks this field is optional. Use the final HTTPS or SSH URL without credentials. A second Git URL rewrite stops the task.",
       "examples": [
         "https://github.com/team/repo.git"
       ]
@@ -27,7 +27,7 @@
     "fetch_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "Optional source branch for workspace preparation. Defaults to the upstream branch of the target branch, or to target.branch if there is no upstream.",
+      "description": "Optional source branch for workspace preparation. For github-issue.pr-create, the default is target.branch. Other tasks use the upstream branch of the target branch, or target.branch if there is no upstream.",
       "examples": [
         "main"
       ]
@@ -35,7 +35,7 @@
     "push_url": {
       "type": "string",
       "pattern": "^(?:[^\\s\\\\\\u0000-\\u001f]+|(?:[A-Za-z]:[\\\\/]|[\\\\/]{2})[^\\u0000-\\u001f]+)(?![\\s\\S])",
-      "description": "Optional push destination. GitHub tasks also use this repository for Issues, PRs and delivery checks. Use a final HTTPS or SSH URL without credentials. Local tasks can also use a Git server, a file URL or an absolute path.",
+      "description": "For github-issue.pr-create, specify the upstream repository or an existing fork. Other GitHub tasks use the push destination for Issues, PRs and delivery checks and can omit this field. Use a final HTTPS or SSH URL without credentials. Local tasks can also use a Git server, a file URL or an absolute path.",
       "examples": [
         "https://github.com/team/repo.git"
       ]
@@ -51,7 +51,7 @@
     "work_branch": {
       "type": "string",
       "pattern": "^(?![-/.]|refs/)[^\\u0000-\\u0020\\u007f\\\\:]+(?![\\s\\S])",
-      "description": "Optional working branch. The default is gidd-task-<task-id> for local-issue.merge and local-issue.merge-push, or gidd-issue-<issue-number> for github-issue.merge-push and github-issue.pr-merge.",
+      "description": "Optional working branch. The default is gidd-task-<task-id> for local tasks with a worktree and gidd-issue-<issue-number> for GitHub tasks with a worktree.",
       "examples": [
         "task/example"
       ]

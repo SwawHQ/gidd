@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "github-issue.pr-merge",
   "properties": {
+    "github": { "properties": { "repository": false } },
     "workspace": {
       "const": "worktree"
     },

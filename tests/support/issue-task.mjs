@@ -103,15 +103,26 @@ export function installation(t) {
     signal.throwIfAborted();
     if (intercepted) return intercepted;
     if (exe === (control.gh ?? process.execPath)) {
+      if (args[0] === '--version') return { ok: true, text: 'gh version 99.0.0' };
       assert.equal(options.env.GH_CONFIG_DIR, process.env.GH_CONFIG_DIR);
       if (args[0] === 'auth') return { ok: true, text: 'fixture-token' };
       assert.equal(options.env.GH_TOKEN, 'fixture-token');
       if (args.includes('user')) return { ok: true, text: control.account ?? 'tester' };
       const endpoint = args.at(-1);
       if (args[0] === 'pr' && args[1] === 'ready') {
-        assert.equal(endpoint, 'https://github.com/test/repo/pull/' + control.pr.number);
+        assert.equal(endpoint, 'https://github.com/' + control.pr.base.repo.full_name + '/pull/' + control.pr.number);
         control.pr.draft = false;
         return { ok: true, text: '' };
+      }
+      const remote = repository => repository === 'upstream/repo' ? control.fetchBare : bare;
+      const repository = /^repos\/([^/]+\/[^/]+)(?:\/branches\/(.+))?$/.exec(endpoint);
+      if (repository && control.repositories) {
+        const [, name, branch] = repository;
+        assert.ok(control.repositories.has(name));
+        if (!branch) return { ok: true, text: JSON.stringify(control.repositories.get(name)) };
+        const ref = decodeURIComponent(branch);
+        const sha = native(['for-each-ref', '--format=%(objectname)', 'refs/heads/' + ref], remote(name));
+        return sha ? { ok: true, text: JSON.stringify({ name: ref, commit: { sha } }) } : { ok: false, reason: 'command_failed' };
       }
       if (endpoint.endsWith('/issues') && args.includes('POST')) {
         assert.ok(args.includes('--input') && args.includes('-'));
@@ -157,12 +168,16 @@ export function installation(t) {
         native(['update-ref', 'refs/heads/main', control.pr.head.sha], bare);
         return { ok: true, text: JSON.stringify({ merged: true, sha: control.pr.head.sha }) };
       }
-      if (endpoint === 'repos/test/repo/pulls' && args.includes('POST')) {
-        const { head, base, draft, title, body } = JSON.parse(options.input);
-        const repo = { full_name: 'test/repo' };
+      if (endpoint.endsWith('/pulls') && args.includes('POST')) {
+        const baseName = endpoint.slice('repos/'.length, -'/pulls'.length);
+        const { head, head_repo, base, draft, title, body } = JSON.parse(options.input);
+        const ref = head.split(':').at(-1);
+        const source = head.includes(':') ? head.split(':')[0] + '/' + (head_repo ?? baseName.split('/')[1]) : baseName;
+        assert.ok(control.repositories ? control.repositories.has(source) && control.repositories.has(baseName) : source === 'test/repo');
         control.pr = { number: 42, node_id: 'PR_42', state: 'open', draft, title, body,
-          head: { ref: head, sha: native(['rev-parse', 'refs/heads/' + head], bare), repo },
-          base: { ref: base, repo } };
+          user: { login: control.account ?? 'tester' },
+          head: { ref, sha: native(['rev-parse', 'refs/heads/' + ref], remote(source)), repo: { full_name: source } },
+          base: { ref: base, repo: { full_name: baseName } } };
         return { ok: true, text: JSON.stringify(control.pr) };
       }
       if (endpoint.includes('/pulls?')) {
@@ -262,6 +277,27 @@ export function installation(t) {
     return { workspace, head, merge };
   }
   return { ...f, git, target, bare, initial, native, config, configuration, control, contractFile, loadContract, prepareContract, taskId, draftFor: file => drafts.get(file), select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
+}
+
+export async function contributionTask(s, { direct = false, git = {} } = {}) {
+  const { control, native, target, bare, initial } = s;
+  const name = direct ? 'test/repo' : 'upstream/repo';
+  const upstreamHead = native(['commit-tree', 'HEAD^{tree}', '-p', initial, '-m', 'Upstream']);
+  control.fetchBare = direct ? bare : join(s.root, 'upstream.git');
+  if (!direct) native(['init', '--bare', control.fetchBare]);
+  native(['push', control.fetchBare, upstreamHead + ':refs/heads/main']);
+  control.repositories = new Map([[name, { full_name: name, fork: false, permissions: { push: direct } }]]);
+  if (!direct) control.repositories.set('test/repo', {
+    full_name: 'test/repo', fork: true, source: { full_name: name }, permissions: { push: true },
+  });
+  control.issues.get(7).html_url = 'https://github.com/' + name + '/issues/7';
+  const contract = fixtureContract(target, 'github-issue.pr-create', { number: 7 }, 'pull');
+  contract.github.repository = name;
+  Object.assign(contract.git, { fetch_url: 'https://github.com/' + name + '.git', push_url: 'https://github.com/test/repo.git' }, git);
+  const file = join(s.root, 'contribution.toml');
+  write(file, stringify(contract));
+  const draft = await s.loadContract(file);
+  return { ...draft, pr_path: join(draft.directory, 'pr.md'), upstreamHead };
 }
 
 export async function noPreparedResources(s, head) {

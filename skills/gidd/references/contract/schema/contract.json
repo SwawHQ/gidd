@@ -89,13 +89,16 @@
             "close_issue",
             "cleanup",
             "direct_merge",
+            "pr_write",
+            "pr_confirm",
             "pr_create",
+            "pr_ready",
             "pr_merge",
             "target_sync",
             "issue_push",
             "workspace_prepare"
           ],
-          "description": "A supported GIDD action. The issue_pull action reads requirements and acceptance criteria from the linked Issue. The pr_create action creates or updates a PR. The pr_merge action merges the PR."
+          "description": "The issue_pull action reads the linked Issue. Use pr_write to draft the title and body in the task's pr.md and pr_confirm to confirm the PR details. The pr_create action creates or reuses a PR. The pr_ready action marks it ready for review. The pr_merge action merges it."
         },
         "authorization": {
           "$ref": "#/$defs/authorization"
@@ -173,6 +176,9 @@
     },
     {
       "$ref": "github-issue.pr-merge.json"
+    },
+    {
+      "$ref": "github-issue.pr-create.json"
     },
     {
       "$ref": "local-issue.commit.json"

@@ -3,6 +3,7 @@ import fs, { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
+import { issueKey } from './issue-identity.mjs';
 import { issueDocument, issueParts, isIssueTemplate } from './local-tasks.mjs';
 import { replacementSourceChanged } from './task-replacements.mjs';
 import { taskState, updateState } from './task-directory.mjs';
@@ -24,7 +25,7 @@ export function verifyIssueBinding(saved, number, url) {
 }
 
 export function recordIssueCopy(directory, task, text) {
-  const number = task.issue, url = task.delivery.remote.push.repository + '/issues/' + number;
+  const number = task.issue, url = issueKey(task);
   const sha256 = documentHash(text);
   updateState(directory, { issue_sync: { number, url, sha256 } });
 }
@@ -43,7 +44,7 @@ export function cleanupIssueConfirmation(directory, task, confirm, replacement, 
   plainPath(copy);
   const bytes = existsSync(copy) ? fs.readFileSync(copy) : null;
   const saved = taskState(source).issue_sync;
-  const url = task.delivery.remote.push.repository + '/issues/' + task.issue;
+  const url = issueKey(task);
   const id = basename(directory), create = 'gidd task.new --replace ' + id;
   const baseline = saved?.number === task.issue && saved.url.toLowerCase() === url.toLowerCase() && saved.sha256;
   const matches = bytes && baseline && baseline === documentHash(bytes.toString('utf8'));
@@ -82,6 +83,10 @@ export function cleanupIssueConfirmation(directory, task, confirm, replacement, 
         'Check that replacement.issue_path contains all remaining requirements and acceptance criteria. Run next to clean up the original task and release the replacement for use. To cancel the handoff, run ' + replacement.discard + '.'
       : '已找到接替任务 ' + replacement.task + '。' + (replacement.source_changed_since_creation ? '旧任务的 issue.md 自建立接替任务后已有变化。' : '') +
         '请核对 replacement.issue_path 已保存仍需完成的需求和验收项，再执行 next 清理旧任务，使待接替任务可领取。若要放弃接替，运行 ' + replacement.discard + '。'
+    : task.delivery?.mode === 'github-issue.pr-create'
+      ? english
+        ? 'Cleanup removes the local copy. Save any changes you need outside the task directory before running next.'
+        : '清理会移除本地副本。请先将要保留的修改保存到任务目录外，再执行 next。'
     : english
       ? 'Cleanup removes the local copy. Compare issue.md with the linked Issue. To keep unfinished work, run ' + create +
         ', write the requirements and acceptance criteria to the returned issue_path, then review them before running next. To discard the differences, run next directly.'

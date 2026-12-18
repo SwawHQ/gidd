@@ -6,9 +6,11 @@
 
 运行 `gidd task.new` 获取本地任务编号和任务目录。以下示例用 `001` 作为任务编号。即使任务关联了 GitHub Issue #7，仍用 `gidd 001` 查询。目标仓库和关联工作树共用 `<目标仓库>.gidd/`。例如，`D:/repos/demo` 的任务 001 保存在 `D:/repos/demo.gidd/tasks/001/`。
 
-1. 运行 `gidd task.new.helper` 查看近期合同和[内置模板](contract/)。把选定的模板复制到任务目录的 `contract.toml`，核对仓库、分支、Issue 编号和授权。登记前确定这些约定。
-2. 运行 `gidd 001.steps`。若返回 `configure_contract`，按提示修正合同后重试。此命令只读本地信息。接手任务时，结合 `gidd 001.note`、对话和 Git 现场核对进度。
+1. 运行 `gidd task.contract.helper` 选择[内置模板](contract/)。再运行 `gidd task.contract.recent <模板名>`，参考最近 3 份同类合同的授权和检查约定。例如，`gidd task.contract.recent github-issue.pull.pr-create`。与用户确认本次任务的各步授权，按所选模板填写 `contract_path` 指向的合同。登记前核对仓库、分支和适用的 Issue 编号。
+2. 运行 `gidd 001.steps`。若返回 `configure_contract`，按提示修正合同后重试。此命令只读本地信息。若实际检出的分支与登记分支不一致，先核对 `expected_branch` 和 `actual_branch`。接手任务时，结合 `gidd 001.note`、对话和 Git 现场核对进度。
 3. 按合同顺序执行。每步先完成 `before` 检查。`ask` 要求用户授权本次操作，`auto` 允许在约定范围内执行。出错时另查该步的 `error_authorization`。命令返回的 `--confirm` 值不能代替用户授权。
+
+运行 `gidd task.contract.recent` 可跨模板查看最近 3 份合同。每条结果的 `template` 可用于筛选。`total` 统计符合查询条件的有效合同，排除已设为 `exclude` 的任务。本地合同按文件修改时间排序，归档合同按归档时间排序。若 `contract.toml` 或 `state.json` 是符号链接或目录联接，GIDD 会跳过该任务，在 `reference_warnings` 中列出任务编号、路径和原因。
 
 ## 需求与 Issue 同步
 
@@ -21,7 +23,11 @@
 | `github-issue.publish.<交付方式>.toml` | 发布本地需求后开发。新建时省略编号。更新已有 Issue 时，在 `[github]` 下填 `issue.number`。 |
 | `github-issue.pull.*` | 填写已有编号。即使副本相同，也要先运行 `gidd 001.issue.pull`，再确认需求。此流程不提供 `.issue.push`。 |
 
-开发任务的本地副本不会自动同步。用 `gidd 001.issue.check` 比较两端。按合同运行 `gidd 001.issue.check --sync` 可同步无冲突的远端修改或更新同步基准。拉取合同仍需先执行首次拉取。覆盖前保存需要的修改。需求变化后重新核对验收条件。
+`gidd 001.issue.helper` 按当前合同模板提供编写或核对提示。`recent` 最多列出其他任务中最近修改的 3 份同模板 `issue.md` 的标题和路径。跳过初始模板、格式无效的文件、已清理的任务和设置了 `ref exclude` 的任务。用 `gidd 001.issue.helper local-issue.merge` 可改查其他模板的参考文件，编写提示仍按当前合同生成。
+
+`gidd 001.issue.check` 离线检查 `issue_path` 指向的本地文件。`format` 报告标题、基本格式和是否仍为初始模板。有同步基准时，`issue_sync.local_changed` 表示有效的本地内容是否已变更。格式有效仍需在 `issue_confirm` 步骤核对需求和验收条件。
+
+仅在开发任务关联 GitHub Issue 后，用 `gidd 001.issue.compare` 比较本地副本与 GitHub Issue。按合同运行 `gidd 001.issue.compare --sync` 可同步无冲突的远端修改或更新同步基准。拉取合同仍需先执行首次拉取。覆盖前保存需要的修改。需求变化后重新核对验收条件。
 
 不同仓库的同号 Issue 可以同时登记。用 `gidd task --issue 7` 查看匹配任务，按已登记任务的 `issue_url` 核对推送仓库。同一仓库的 SSH 和 HTTPS 地址指向同一条 Issue。
 
@@ -33,9 +39,9 @@
 
 ## 分支与交付
 
-`target.branch` 是登记时主工作区检出的任务目标分支。若使用专用工作树，在 `gidd 001.workspace.prepare` 返回的路径开发。若两个任务都要用 `gidd-issue-7`，为其中一个指定不同的 `git.work_branch`。
+除 `github-issue.pull.pr-create.toml` 外，开发合同的 `target.branch` 是登记时主工作区检出的任务目标分支。若使用专用工作树，在 `gidd 001.workspace.prepare` 返回的路径开发。若两个任务都要用 `gidd-issue-7`，为其中一个指定不同的 `git.work_branch`。
 
-GitHub 开发任务可在 `[git]` 中分别指定拉取和推送地址。本地推送任务只需推送地址。若省略某个地址，GIDD 先查 `for.swaw.gidd`，再查目标分支和仓库的 Git 配置。合同不会改写 Git 远端配置。地址中不要包含凭据。
+GitHub 开发任务可在 `[git]` 中分别指定拉取和推送地址。本地推送任务只需推送地址。若合同允许省略某个地址，GIDD 先查 `for.swaw.gidd`，再查目标分支和仓库的 Git 配置。合同不会改写 Git 远端配置。地址中不要包含凭据。
 
 ```toml
 [git]
@@ -44,11 +50,23 @@ fetch_branch = "main"
 push_url = "git@github.com:team/project.git"
 ```
 
-此例从 `upstream/project` 的 `main` 准备工作区，在 `team/project` 处理 Issue、推送和 PR。
+对于 `pr-merge` 合同，此例从 `upstream/project` 的 `main` 准备工作区，在 `team/project` 处理 Issue、推送和 PR。
 
 **推送前核对提交范围。** `push_from = "target"` 推送整个任务目标分支。即使另设 `git.push_branch` 或 `.steps` 未提示共享分支，也可能带上其他任务的提交。PR 流程推送工作分支。
 
-按 `close_issue` 的授权选择关闭原因。需求已满足时用 `gidd 001.close-issue`，默认原因是 `completed`。决定不做时用 `gidd 001.close-issue --reason not_planned`。两者都需通过交付核验。不能仅凭没有新提交来判断关闭原因。重复 Issue 请在 GitHub 上标记。
+合同包含 `close_issue` 时，按该步骤的授权选择关闭原因。需求已满足时用 `gidd 001.close-issue`，默认原因是 `completed`。决定不做时用 `gidd 001.close-issue --reason not_planned`。两者都需通过交付核验。不能仅凭没有新提交来判断关闭原因。重复 Issue 请在 GitHub 上标记。
+
+## 向上游提交 PR 供维护者审查
+
+使用 [github-issue.pull.pr-create.toml](contract/github-issue.pull.pr-create.toml) 前，请确认本地克隆属于上游项目或其 Fork。GIDD 核对合同指定的两个远端仓库，保留 `origin` 配置。若需要 Fork，请先自行准备。
+
+1. `github.repository` 填上游仓库的所有者和仓库名，`github.issue.number` 填已有 Issue 编号。`git.fetch_url` 填上游地址。`git.push_url` 填同一 Fork 网络中已有仓库的地址。有推送权限时也可填上游地址。
+2. `target.branch` 填上游 PR 的目标分支。用 `gidd 001.steps` 核对仓库和分支，用 `gidd 001.doctor` 联网检查。
+3. 拉取并确认 Issue 后，运行 `gidd 001.workspace.prepare`。专用工作区从上游 `git.fetch_branch` 的提交开始。省略该字段时使用 `target.branch`。本地可以没有同名分支，主工作区保持原样。
+4. 在专用工作区开发、验收和提交。核对差异后运行 `gidd 001.push`。在 `.steps` 返回的 `contribution.pr_path` 处编写 `pr.md`，首行写 `# 标题`，正文不能为空。
+5. 确认 PR 内容和分支后，运行 `gidd 001.pr-create` 创建草稿。若响应丢失，重试此命令以恢复 PR 编号。按 `pr_ready` 的单独授权运行 `gidd 001.pr-create --ready <PR编号>`。
+
+PR 可供审查即完成交付。保留专用工作区和工作分支，以便按审查意见继续提交。工作区准备完成后，此任务不提供合并、同步目标分支、关闭 Issue、接替或清理操作。
 
 ## 中断恢复
 
@@ -67,4 +85,4 @@ push_url = "git@github.com:team/project.git"
 
 运行 `gidd 001.cleanup` 前保存要保留的 `issue.md`。若要求确认，核对文件和差异后执行 `next` 返回的完整命令。内容有变时，重新核对并使用新的确认值。交付后归档保留合同和已有笔记，清除本地需求副本。新建任务时，GIDD 会尝试清除超过 100 天的归档。
 
-对于专用工作树，GIDD 在清理时核验交付结果，删除本地工作分支，释放目录供复用。PR 任务还会删除远端 PR 源分支（`git.push_branch` 或同名工作分支）。若需移除已释放的目录，用 `gidd worktree` 核对路径，再运行 `gidd worktree.remove <路径>`。删除整个数据目录前，先读其中的 [README.md](worktree-directory.md)。
+对于专用工作树，GIDD 在清理时核验交付结果，删除本地工作分支，释放目录供复用。`pr-merge` 任务还会删除远端 PR 源分支（`git.push_branch` 或同名工作分支）。若需移除已释放的目录，用 `gidd worktree` 核对路径，再运行 `gidd worktree.remove <路径>`。删除整个数据目录前，先读其中的 [README.md](worktree-directory.md)。

@@ -1,0 +1,37 @@
+# See schema/contract.json for all fields.
+schema = "gidd.task-contract/v1"
+description = "Pull an existing upstream Issue and submit a PR for review. Keep the workspace and working branch for review changes."
+workspace = "worktree"
+push_from = "work"
+
+steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
+steps = [
+  { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the upstream Issue into issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the scope of the contribution and the acceptance criteria" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare a dedicated workspace and working branch from upstream", before = "Confirm that the local clone belongs to the upstream project or a fork. Read the contribution guide and check the target branch and commit requirements" },
+  { action = "development",         authorization = "ask", description = "Implement the changes in the dedicated workspace" },
+  { action = "internal_acceptance", authorization = "ask", description = "Run the checks required by the upstream project and verify each acceptance criterion" },
+  { action = "add",                 authorization = "ask", description = "Stage the changes for this contribution" },
+  { action = "commit",              authorization = "ask", description = "Commit the changes on the working branch" },
+  { action = "push",                authorization = "ask", error_authorization = "ask", description = "Push the working branch to the agreed repository and branch", before = "Compare the commits and file changes with the upstream target branch" },
+  { action = "pr_write",            authorization = "ask", description = "Write pr.md in the task directory. Put '# <title>' on the first line and the body below it. Follow the upstream PR template, reference the Issue and describe the changes and test results" },
+  { action = "pr_confirm",          authorization = "ask", description = "Ask the user to confirm the source and target repositories and branches, and the title and body in pr.md" },
+  { action = "pr_create",           authorization = "ask", description = "Create a draft PR upstream or verify and reuse the open PR created by this task" },
+  { action = "pr_ready",            authorization = "ask", description = "Mark the verified draft PR as ready for review and report the PR link and source commit ID" },
+]
+
+[target]
+repository = "D:/path/to/repository" # Absolute path to the main workspace of an existing clone.
+branch     = "main" # Upstream PR base branch. It need not exist locally.
+
+[git]
+fetch_url = "https://github.com/team/project.git"     # Upstream repository.
+push_url  = "git@github.com:contributor/project.git" # Existing fork or the upstream repository.
+# fetch_branch = "main"    # Defaults to target.branch.
+# work_branch  = "fix-123" # Defaults to gidd-issue-<issue-number>.
+# push_branch  = "fix-123" # Defaults to the working branch.
+
+[github]
+repository = "team/project" # Issue and PR target repository. The host comes from git.fetch_url.
+# issue.number = 123        # Required. Uncomment this line and replace 123 with the existing Issue number.
+# account = "contributor"   # Defaults to the active gh account.

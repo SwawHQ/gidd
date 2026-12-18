@@ -12,6 +12,35 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
   const numbered = /^\d+\./.test(route);
   const id = /^\d+(?:\.|$)/.test(route) ? route.split('.')[0] : '<task-id>';
   switch (reason) {
+    case 'pr_document_unreadable':
+    case 'draft_pr_invalid':
+      return english
+        ? 'Write pr.md in the task directory. Start with # followed by a space and the PR title. Include a nonempty body.'
+        : '请在任务目录中填写 pr.md。首行用一级标题填写 PR 标题，正文不能为空。';
+    case 'pr_document_changed':
+      return english
+        ? 'Compare pr.md with the open PR. Confirm the title and body before continuing.'
+        : '请对照 pr.md 和已创建的 PR，确认标题和正文后再继续。';
+    case 'delivery_repository_unavailable':
+      return english
+        ? 'Check that the task account can read the repository in details.repository. If the fork is missing, prepare it before retrying.'
+        : '请核对任务账号能否读取 details.repository 指定的仓库。若缺少 Fork，请先准备好再重试。';
+    case 'delivery_repository_mismatch':
+      return english
+        ? 'Check that github.repository identifies the fetch repository and both Git URLs use the same host.'
+        : '请检查 github.repository 是否指向拉取来源仓库，以及两个 Git 地址的主机名是否一致。';
+    case 'delivery_fork_network_mismatch':
+      return english
+        ? 'Use the upstream repository or an existing fork in the same GitHub fork network for git.push_url.'
+        : '请将 git.push_url 指向上游仓库或同一 GitHub Fork 网络中的已有仓库。';
+    case 'delivery_push_permission_denied':
+      return english
+        ? 'Check the push repository and whether the selected account can write to it.'
+        : '请核对推送仓库的状态和所选账号的写入权限。';
+    case 'pr_creation_unconfirmed':
+      return english
+        ? 'Check GitHub for the original PR. If it is open and still matches the task, rerun the same .pr-create command to register it.'
+        : '请在 GitHub 核对原 PR。若原 PR 仍开放且符合合同约定，请重试同一条 .pr-create 命令补登记。';
     case 'pr_binding_mismatch':
       return english
         ? 'Check the registered PR and the matching open PR before continuing.'
@@ -51,8 +80,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
         : `Issue 副本缺失、未经核验或已有变动。请按 issue_pull 的授权约定运行 gidd ${id}.issue.pull。准备工作区前，请核对需求和验收清单。`;
     case 'issue_body_required':
       return english
-        ? `The Issue body is empty. Run gidd ${id}.issue.check for the recovery steps allowed by this task.`
-        : `Issue 正文为空。请运行 gidd ${id}.issue.check 查看本任务可用的恢复步骤。`;
+        ? `The Issue body is empty. Run gidd ${id}.issue.compare for the recovery steps allowed by this task.`
+        : `Issue 正文为空。请运行 gidd ${id}.issue.compare 查看本任务可用的恢复步骤。`;
     case 'task_registration_pending':
       return english
         ? `Registration is incomplete. Repeat gidd ${id}.workspace.prepare to continue.`

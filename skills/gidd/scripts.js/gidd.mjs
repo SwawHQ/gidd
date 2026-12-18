@@ -24,7 +24,7 @@ export async function main(args, { boundRepository } = {}) {
   const taskDoctor = /^([0-9]+)\.doctor$/.exec(route);
   const command = taskDoctor ? 'doctor' : issueTask ? 'issue' : route === 'issue' ? 'unknown' : route.startsWith('worktree.') ? 'worktree'
     : route.startsWith('lang.') ? 'lang'
-    : route === 'task' || route === 'task.new' || route === 'task.new.helper' || /^[0-9]+(?:\.|$)/.test(route) ? 'issue-task' : route;
+    : route === 'task' || route === 'task.new' || route === 'task.contract.helper' || route === 'task.contract.recent' || /^[0-9]+(?:\.|$)/.test(route) ? 'issue-task' : route;
   const repositoryCommand = ['issue', 'issue-task'].includes(command);
   const configurationCommand = ['set.show', 'lang'].includes(command);
   const schemas = { 'set.show': 'gidd.config/v1', lang: 'gidd.config/v1', doctor: 'gidd.doctor/v1', worktree: 'gidd.worktree/v1', issue: 'gidd.task-command/v1', 'issue-task': 'gidd.task-command/v1' };

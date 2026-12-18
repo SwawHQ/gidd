@@ -13,6 +13,7 @@ const deliveryActions = {
   'github-issue.publish': [],
   'github-issue.commit-push': ['push'],
   'github-issue.merge-push': ['direct_merge', 'push'],
+  'github-issue.pr-create': ['push', 'pr_write', 'pr_confirm', 'pr_create', 'pr_ready'],
   'github-issue.pr-merge': ['push', 'pr_create', 'pr_merge', 'target_sync'],
   'local-issue.commit': [],
   'local-issue.commit-push': ['push'],
@@ -39,6 +40,8 @@ test('the standalone skill includes both licenses and its Windows entry points',
 test('built-in contracts, schemas and the Issue template use English independent of the command language', () => {
   assert.match(readFileSync(join(directory, 'issue.md'), 'utf8'), /^## Acceptance criteria$/m);
   for (const name of readdirSync(directory, { recursive: true })) {
+    // Contract drafts can use the reviewers' language until they become built-in templates.
+    if (/^drafts[\\/][^\\/]+\.toml$/.test(name)) continue;
     if (/\.(toml|json|md)$/.test(name))
       assert.doesNotMatch(readFileSync(join(directory, name), 'utf8'), /\p{Script=Han}/u, name);
   }
@@ -95,13 +98,14 @@ test('task templates keep the fixed delivery plans and their authorization rules
   for (const { title: mode, properties } of schema.oneOf) {
     const github = mode.startsWith('github-issue.');
     const only = mode === 'github-issue.publish';
+    const review = mode === 'github-issue.pr-create';
     const delivery = deliveryActions[mode];
-    const setup = [github ? ['issue_write', 'issue_confirm', 'issue_push'] : ['issue_write', 'issue_confirm']];
+    const setup = review ? [] : [github ? ['issue_write', 'issue_confirm', 'issue_push'] : ['issue_write', 'issue_confirm']];
     if (github && !only) setup.push(['issue_pull', 'issue_confirm']);
     const sequences = properties.steps.oneOf ?? [properties.steps];
     assert.equal(sequences.length, setup.length);
     for (const [i, start] of setup.entries()) {
-      const file = templateName(mode, i === 1 ? 'pull' : 'publish') + '.toml';
+      const file = templateName(mode, start[0] === 'issue_pull' ? 'pull' : 'publish') + '.toml';
       files.push(file);
       const text = readFileSync(join(directory, file), 'utf8');
       const contract = parse(text);
@@ -109,12 +113,15 @@ test('task templates keep the fixed delivery plans and their authorization rules
       assert.equal(contract.mode, undefined);
       assert.equal(contract.authorization, undefined);
       assert.equal(contract.workspace, only ? 'none' : mode.includes('.commit') ? 'target' : 'worktree');
-      const pushFrom = mode === 'github-issue.pr-merge' ? 'work' : 'target';
+      const pushFrom = delivery.includes('pr_create') ? 'work' : 'target';
       assert.equal(contract.push_from, delivery.includes('push') ? pushFrom : undefined);
       assert.equal(properties.workspace.const, contract.workspace);
       assert.deepEqual(properties.push_from, contract.push_from ? { const: contract.push_from } : false);
-      const order = only ? [...start, 'cleanup'] : [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit',
-        ...delivery, ...(github ? ['close_issue'] : []), 'cleanup'];
+      const order = only ? [...start, 'cleanup'] : [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...delivery];
+      if (!only && !review) {
+        if (github) order.push('close_issue');
+        order.push('cleanup');
+      }
       assert.deepEqual(contract.steps.map(step => step.action), order, file);
       assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
       assert.equal(sequences[i].minItems, order.length);
@@ -124,8 +131,10 @@ test('task templates keep the fixed delivery plans and their authorization rules
         assert.match(contract.target[key], new RegExp(field.pattern));
       }
       if (github) {
-        assert.deepEqual(contract.github, {}, file);
-        assert.deepEqual(contract.git, only ? undefined : {}, file);
+        assert.deepEqual(contract.github, review ? { repository: 'team/project' } : {}, file);
+        assert.deepEqual(contract.git, review ? {
+          fetch_url: 'https://github.com/team/project.git', push_url: 'git@github.com:contributor/project.git',
+        } : only ? undefined : {}, file);
         const linked = parse(text.replace('# issue.number = 123', 'issue.number = 42'));
         assert.equal(linked.github.issue?.number, 42, file);
         assert.equal(validateTaskContract(linked), mode, file);
@@ -134,8 +143,13 @@ test('task templates keep the fixed delivery plans and their authorization rules
         assert.match(step.description, /\S/);
         assert.equal(step.authorization, 'ask', file + ':' + step.action);
         const hasError = errorRule.if.properties.action.enum.includes(step.action);
-        assert.deepEqual(Object.keys(step).sort(), hasError
-          ? ['action', 'authorization', 'description', 'error_authorization'] : ['action', 'authorization', 'description']);
+        const keys = ['action', 'authorization', 'description'];
+        if (hasError) keys.push('error_authorization');
+        if (review && ['workspace_prepare', 'push'].includes(step.action)) {
+          keys.push('before');
+          assert.match(step.before, /\S/);
+        }
+        assert.deepEqual(Object.keys(step).sort(), keys.sort());
         if (hasError) assert.equal(step.error_authorization, 'ask', file + ':' + step.action);
       }
     }
@@ -152,6 +166,10 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
     const mode = rule.title;
     if (!mode.startsWith('github-issue.') || rule.properties.git === false) continue;
     const filled = parse(readFileSync(join(directory, templateName(mode) + '.toml'), 'utf8'));
+    if (mode === 'github-issue.pr-create') {
+      filled.github.repository = schema.properties.github.properties.repository.examples[0];
+      filled.github.issue = { number: 42 };
+    }
     for (const [key, field] of Object.entries(schema.properties.git.properties)) {
       if (rule.properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];
     }
@@ -170,13 +188,17 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
       assert.equal(remoteAddress(filled.git[key])?.identity, 'https://github.com/team/repo');
     }
     assert.equal(filled.git.push_branch, 'review/task');
-    if (mode === 'github-issue.pr-merge') assert.notEqual(filled.git.push_branch, filled.target.branch);
+    if (filled.push_from === 'work') assert.notEqual(filled.git.push_branch, filled.target.branch);
     assert.match(filled.github.account, new RegExp(schema.properties.github.properties.account.pattern));
     assert.equal(schema.properties.git.properties.credential_provider.default, 'native');
     if (mode === 'github-issue.commit-push') {
       assert.equal(rule.properties.git.properties.work_branch, false);
       assert.equal(rule.properties.git.properties.merge_method, false);
       assert.equal(filled.git.work_branch, undefined);
+      assert.equal(filled.git.merge_method, undefined);
+    } else if (mode === 'github-issue.pr-create') {
+      assert.equal(filled.git.work_branch, 'task/example');
+      assert.equal(rule.properties.git.properties.merge_method, false);
       assert.equal(filled.git.merge_method, undefined);
     } else {
       assert.equal(filled.git.work_branch, 'task/example');
@@ -191,6 +213,7 @@ test('task contract patterns reject empty text and invalid target paths', () => 
   const fields = [
     [schema.properties.target.properties.repository, ['D:/repo', '\\\\server\\share\\repo'], ['', 'repo', 'D:repo', 'D:/repo\nother', 'D:/repo\n', 'D:/repo\r']],
     [schema.properties.target.properties.branch, ['main', 'feature/task'], ['', 'refs/heads/main', '-main', 'two branches', 'main\n']],
+    [schema.properties.github.properties.repository, ['org/repo', 'Team-1/.github'], ['', 'repo', 'team/repo.git', 'host/team/repo', '../repo', 'team/..', 'team/repo\n']],
     [schema.properties.git.properties.push_branch, ['release', 'review/task'], ['', 'refs/heads/release', '-release', 'two branches', 'release\n']],
   ];
   for (const [field, accepted, rejected] of fields) {

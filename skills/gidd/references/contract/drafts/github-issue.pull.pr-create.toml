@@ -1,0 +1,57 @@
+# 中文评审稿。正式模板见 ../github-issue.pull.pr-create.toml。
+# 请按实际仓库修改示例值，并填写已有 Issue 编号。
+# 本例关联 team/project#123，从 contributor/project 的 fix-123 分支向 team/project 的 main 分支提交 PR。
+
+schema = "gidd.task-contract/v1"
+description = "从上游 Issue 拉取需求，创建 PR 供维护者审查。保留工作区和工作分支，便于按审查意见继续修改。"
+workspace = "worktree"
+push_from = "work"
+
+steps_prompt = "只执行下列步骤，按列出的顺序推进。若步骤指定了 before，先完成该项检查。若 authorization 为 ask，每次执行该步骤前都须取得用户授权。"
+steps = [
+  { action = "issue_pull",          authorization = "ask", description = "从上游 Issue 拉取需求和验收条件，写入本地 issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "与用户确认本次贡献的范围和验收条件" },
+  { action = "workspace_prepare",   authorization = "ask", description = "从上游拉取起始提交，准备专用工作区和工作分支", before = "确认本地克隆属于上游项目或其 Fork。查阅上游项目的贡献指南，核对目标分支和提交要求" },
+  { action = "development",         authorization = "ask", description = "在专用工作区中完成修改" },
+  { action = "internal_acceptance", authorization = "ask", description = "执行上游项目要求的检查，逐项核对验收条件" },
+  { action = "add",                 authorization = "ask", description = "暂存本次贡献涉及的修改" },
+  { action = "commit",              authorization = "ask", description = "在工作分支上提交修改" },
+  { action = "push",                authorization = "ask", error_authorization = "ask", description = "将工作分支推送到约定的仓库和分支", before = "对照上游目标分支，核对待推送的提交和文件差异" },
+  { action = "pr_write",            authorization = "ask", description = "按上游 PR 模板编写任务目录中的 pr.md，首行写 # 标题，正文引用 Issue 并说明修改内容和测试结果" },
+  { action = "pr_confirm",          authorization = "ask", description = "请用户确认 PR 的源仓库和源分支、目标仓库和目标分支、标题及正文" },
+  { action = "pr_create",           authorization = "ask", description = "在上游仓库创建草稿 PR，或核对并复用本任务已创建且仍开放的 PR" },
+  { action = "pr_ready",            authorization = "ask", description = "将已核对的草稿 PR 标记为可审查，返回 PR 链接和提交 ID" },
+]
+
+[target]
+# 复用上游仓库或其 Fork 的本地克隆。此处填写主工作区的绝对路径。
+repository = "D:/repos/project"
+branch     = "main"  # 上游 PR 的目标分支。本地无需同名分支。
+
+[git]
+fetch_url    = "https://github.com/team/project.git"
+# fetch_branch = "main"  # 省略时从上游的 target.branch 拉取。
+push_url     = "git@github.com:contributor/project.git"  # 已有 Fork 的 Git 地址。
+work_branch  = "fix-123"  # 省略 push_branch 时，远端接收分支与工作分支同名。
+
+# 若约定直接向上游仓库推送工作分支，将 push_url 改为上游仓库的 Git 地址。
+# 保留本地 Git 远端配置。推送失败时，不得自动改用其他仓库。
+
+[github]
+repository   = "team/project"  # Issue 所属仓库，也是 PR 目标仓库。主机名取自 fetch_url。
+# issue.number = 123  # 必填。取消注释并填写已有 Issue 编号。
+# account = "contributor"  # 省略时使用 gh 默认账号。
+
+# GIDD 的检查
+# - .steps 仅读取本地信息，列出关联的 Issue、拉取来源、推送目标以及 PR 的源分支和目标分支。
+# - 任务的 .doctor 联网时核对上游仓库、Issue 和分支。
+# - 准备工作区前，核对 fetch_url 是否指向上游仓库。
+#   push_url 必须指向上游仓库或同一 GitHub Fork 网络中的其他仓库。
+# - 推送前复核已登记的仓库和分支。创建 PR 或将其标记为可审查前，复核两端的仓库、分支和源分支的提交 ID。
+# - 用户需先准备本地克隆和所需的 Fork。GIDD 不创建 Fork、不克隆仓库，也不改写 origin。
+#
+# 交付条件为 PR 处于开放且可审查的状态，源分支的提交 ID 与约定一致。
+# 合并 PR、同步任务目标分支、关闭 Issue 和清理任务留待后续处理。
+#
+# 待讨论的问题
+# 从无关仓库发起任务时，如何使用独立克隆，同时保留原任务编号和数据目录？

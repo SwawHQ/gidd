@@ -50,6 +50,13 @@ export async function run(context) {
         details.push_protocol = remoteAddress(remote.push.url).protocol;
       }
       details.repository = target.repository;
+      if (remote.github) {
+        details.issue = contract.github.issue.number;
+        details.fetch_branch = remote.fetch.branch;
+        details.push_repository = remote.push.repository;
+        details.push_branch = contract.git.push_branch ?? contract.git.work_branch ?? 'gidd-issue-' + details.issue;
+        context.contribution = { remote, details, published: state.published_head };
+      }
       details.account_source = target.account ? 'contract' : 'gh_default';
       if (target.account) details.account = target.account;
       if (target.recorded) details.recorded_account = target.recorded;
