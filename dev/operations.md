@@ -85,7 +85,7 @@ GitHub 任务每次按合同的 `github.account` 选择账号（`source = "contr
 |---|---|
 | `.issue.push`，未关联 Issue | [creation.mjs](../skills/gidd/scripts.js/operations/issue/creation.mjs) 先核对创建记录，再决定是否提交创建请求。创建成功后登记 Issue 编号和本次提交的需求内容 |
 | `.workspace.prepare`，合同指定了已有 Issue | [registration.mjs](../skills/gidd/scripts.js/operations/issue/registration.mjs) 核对仓库、Issue 和分支占用，完成登记。工作区准备失败后可沿用原登记重试 |
-| `.issue.helper` | [helper.mjs](../skills/gidd/scripts.js/operations/issue/helper.mjs) 按当前合同的步骤顺序匹配模板，按 `issue.md` 修改时间列出同模板的参考文件。可选模板名只改变参考文件的筛选范围。沿用合同参考偏好，清理时不保留需求文件 |
+| `.issue.helper` | [helper.mjs](../skills/gidd/scripts.js/operations/issue/helper.mjs) 按合同步骤匹配模板，沿用合同参考偏好。合并当前任务目录和归档目录中的候选文件，再按修改时间或归档时间取最近 3 份。可选模板名只改变筛选范围 |
 | `.issue.check` | [steps.mjs](../skills/gidd/scripts.js/operations/steps.mjs) 与 `.steps` 共用本地需求检查和提示。仅 `.issue.check` 输出格式信息 |
 | `.issue.compare`、`.issue.pull`、已关联 Issue 的 `.issue.push` | [sync.mjs](../skills/gidd/scripts.js/operations/issue/sync.mjs) 比较本地文件、远端内容和上次同步基准。检查默认只读，`--sync` 只执行安全的同步。推送只写入有变化的字段，回读核对后才更新基准 |
 
@@ -100,6 +100,7 @@ GitHub 任务每次按合同的 `github.account` 选择账号（`source = "contr
 3. `local-issue.merge-push` 核对远端接收分支是否包含本次合并结果。`github-issue.merge-push` 还要求远端包含当前任务目标分支的最新提交。
 4. `pr-merge` 任务在 PR 已合并且本地任务目标分支包含合并结果后，才可清理对应工作分支。删除远端源分支时须再次核对提交。
 5. [工作树清理](../skills/gidd/scripts.js/operations/worktree/cleanup.mjs) 在分离工作树前保存 `cleanup`。工作树释放后，若活动任务仍引用该工作树，禁止复用。
+6. 清理已交付任务或有接替任务的旧任务时，保留当时的本地 `issue.md`。归档沿用 [task-records.mjs](../skills/gidd/scripts.js/shared/task-records.mjs) 的文件清单。过期清理先删除需求和笔记，再删除登记记录，最后删除合同，以便中断后重试。
 
 ## 新增合同模板
 

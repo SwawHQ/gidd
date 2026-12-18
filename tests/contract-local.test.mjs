@@ -504,7 +504,7 @@ for (const action of ['merge', 'target-sync']) test(action + ' respects local ow
   } finally { await s.dispose(); }
 });
 
-test('local workspace cleanup archives reference preferences and notes', async t => {
+test('local workspace cleanup archives issue.md and notes even when excluded from references', async t => {
   const s = installation(t);
   try {
     s.native(['remote', 'remove', 'origin']);
@@ -513,22 +513,28 @@ test('local workspace cleanup archives reference preferences and notes', async t
     const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
     contract.target.repository = s.target;
     const text = stringify(contract);
+    const expected = [];
     for (const reference of ['include', 'exclude']) {
       const task = cli('task.new'), id = task.task;
       write(task.contract_path, text);
-      write(task.issue_path, '# Local task\n\nVerify the archive.');
+      const issue = '\uFEFF# Local task ' + id + '\r\n\r\nVerify the archive.\r\n';
+      write(task.issue_path, issue);
       assert.equal(cli(id + '.workspace.prepare').code, 0);
       assert.equal(cli(id + '.ref', reference).code, 0);
       assert.equal(cli(id + '.note', reference).code, 0);
       const notes = readFileSync(join(task.directory, 'notes.json'), 'utf8');
       const preview = cli(id + '.cleanup');
       assert.equal(preview.status, 'confirmation_required');
+      assert.match(preview.hint, /archive.*issue\.md|归档.*issue\.md/);
       assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
       assert.equal(existsSync(task.directory), false);
       const entries = fs.readdirSync(archive).filter(name => name.startsWith(id + '-'));
       assert.equal(entries.length, 1);
       const archived = join(archive, entries[0]);
-      assert.deepEqual(fs.readdirSync(archived).sort(), ['contract.toml', 'notes.json', 'state.json']);
+      assert.deepEqual(fs.readdirSync(archived).sort(), ['contract.toml', 'issue.md', 'notes.json', 'state.json']);
+      const path = join(archived, 'issue.md');
+      assert.equal(readFileSync(path, 'utf8'), issue);
+      if (reference === 'include') expected.push({ task: id, source: 'archive', title: 'Local task ' + id, path });
       assert.equal(readFileSync(join(archived, 'contract.toml'), 'utf8'), text);
       assert.equal(readFileSync(join(archived, 'notes.json'), 'utf8'), notes);
       assert.deepEqual(JSON.parse(readFileSync(join(archived, 'state.json'))), {
@@ -537,6 +543,9 @@ test('local workspace cleanup archives reference preferences and notes', async t
       const matches = cli('task.contract.recent', 'local-issue.commit').recent.filter(row => row.task === id);
       assert.deepEqual(matches, reference === 'include' ? [{ task: id, source: 'archive', path: join(archived, 'contract.toml') }] : []);
     }
+    const next = cli('task.new');
+    write(next.contract_path, text);
+    assert.deepEqual(cli(next.task + '.issue.helper').recent, expected);
   } finally { await s.dispose(); }
 });
 
@@ -567,6 +576,8 @@ test('cleanup removes only reviewed local task files', async t => {
     assert.equal(existsSync(draft.directory), false);
     assert.equal(s.native(['rev-parse', 'HEAD']), head);
     assert.deepEqual(cli('task').tasks, []);
+    const archive = join(s.target + '.gidd', 'archive');
+    assert.deepEqual(existsSync(archive) ? fs.readdirSync(archive) : [], []);
   } finally { await s.dispose(); }
 });
 

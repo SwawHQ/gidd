@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPendingPath, creationForTask } from './create-pending.mjs';
-import { moveToTaskArchive } from './task-records.mjs';
+import { archiveFiles, moveToTaskArchive, taskFiles } from './task-records.mjs';
 import { atomicWrite } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
@@ -10,7 +10,6 @@ import { issueTemplate } from './local-tasks.mjs';
 import { pendingReplacements } from './task-replacements.mjs';
 import { changedLocalContract, taskState, validTaskId } from './task-directory.mjs';
 
-const allowed = new Set(['contract.toml', 'issue.md', 'notes.json', 'state.json', 'replacement.json']);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function snapshot(directory) {
@@ -18,7 +17,7 @@ function snapshot(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) {
     const path = join(directory, entry.name);
     plainPath(path);
-    if (!entry.isFile() || !allowed.has(entry.name)) throw Object.assign(new Error('local_task_unexpected_file'),
+    if (!entry.isFile() || !taskFiles.includes(entry.name)) throw Object.assign(new Error('local_task_unexpected_file'),
       { details: { path, hint: resolveLanguage() === 'en'
         ? 'Review the extra file or directory and move it out of the task directory before retrying cleanup.'
         : '请先核对并移出额外文件或目录，再重试清理。' } });
@@ -63,10 +62,10 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
     ...(checkout?.files.length && { workspace_changes: checkout.files }), files: files.map(([name]) => name), next: command + ' --confirm ' + token,
     hint: english
       ? (checkout?.files.length ? 'Review the uncommitted changes in workspace_changes. ' : '') +
-        (archiveHash ? 'Review the task files. Run next to archive the contract, reference preference and notes and remove the local Issue copy.'
+        (archiveHash ? 'Review the task files. Run next to archive the contract, issue.md, reference preference and any notes.'
           : 'Review the task files. Run next to remove only these records. Repository files, commits, branches, remote Issues and PRs remain intact.')
       : (checkout?.files.length ? '主工作区有未提交修改，请核对 workspace_changes。' : '') +
-        (archiveHash ? '请核对任务文件。执行 next 后归档合同、参考偏好和已有笔记，清除本地需求副本。'
+        (archiveHash ? '请核对任务文件。执行 next 后归档合同、issue.md、参考偏好和已有笔记。'
           : '请核对本地任务文件。确认只删除这些登记文件后执行 next。仓库文件、提交、分支和远端 Issue、PR 均会保留。') };
   if (preview) return { status: 'confirmed' };
   try {
@@ -76,9 +75,7 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
         hint: english ? 'The files changed. Review them again.' : '文件已变化，请重新核对。' };
     if (own) unlinkSync(createPendingPath(storage));
     if (archiveHash) {
-      for (const [name] of files) {
-        if (!['contract.toml', 'notes.json', 'state.json'].includes(name)) unlinkSync(join(retired, name));
-      }
+      for (const [name] of files) if (!archiveFiles.includes(name)) unlinkSync(join(retired, name));
       atomicWrite(join(retired, 'state.json'), JSON.stringify({ reference: state.reference ?? 'include', contract_sha256: archiveHash }) + '\n');
       moveToTaskArchive(storage, retired, task);
     } else {

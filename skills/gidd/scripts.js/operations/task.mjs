@@ -392,12 +392,10 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const cleanupDirectory = () => boundDirectory || taskDirectory(storage, task);
   const replacement = options.action === 'cleanup' &&
     pendingReplacements(storage).find(row => row.replaces === basename(cleanupDirectory()));
-  const cleanupCheck = source => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, replacement, source);
-  function retireTask(archive) {
+  const cleanupCheck = source => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, { archive: true, replacement }, source);
+  function retireTask(archive = true) {
     if (replacement) authorizeReplacement(storage, replacement.replaces);
-    // A replacement relies on the old directory leaving the active set in
-    // one rename, including when its workspace was never prepared.
-    const changed = removeTask(storage, task, { archive: archive || Boolean(replacement), cleanupCheck });
+    const changed = removeTask(storage, task, { archive, cleanupCheck });
     if (changed) return changed;
     if (!replacement) return {};
     const promoted = recoverReplacements(storage).find(row => row.task === replacement.task);
@@ -414,7 +412,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     if (!complete) fail('issue_publication_incomplete');
     const confirmation = cleanupCheck();
     if (confirmation) return report(confirmation);
-    const result = retireTask(true);
+    const result = retireTask();
     if (result.status) return report(result);
     return { schema, task: basename(directory), status: 'ready', registration_removed: true, ...result };
   }
@@ -486,11 +484,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
   // An Issue can be registered without ever allocating a workspace. Retire
   // that local plan even when the caller changed the remote in the meantime.
   if (options.action === 'cleanup' && !task.workspace && !dedicatedTasks().length) {
-    const confirmation = cleanupCheck();
+    // A handoff archives the original task even if its workspace was never prepared.
+    const archive = Boolean(replacement);
+    const confirmation = cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, { archive, replacement });
     if (confirmation) return report(confirmation);
     checkCleanupFiles(cleanupDirectory());
     completeIssueCreation(storage, task, true);
-    return { ...taskReport(task), registration_removed: true, ...retireTask(false) };
+    return { ...taskReport(task), registration_removed: true, ...retireTask(archive) };
   }
   async function context() {
     const dedicated = dedicatedTasks();
@@ -776,7 +776,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         const reason = await inspect(checkout);
         if (reason && reason !== 'worktree_dirty') fail(reason);
         if (reason) {
-          const issue = cleanupIssueConfirmation(cleanupDirectory(), task, undefined, replacement);
+          const issue = cleanupIssueConfirmation(cleanupDirectory(), task, undefined, { archive: true, replacement });
           if (issue && issue.status !== 'confirmation_required') return report(issue);
           const { files, entries } = await dirtyCheckoutVersion(repository, git);
           const id = basename(cleanupDirectory());
@@ -792,7 +792,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
         }
         checkCleanupFiles(cleanupDirectory());
         completeIssueCreation(storage, task, true);
-        const handoff = retireTask(true);
+        const handoff = retireTask();
         const { reason: previousReason, ...released } = summary;
         return report({ ...released, ...handoff, context_removed: true, state: workspaceState({ released: true, reason }),
           ...(reason ? { reason } : {}) });
@@ -804,7 +804,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
       if (result.status === 'ready') {
         const latest = cleanupCheck();
         if (latest) return report(latest);
-        completeIssueCreation(storage, task, true); handoff = retireTask(true);
+        completeIssueCreation(storage, task, true); handoff = retireTask();
       }
       const { reason: previousReason, ...released } = summary;
       return { ...released, ...result, ...handoff, schema };

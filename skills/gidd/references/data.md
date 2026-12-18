@@ -23,7 +23,7 @@ Use the first-level heading in `issue.md` for the title and the body for require
 | `github-issue.publish.<delivery>.toml` | Publish local requirements before development. Omit the number for a new Issue. To update an existing Issue, set `issue.number` under `[github]`. |
 | `github-issue.pull.*` | Set the existing Issue number. Run `gidd 001.issue.pull` before confirming requirements even if the copies match. This workflow has no `.issue.push` step. |
 
-`gidd 001.issue.helper` gives writing or review guidance for the current contract template. `recent` lists titles and paths for up to three other tasks with the same template, sorted by the modification time of `issue.md`. It skips initial templates, invalid documents, cleaned tasks and tasks marked `ref exclude`. Use `gidd 001.issue.helper local-issue.merge` to select a different template for the examples. The guidance still follows the current contract.
+`gidd 001.issue.helper` gives writing or review guidance for the current contract template. `recent` lists the task ID, source, title and path of up to three other matching `issue.md` files. GIDD ranks all sources together by file modification time for `local` and `active` tasks and by archive time for `archive` tasks. It skips initial templates, missing or invalid documents and tasks marked `ref exclude`. Use `gidd 001.issue.helper local-issue.merge` to select a different template for the examples. The guidance still follows the current contract.
 
 `gidd 001.issue.check` checks the file at `issue_path` offline. `format` reports the title, basic validity and whether the file still matches the initial template. With a saved baseline and a valid document, `issue_sync.local_changed` reports whether the local content has changed. Review the requirements and acceptance criteria at `issue_confirm` even when the format is valid.
 
@@ -83,6 +83,10 @@ Delivery ends when the PR is ready for review. Keep the workspace and working br
 
 For remaining work on a registered GitHub Issue, get user approval and run `gidd task.new --replace 001`. Write the remaining requirements and acceptance criteria to the returned `issue_path`. If the new ID is `002`, run `gidd 002.steps` after cleanup of 001 succeeds. To cancel the replacement, run `gidd 002.discard`. For a local task, use `gidd task.new`.
 
-Save any copy of `issue.md` you need before running `gidd 001.cleanup`. If confirmation is required, review the files and changes, then run the full command in `next`. If the contents change, review them again and use the new confirmation value. After delivery, GIDD archives the contract and notes and removes the local Issue copy. When creating a task, GIDD attempts to delete archives older than 100 days.
+If `gidd 001.cleanup` requests confirmation, review the files and changes, then run the full command in `next`. If the contents change, review them again and use the new confirmation value.
+
+After delivery, cleanup moves the contract, the current local `issue.md`, a reduced registration record and any notes into `archive/`. Archiving does not update the GitHub Issue. `gidd 001.ref exclude` excludes the task from future references and keeps the archive. When creating a task, GIDD attempts to delete archives older than 100 days. Save files you need to keep longer elsewhere.
+
+If you abandon a development task before workspace preparation, cleanup deletes its local files. If a replacement is pending, cleanup archives the original task first. A publish-only task can also be archived after publication.
 
 For a dedicated worktree, cleanup verifies delivery, deletes the local working branch and releases the directory for reuse. For `pr-merge` tasks, it also deletes the remote PR source branch (`git.push_branch` or the working branch name). To remove a released directory, check its path with `gidd worktree` and run `gidd worktree.remove <path>`. Before deleting the entire data directory, read its [README.md](worktree-directory.md).

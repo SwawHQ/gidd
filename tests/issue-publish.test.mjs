@@ -70,6 +70,7 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     await d.run('note', 'Published');
     const confirmation = await d.run('cleanup');
     assert.equal(confirmation.status, 'confirmation_required');
+    assert.match(confirmation.hint, /archives the local issue\.md|归档本地 issue\.md/);
     write(d.issue_path, edited + '!');
     const again = await d.run('cleanup', '--confirm', confirmation.next.split(' ').at(-1));
     assert.equal(again.status, 'confirmation_required');
@@ -79,6 +80,7 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     const archived = join(root, readdirSync(root).find(name => name.startsWith(d.task + '-')));
     assert.equal(taskState(archived).issue_url, report.issue.url);
     assert.equal(taskState(archived).issue, 11);
+    assert.equal(readFileSync(join(archived, 'issue.md'), 'utf8'), edited + '!');
     assert.ok(existsSync(join(archived, 'notes.json')));
     assert.ok(taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task && row.source === 'archive'));
     assert.equal(s.control.issues.get(11).state, 'open');
@@ -375,7 +377,8 @@ test('publish-only cleanup discards only its own interrupted summary writes', as
     assert.equal((await d.run('cleanup')).status, 'success');
     const archive = join(s.target + '.gidd', 'archive');
     const dir = join(archive, readdirSync(archive)[0]);
-    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'state.json']);
+    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'issue.md', 'state.json']);
+    assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), original);
     const expired = d.task + '-' + (Date.now() - 101 * 86400000) + '-01234567-89ab-4def-8012-3456789abcde';
     fs.renameSync(dir, join(archive, expired));
     assert.equal(taskCli(s.target)('task.new').code, 0);
@@ -435,7 +438,8 @@ test('publish-only cleanup is retryable after a summary write or final archive r
     assert.equal(archives.length, 1);
     const dir = join(archive, archives[0]);
     assert.equal(taskState(dir).issue_url, result.issue.url);
-    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'state.json']);
+    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'issue.md', 'state.json']);
+    assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), original);
     assert.deepEqual(writes(s), ['POST', 'POST']);
   } finally { fs.openSync = open; fs.renameSync = rename; syncBuiltinESMExports(); await s.dispose(); }
 });
@@ -462,6 +466,8 @@ test('publish-only cleanup can retry and release the open Issue for an independe
     const saved = taskState(join(archive, readdirSync(archive)[0]));
     assert.equal(saved.reference, 'exclude');
     assert.equal(saved.issue, 11);
+    assert.equal(readFileSync(join(archive, readdirSync(archive)[0], 'issue.md'), 'utf8'), original);
+    assert.deepEqual((await s.invoke('issue.helper', [developer.task, 'github-issue.publish'])).recent, []);
     assert.ok(!taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task));
     assert.equal((await prepare()).issue.number, 11);
     assert.equal(taskState(developer.directory).workspace, 'target');

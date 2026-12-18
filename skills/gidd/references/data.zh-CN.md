@@ -23,7 +23,7 @@
 | `github-issue.publish.<交付方式>.toml` | 发布本地需求后开发。新建时省略编号。更新已有 Issue 时，在 `[github]` 下填 `issue.number`。 |
 | `github-issue.pull.*` | 填写已有编号。即使副本相同，也要先运行 `gidd 001.issue.pull`，再确认需求。此流程不提供 `.issue.push`。 |
 
-`gidd 001.issue.helper` 按当前合同模板提供编写或核对提示。`recent` 最多列出其他任务中最近修改的 3 份同模板 `issue.md` 的标题和路径。跳过初始模板、格式无效的文件、已清理的任务和设置了 `ref exclude` 的任务。用 `gidd 001.issue.helper local-issue.merge` 可改查其他模板的参考文件，编写提示仍按当前合同生成。
+`gidd 001.issue.helper` 按当前合同模板提供编写或核对提示。`recent` 从其他同模板任务中列出最近 3 份可参考的 `issue.md`，包含任务编号、来源、标题和路径。`source` 为 `local` 或 `active` 时按文件修改时间排序，为 `archive` 时按归档时间排序。三种来源合并排序。跳过初始模板、缺失或格式无效的文件以及设置了 `ref exclude` 的任务。用 `gidd 001.issue.helper local-issue.merge` 可改查其他模板的参考文件，编写提示仍按当前合同生成。
 
 `gidd 001.issue.check` 离线检查 `issue_path` 指向的本地文件。`format` 报告标题、基本格式和是否仍为初始模板。有同步基准时，`issue_sync.local_changed` 表示有效的本地内容是否已变更。格式有效仍需在 `issue_confirm` 步骤核对需求和验收条件。
 
@@ -83,6 +83,10 @@ PR 可供审查即完成交付。保留专用工作区和工作分支，以便�
 
 已登记 GitHub Issue 的任务还有剩余需求时，经用户同意可运行 `gidd task.new --replace 001`。把剩余需求和验收项写入返回的 `issue_path`。假设新编号为 `002`，清理 001 成功后再运行 `gidd 002.steps`。若放弃接替，运行 `gidd 002.discard`。本地任务直接用 `gidd task.new` 新建。
 
-运行 `gidd 001.cleanup` 前保存要保留的 `issue.md`。若要求确认，核对文件和差异后执行 `next` 返回的完整命令。内容有变时，重新核对并使用新的确认值。交付后归档保留合同和已有笔记，清除本地需求副本。新建任务时，GIDD 会尝试清除超过 100 天的归档。
+运行 `gidd 001.cleanup` 时，若要求确认，先核对文件和差异，再执行 `next` 返回的完整命令。内容有变时，重新核对并使用新的确认值。
+
+交付后清理任务时，GIDD 将合同、当时的本地 `issue.md`、精简的登记记录和已有笔记移入 `archive/`。归档不会更新 GitHub Issue。`gidd 001.ref exclude` 只排除后续参考，仍会保留归档。新建任务时，GIDD 会尝试清除超过 100 天的归档。需要长期保留的文件请另行保存。
+
+放弃未准备工作区的开发任务时，清理会删除本地任务文件。若有接替任务，清理会先归档旧任务。仅发布 Issue 的任务在发布后也可归档。
 
 对于专用工作树，GIDD 在清理时核验交付结果，删除本地工作分支，释放目录供复用。`pr-merge` 任务还会删除远端 PR 源分支（`git.push_branch` 或同名工作分支）。若需移除已释放的目录，用 `gidd worktree` 核对路径，再运行 `gidd worktree.remove <路径>`。删除整个数据目录前，先读其中的 [README.md](worktree-directory.md)。

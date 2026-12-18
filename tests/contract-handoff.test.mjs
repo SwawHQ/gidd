@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { parse, stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
@@ -11,6 +12,7 @@ import { installation, taskCli } from './support/issue-task.mjs';
 import { fixtureContract } from './support/task-contract.mjs';
 import { readTask, readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { contractHelper, recentContracts } from '../skills/gidd/scripts.js/operations/contract-helper.mjs';
+import { issueHelper } from '../skills/gidd/scripts.js/operations/issue/helper.mjs';
 
 test('contract catalog selects only the requested template across mixed task histories', () => {
   const f = fixture();
@@ -104,7 +106,7 @@ test('issue.helper lists up to three eligible documents by issue edit time for t
     assert.equal(readFileSync(result.issue_template_path, 'utf8'), initial);
     assert.match(result.hint, /expected result/);
     assert.deepEqual(result.recent, ['002', '005', '004'].map(task =>
-      ({ task, title: 'Task ' + task, path: join(root, task, 'issue.md') })));
+      ({ task, source: 'local', title: 'Task ' + task, path: join(root, task, 'issue.md') })));
     const other = cli(draft.task + '.issue.helper', 'local-issue.merge.toml');
     assert.equal(other.template, result.template);
     assert.equal(other.hint, result.hint);
@@ -115,6 +117,51 @@ test('issue.helper lists up to three eligible documents by issue edit time for t
     assert.equal(cli(draft.task + '.issue.helper', '--sync').details.code, 'invalid_arguments');
     assert.equal(readFileSync(draft.issue_path, 'utf8'), '# Current task\n\nMust not appear.');
   } finally { await s.dispose(); }
+});
+
+test('issue.helper merges local and archived references before applying the three-document limit', () => {
+  const f = fixture();
+  try {
+    const storage = { path: f.root };
+    const contract = fixtureContract(f.root, 'local-issue.commit');
+    const current = join(f.root, 'tasks', '001');
+    const lookup = name => issueHelper(storage, current, contract, name);
+    const saved = (id, time, mode = 'local-issue.commit') => {
+      const dir = join(f.root, 'archive', id + '-' + time + '-01234567-89ab-4def-8012-3456789abcde');
+      const text = stringify(fixtureContract(f.root, mode));
+      write(join(dir, 'contract.toml'), text);
+      write(join(dir, 'state.json'), JSON.stringify({ contract_sha256: createHash('sha256').update(text).digest('hex') }));
+      return dir;
+    };
+    const document = (dir, title) => {
+      const file = join(dir, 'issue.md');
+      write(file, '# ' + title + '\n\nAcceptance criteria');
+      fs.utimesSync(file, 1500000000, 1500000000);
+      return file;
+    };
+    for (const id of ['002', '003', '004']) {
+      const dir = join(f.root, 'tasks', id);
+      write(join(dir, 'contract.toml'), stringify(contract));
+      fs.utimesSync(document(dir, id), 1600000000, 1600000000 + Number(id));
+    }
+    const archived = document(saved('005', 1600000003500), 'Older edit');
+    saved('006', 1700000000000); // No issue.md.
+    const changed = saved('007', 1700000000001);
+    document(changed, 'Invalid contract hash');
+    write(join(changed, 'contract.toml'), stringify(contract) + '\n# edited');
+    const excluded = saved('008', 1700000000002);
+    document(excluded, 'Excluded');
+    const state = join(excluded, 'state.json');
+    write(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), reference: 'exclude' }));
+    const linked = saved('009', 1700000000003);
+    fs.symlinkSync(excluded, join(linked, 'issue.md'), 'junction');
+    const other = document(saved('010', 1700000000004, 'local-issue.merge'), 'Other');
+    const result = lookup();
+    assert.deepEqual(result.recent.map(item => item.task), ['004', '005', '003']);
+    assert.deepEqual(result.recent[1], { task: '005', source: 'archive', title: 'Older edit', path: archived });
+    assert.deepEqual(lookup('local-issue.merge').recent, [{ task: '010', source: 'archive', title: 'Other', path: other }]);
+    assert.ok(fs.lstatSync(join(linked, 'issue.md')).isSymbolicLink());
+  } finally { f.dispose(); }
 });
 
 test('first steps follows English language setting and first workspace reports conflicting Issue copies', async t => {
@@ -284,6 +331,8 @@ test('numbered task queries isolate invalid sibling state while Issue binding fa
     assert.equal(cli(healthy.task + '.note').notes[0].text, 'test');
     assert.equal(cli(healthy.task + '.steps').code, 0);
     const references = cli('task.contract.recent', 'github-issue.publish.commit-push');
+    const issues = await s.invoke('issue.helper', [other.task, 'github-issue.publish.commit-push']);
+    assert.deepEqual(issues.recent, [{ task: healthy.task, source: 'active', title: 'Healthy', path: healthy.issue_path }]);
     assert.ok(references.recent.some(row => row.task === healthy.task));
     assert.ok(!references.recent.some(row => row.task === sibling.task));
     assert.ok(existsSync(references.contract_template_directory));
@@ -338,6 +387,8 @@ test('archive root permission errors preserve task creation and local references
     assert.equal(next.task, '002');
     assert.deepEqual(next.archive_warnings.map(w => [w.path, w.reason]), [[root, 'EACCES']]);
     assert.deepEqual(helper.archive_warnings, next.archive_warnings);
+    const issues = await s.invoke('issue.helper', [first.task]);
+    assert.deepEqual(issues.archive_warnings, next.archive_warnings);
     assert.deepEqual(helper.recent.map(row => row.path), [first.contract_path]);
     assert.ok(existsSync(helper.contract_template_directory));
     fs.readdirSync = list; syncBuiltinESMExports();
@@ -376,6 +427,81 @@ test('task.new skips an unreadable expired archive and retries it later', {
     assert.equal(existsSync(denied), false);
     assert.equal(existsSync(dirname(deniedPath)), false);
   } finally { fs.readdirSync = list; fs.lstatSync = stat; syncBuiltinESMExports(); await s.dispose(); }
+});
+
+test('task.new prunes expired issue copies only from verifiable archives and can retry safely', async t => {
+  const s = installation(t);
+  try {
+    const cli = taskCli(s.target);
+    const contract = readFileSync(s.contractFile('local', {}, 'local-issue.commit'));
+    const root = join(s.target + '.gidd', 'archive');
+    const state = JSON.stringify({ reference: 'exclude', contract_sha256: createHash('sha256').update(contract).digest('hex') });
+    const issue = '# Previous task\n\nLocal acceptance criteria.';
+    const save = (id, age = 101) => {
+      const dir = join(root, id + '-' + (Date.now() - age * 86400000) + '-01234567-89ab-4def-8012-3456789abcde');
+      write(join(dir, 'contract.toml'), contract);
+      write(join(dir, 'state.json'), state);
+      write(join(dir, 'issue.md'), issue);
+      write(join(dir, 'notes.json'), '[]');
+      return dir;
+    };
+    assert.equal(cli('task.new').code, 0);
+    const keep = save('011', 99), expired = save('012'), broken = save('013'), missing = save('014');
+    const linked = save('015'), extra = save('016'), blocked = save('017');
+    write(join(broken, 'state.json'), '{');
+    unlinkSync(join(missing, 'state.json'));
+    unlinkSync(join(linked, 'issue.md'));
+    fs.symlinkSync(keep, join(linked, 'issue.md'), 'junction');
+    write(join(extra, 'design.md'), 'Personal notes');
+    unlinkSync(join(blocked, 'issue.md'));
+    fs.mkdirSync(join(blocked, 'issue.md'));
+    const next = cli('task.new');
+    assert.equal(next.code, 0);
+    assert.equal(existsSync(expired), false);
+    assert.equal(next.archive_warnings.filter(item => item.code === 'data_record_invalid').length, 2);
+    assert.ok(next.archive_warnings.some(item => item.path === join(linked, 'issue.md') && item.reason === 'reparse_path'));
+    assert.ok(next.archive_warnings.some(item => item.path === join(blocked, 'issue.md')));
+    for (const dir of [keep, broken, missing, extra]) assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), issue);
+    assert.ok(fs.lstatSync(join(linked, 'issue.md')).isSymbolicLink());
+    assert.equal(readFileSync(join(blocked, 'notes.json'), 'utf8'), '[]');
+    assert.equal(readFileSync(join(blocked, 'state.json'), 'utf8'), state);
+    for (const dir of [broken, missing]) write(join(dir, 'state.json'), state);
+    fs.rmdirSync(join(blocked, 'issue.md'));
+    write(join(blocked, 'issue.md'), issue);
+    assert.equal(cli('task.new').code, 0);
+    for (const dir of [broken, missing, blocked]) assert.equal(existsSync(dir), false);
+    assert.equal(readFileSync(join(extra, 'design.md'), 'utf8'), 'Personal notes');
+  } finally { await s.dispose(); }
+});
+
+test('a locked issue.md leaves the expired archive intact for the next task.new', {
+  skip: process.versions.bun ? 'Node fs fault injection' : false,
+}, async t => {
+  const s = installation(t), unlink = fs.unlinkSync;
+  try {
+    const { issueTaskCommand } = await import('../skills/gidd/scripts.js/commands/issue-task/index.mjs');
+    const create = () => issueTaskCommand(s.target, { action: 'new' }, { execute: s.execute, cwd: s.target });
+    await create();
+    const directory = join(s.target + '.gidd', 'archive', '001-1500000000000-01234567-89ab-4def-8012-3456789abcde');
+    const contract = readFileSync(s.contractFile('example', {}, 'local-issue.commit'));
+    const path = join(directory, 'issue.md');
+    write(join(directory, 'contract.toml'), contract);
+    write(join(directory, 'state.json'), JSON.stringify({ contract_sha256: createHash('sha256').update(contract).digest('hex') }));
+    write(join(directory, 'notes.json'), '[]');
+    write(path, '# Original\n\nKeep until retry.');
+    fs.unlinkSync = file => {
+      if (file === path) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+      return unlink(file);
+    };
+    syncBuiltinESMExports();
+    const result = await create();
+    assert.equal(result.task, '002');
+    assert.deepEqual(result.archive_warnings.map(item => [item.path, item.reason]), [[path, 'EBUSY']]);
+    assert.deepEqual(fs.readdirSync(directory).sort(), ['contract.toml', 'issue.md', 'notes.json', 'state.json']);
+    fs.unlinkSync = unlink; syncBuiltinESMExports();
+    assert.equal((await create()).archive_warnings, undefined);
+    assert.equal(existsSync(directory), false);
+  } finally { fs.unlinkSync = unlink; syncBuiltinESMExports(); await s.dispose(); }
 });
 
 test('task list reads each registered state once and cleanup resumes after unlink failure', {
@@ -609,6 +735,7 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
     write(replacement.issue_path, '# Follow-up\n\nAdd JSON export.');
     const reviewed = cleanup();
     assert.equal(reviewed.replacement.task, replacement.task);
+    assert.match(reviewed.hint, /archives the local issue\.md/);
     write(first.issue_path, '# Report\n\nExport CSV. Add JSON export with Unicode column names.');
     const latest = cleanup('--confirm', reviewed.next.split(' ').at(-1));
     assert.equal(latest.status, 'confirmation_required');
@@ -627,12 +754,14 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
     assert.equal(existsSync(first.directory), false);
     assert.equal(existsSync(replacement.directory), false);
     assert.equal(readFileSync(join(tasks, '002/issue.md'), 'utf8'), acceptance);
+    const archived = cli('task.contract.recent').recent.find(item => item.source === 'archive' && item.task === first.task);
+    assert.equal(readFileSync(join(dirname(archived.path), 'issue.md'), 'utf8'), '# Report\n\nExport CSV. Add JSON export with Unicode column names.');
     assert.ok(cli('task').tasks.some(row => row.task === replacement.task));
     assert.equal(cli('002.steps').code, 0);
   } finally { await s.dispose(); }
 });
 
-test('a replacement survives failed archival and requires a fresh confirmation after source removal', async t => {
+test('a replacement survives failed archival and requires a fresh confirmation after a source edit', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), root = s.target + '.gidd';
@@ -647,13 +776,15 @@ test('a replacement survives failed archival and requires a fresh confirmation a
     const first = await cleanup();
     assert.equal(first.status, 'confirmation_required');
     const archive = join(root, 'archive');
+    const reviewed = readFileSync(file, 'utf8');
     write(archive, 'block archive directory creation');
     await assert.rejects(cleanup('--confirm', first.next.split(' ').at(-1)), /EEXIST|ENOTDIR/);
     assert.ok(existsSync(old));
-    assert.equal(existsSync(file), false);
+    assert.equal(readFileSync(file, 'utf8'), reviewed);
     assert.ok(existsSync(replacement.directory));
     assert.equal(existsSync(join(root, 'tasks', replacement.task)), false);
     unlinkSync(archive);
+    write(file, reviewed + '\nAnother edit.');
     const retry = await cleanup('--confirm', first.next.split(' ').at(-1));
     assert.equal(retry.status, 'confirmation_required');
     assert.notEqual(retry.next, first.next);
@@ -662,6 +793,7 @@ test('a replacement survives failed archival and requires a fresh confirmation a
     assert.equal(result.replacement.state, 'local');
     assert.equal(existsSync(old), false);
     assert.equal(existsSync(replacement.directory), false);
+    assert.equal(readFileSync(join(archive, fs.readdirSync(archive)[0], 'issue.md'), 'utf8'), reviewed + '\nAnother edit.');
     assert.equal(readFileSync(join(root, 'tasks', replacement.task, 'issue.md'), 'utf8'), '# Follow-up\n\nNew acceptance criterion.');
   } finally { await s.dispose(); }
 });

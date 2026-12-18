@@ -37,7 +37,7 @@ function cleanupReason(id, bytes, baseline, matches, english) {
   return english ? 'The local issue.md for task ' + id + ' differs from the last sync.' : '任务 ' + id + ' 的本地 issue.md 已偏离上次同步内容。';
 }
 
-export function cleanupIssueConfirmation(directory, task, confirm, replacement, source = directory) {
+export function cleanupIssueConfirmation(directory, task, confirm, { archive, replacement }, source = directory) {
   // Recheck the isolated files without changing the reviewed path or confirmation token.
   const path = join(directory, 'issue.md');
   const copy = join(source, 'issue.md');
@@ -73,9 +73,12 @@ export function cleanupIssueConfirmation(directory, task, confirm, replacement, 
         : reason + ' 已找到接替任务 ' + replacement.task + '，其 ' + problem + '，清理已暂停。请将仍需完成的需求和验收项写入 ' + replacement.issue_path + '，核对后执行 next。若要放弃接替，运行 ' + replacement.discard + '。',
       next: 'gidd ' + id + '.cleanup' };
   }
-  const token = createHash('sha256').update(JSON.stringify([directory, task.registration?.id, url, bytes !== null, handoff]))
+  const token = createHash('sha256').update(JSON.stringify([directory, task.registration?.id, url, archive, bytes !== null, handoff]))
     .update(bytes ?? '').digest('hex');
   if (confirm === token) return;
+  const disposition = !bytes ? '' : archive
+    ? (english ? 'Cleanup archives the local issue.md without updating GitHub. ' : '清理会归档本地 issue.md，不会更新 GitHub Issue。')
+    : (english ? 'Cleanup removes the local copy. ' : '清理会移除本地副本。');
   const hint = replacement
     ? english
       ? 'Replacement task ' + replacement.task + ' is pending. ' +
@@ -85,15 +88,15 @@ export function cleanupIssueConfirmation(directory, task, confirm, replacement, 
         '请核对 replacement.issue_path 已保存仍需完成的需求和验收项，再执行 next 清理旧任务，使待接替任务可领取。若要放弃接替，运行 ' + replacement.discard + '。'
     : task.delivery?.mode === 'github-issue.pr-create'
       ? english
-        ? 'Cleanup removes the local copy. Save any changes you need outside the task directory before running next.'
-        : '清理会移除本地副本。请先将要保留的修改保存到任务目录外，再执行 next。'
+        ? 'Save any changes you need outside the task directory before running next.'
+        : '请先将要保留的修改保存到任务目录外，再执行 next。'
     : english
-      ? 'Cleanup removes the local copy. Compare issue.md with the linked Issue. To keep unfinished work, run ' + create +
-        ', write the requirements and acceptance criteria to the returned issue_path, then review them before running next. To discard the differences, run next directly.'
-      : '清理会移除本地副本。请对照关联 Issue 和本地需求文件 issue.md。若要把本地差异中仍需完成的内容转为新任务，运行 ' + create + '，将相关需求和验收项写入返回的 issue_path，核对后执行 next。若确认可丢弃差异，可直接执行 next。';
+      ? 'Compare issue.md with the linked Issue. To continue unfinished work, run ' + create +
+        ', write the requirements and acceptance criteria to the returned issue_path, then review them before running next. If no follow-up is needed, run next directly.'
+      : '请对照关联 Issue 和本地需求文件 issue.md。若仍有需求需要接替，运行 ' + create + '，将相关需求和验收项写入返回的 issue_path，核对后执行 next。若无需接替，可直接执行 next。';
   return { status: 'confirmation_required', issue_path: path, issue_url: url,
     ...(replacement ? { replacement } : {}),
-    hint: reason + ' ' + hint,
+    hint: reason + ' ' + disposition + hint,
     next: 'gidd ' + basename(directory) + '.cleanup --confirm ' + token };
 }
 

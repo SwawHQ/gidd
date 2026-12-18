@@ -166,6 +166,8 @@ export function prepareTaskStorage(storage) {
 }
 
 const retentionMs = 100 * 24 * 60 * 60 * 1000;
+export const archiveFiles = ['contract.toml', 'state.json', 'notes.json', 'issue.md'];
+export const taskFiles = [...archiveFiles, 'replacement.json'];
 
 function archives(storage, warnings) {
   const root = join(storage.path, 'archive');
@@ -175,11 +177,11 @@ function archives(storage, warnings) {
     entries = readdirSync(root, { withFileTypes: true });
   } catch (error) {
     if (error.code === 'ENOENT') return [];
-    if (!['EACCES', 'EPERM'].includes(error.code)) throw error;
-    warnings.push({ path: root, code: 'archive_unreadable', reason: error.code,
+    if (error.message !== 'reparse_path' && !['EACCES', 'EPERM', 'ENOTDIR'].includes(error.code)) throw error;
+    warnings.push({ path: root, code: 'archive_unreadable', reason: error.code ?? error.message,
       hint: resolveLanguage() === 'en'
-        ? 'GIDD could not list the archive directory and skipped it. Check the read permissions for this directory.'
-        : '无法列出归档目录，已跳过归档。请检查该目录的读取权限。' });
+        ? 'GIDD skipped the archive directory. Check that the path is a readable directory without symbolic links or junctions.'
+        : '已跳过归档目录。请检查目录是否可读，路径中是否有符号链接或目录联接。' });
     return [];
   }
   return entries.flatMap(entry => {
@@ -193,6 +195,12 @@ function archives(storage, warnings) {
 function pruneArchives(storage) {
   const cutoff = Date.now() - retentionMs;
   const warnings = [];
+  function keep(path, reason) {
+    warnings.push({ path, code: 'archive_cleanup_failed', reason,
+      hint: resolveLanguage() === 'en'
+        ? 'GIDD kept this archive. Check the file type and read permissions at this path. GIDD will retry when you create a task.'
+        : '已保留此归档。请检查此路径的文件类型和读取权限。下次新建任务时会重试。' });
+  }
   function remove(path, operation) {
     try { operation(path); return true; }
     catch (error) {
@@ -207,18 +215,23 @@ function pruneArchives(storage) {
   for (const { time, path } of archives(storage, warnings)) {
     if (time >= cutoff) continue;
     const directory = dirname(path);
-    let files;
-    try { plainPath(path); files = readdirSync(directory); }
-    catch (error) {
-      if (!error.code) throw error;
-      warnings.push({ path: error.path ?? directory, code: 'archive_cleanup_failed', reason: error.code,
-        hint: resolveLanguage() === 'en'
-          ? 'GIDD kept this archive. Check the read permissions for the directory. GIDD will retry when you create a task.'
-          : '已保留此归档。请检查目录的读取权限。下次新建任务时会重试。' });
+    let entries;
+    try {
+      plainPath(path);
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch (error) {
+      if (error.message !== 'reparse_path' && !error.code) throw error;
+      keep(error.path ?? path, error.code ?? error.message);
       continue;
     }
+    const files = entries.map(entry => entry.name);
     if (files.length === 0) { remove(directory, rmdirSync); continue; }
-    if (!files.includes('contract.toml') || files.some(name => !['contract.toml', 'state.json', 'notes.json'].includes(name))) continue;
+    if (!files.includes('contract.toml') || files.some(name => !archiveFiles.includes(name))) continue;
+    const unexpected = entries.find(entry => !entry.isFile());
+    if (unexpected) {
+      keep(join(directory, unexpected.name), unexpected.isSymbolicLink() ? 'reparse_path' : 'not_regular_file');
+      continue;
+    }
     let snapshot;
     try { snapshot = readTaskContract(path); }
     catch (error) {
@@ -226,12 +239,17 @@ function pruneArchives(storage) {
       warnings.push({ path, code: error.message });
       continue;
     }
-    // A stopped cleanup can leave its state file beside the archived contract.
-    if (files.includes('state.json')) {
+    // issue.md is removed before state.json. A missing state with a remaining
+    // document is not a valid partial cleanup.
+    if (files.includes('state.json') || files.includes('issue.md')) {
       const statePath = join(directory, 'state.json');
       let state;
       try { state = taskState(directory); }
       catch (error) {
+        if (error.message === 'reparse_path' || ['EACCES', 'EPERM'].includes(error.code)) {
+          keep(statePath, error.code ?? error.message);
+          continue;
+        }
         if (error.message !== 'data_record_invalid') throw error;
       }
       if (state?.contract_sha256 !== snapshot.sha256) {
@@ -243,6 +261,7 @@ function pruneArchives(storage) {
       }
     }
     // Keep the contract until last so a partial cleanup can be retried.
+    if (files.includes('issue.md') && !remove(join(directory, 'issue.md'), unlinkSync)) continue;
     if (files.includes('notes.json') && !remove(join(directory, 'notes.json'), unlinkSync)) continue;
     if (files.includes('state.json') && !remove(join(directory, 'state.json'), unlinkSync)) continue;
     if (remove(path, unlinkSync)) remove(directory, rmdirSync);
@@ -272,13 +291,17 @@ export function referenceContract(path, source = 'local') {
   }
 }
 
-export function taskReferences(storage, identify, filter) {
+export function referenceCandidates(storage, warnings) {
   plainPath(storage.path);
   const local = activeTaskIds(storage).map(task => ({
     task, path: join(storage.path, 'tasks', task, 'contract.toml'), source: 'local',
   }));
+  return [...local, ...archives(storage, warnings)];
+}
+
+export function taskReferences(storage, identify, filter) {
   const warnings = [], referenceWarnings = [], matches = [];
-  for (const candidate of [...local, ...archives(storage, warnings)]) {
+  for (const candidate of referenceCandidates(storage, warnings)) {
     const { task, path } = candidate;
     let reference, time;
     try {
@@ -337,9 +360,6 @@ export function moveToTaskArchive(storage, directory, id) {
   renameSync(directory, destination);
   return destination;
 }
-
-const archiveFiles = ['contract.toml', 'state.json', 'notes.json'];
-const taskFiles = [...archiveFiles, 'issue.md', 'replacement.json'];
 
 // Inspect every entry before removing any file. Never descend into a user directory.
 export function checkCleanupFiles(directory, { publication = false, compacted = false, display = directory } = {}) {
@@ -403,8 +423,7 @@ function archivePublication(storage, directory, task, cleanupCheck) {
     checkPublicationFiles(staged, directory);
     const { reference, contract_sha256 } = state;
     const summary = { reference, contract_sha256, issue: task.issue, issue_url: issueKey(task) };
-    // Prepare the summary before removing the reviewed copy. Keep the full
-    // registration usable until the last atomic replacement of state.json.
+    // Keep the full registration usable until the last atomic replacement of state.json.
     const prepared = join(staged, 'state.json.archive');
     atomicWrite(prepared, JSON.stringify(summary) + '\n');
     const changed = cleanupCheck(staged);
@@ -412,10 +431,8 @@ function archivePublication(storage, directory, task, cleanupCheck) {
       unlinkSync(prepared);
       return changed;
     }
-    for (const name of ['replacement.json', 'issue.md']) {
-      const file = join(staged, name);
-      if (existsSync(file)) unlinkSync(file);
-    }
+    const replacement = join(staged, 'replacement.json');
+    if (existsSync(replacement)) unlinkSync(replacement);
     renameSync(prepared, join(staged, 'state.json'));
     compacted = true;
   } finally {
@@ -433,8 +450,8 @@ export function removeTask(storage, issue, { archive = false, cleanupCheck } = {
   updateState(directory, { cleanup_pending: true });
   if (publication) return archivePublication(storage, directory, task, cleanupCheck);
   // Keep state until other files are gone, so locked files leave a retryable task.
-  for (const name of files) if (name !== 'state.json' && name !== 'contract.toml' && !(archive && name === 'notes.json'))
-    unlinkSync(join(directory, name));
+  const keep = archive ? archiveFiles : ['state.json', 'contract.toml'];
+  for (const name of files) if (!keep.includes(name)) unlinkSync(join(directory, name));
   if (archive) {
     const destination = moveToTaskArchive(storage, directory, basename(directory));
     const { reference, contract_sha256 } = taskState(destination);

@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { renameSync, unlinkSync } from 'node:fs';
+import { readdirSync, renameSync, unlinkSync } from 'node:fs';
 import { executeWorktreeOperation as worktreeCommand } from '../skills/gidd/scripts.js/operations/worktree/index.mjs';
 import { workspaceReport } from '../skills/gidd/scripts.js/shared/workspace-report.mjs';
 import { assert, existsSync, join, readFileSync, run, write } from './support/helpers.mjs';
@@ -277,6 +277,31 @@ test('github-issue.commit-push cleanup confirms the current submodule edits and 
   } finally { await s.dispose(); }
 });
 
+test('cleanup requires fresh confirmation when workspace preparation changes removal to archival', async t => {
+  const s = installation(t);
+  try {
+    const file = s.contractFile('publish', { title: 'Fixture', body: 'Acceptance' }, 'github-issue.commit-push');
+    const draft = await s.loadContract(file);
+    write(draft.issue_path, '# Fixture\n\nAcceptance\n');
+    await s.command('issue.push', [draft.task]);
+    const edited = '# Fixture\n\nRevised acceptance\n';
+    write(draft.issue_path, edited);
+    const cleanup = (...args) => s.command('cleanup', [draft.task, ...args]);
+    const removal = await cleanup();
+    assert.equal(removal.status, 'confirmation_required');
+    assert.match(removal.hint, /removes the local copy|移除本地副本/);
+    await s.command('workspace.prepare', [draft.task]);
+    const archive = await cleanup('--confirm', removal.next.split(' ').at(-1));
+    assert.equal(archive.status, 'confirmation_required');
+    assert.match(archive.hint, /archives the local issue\.md|归档本地 issue\.md/);
+    assert.notEqual(archive.next, removal.next);
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), edited);
+    await cleanup('--confirm', archive.next.split(' ').at(-1));
+    const root = join(s.target + '.gidd', 'archive');
+    assert.equal(readFileSync(join(root, readdirSync(root)[0], 'issue.md'), 'utf8'), edited);
+  } finally { await s.dispose(); }
+});
+
 test('cleanup confirms only the reviewed Issue copy and still checks delivery', async t => {
   const s = installation(t);
   try {
@@ -292,6 +317,7 @@ test('cleanup confirms only the reviewed Issue copy and still checks delivery', 
     assert.equal(prompt.status, 'confirmation_required');
     assert.equal(prompt.issue_path, file);
     assert.match(prompt.hint, /gidd task.new/);
+    assert.match(prompt.hint, /archives the local issue\.md|归档本地 issue\.md/);
     const token = prompt.next.split(' ').at(-1);
     await assert.rejects(cleanup('--confirm', token), /delivery_target_not_pushed/);
     write(file, original);
@@ -303,6 +329,8 @@ test('cleanup confirms only the reviewed Issue copy and still checks delivery', 
     assert.equal((await s.show(first.workspace.path)).record.issue, 2);
     assert.equal((await cleanup('--confirm', latest.next.split(' ').at(-1))).workspace.state, 'available');
     assert.equal(existsSync(file), false);
+    const root = join(s.target + '.gidd', 'archive');
+    assert.equal(readFileSync(join(root, readdirSync(root)[0], 'issue.md'), 'utf8'), original + '\nRevised follow-up');
   } finally { await s.dispose(); }
 });
 
