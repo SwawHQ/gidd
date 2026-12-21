@@ -2,30 +2,40 @@
 
 [GitHub](https://github.com/SwawHQ) · [中文](README.zh-CN.md)
 
-A Git Issue-Driven Development (GIDD) skill. You're the client; one or more agents are your contractors. Spec tasks, agree on delivery, let them collaborate and ship in parallel—plus offload chores like clone, push, Issues, PRs, and Releases. Works out of the box.
+A Git Issue-Driven Development (GIDD) skill. Sets up Git, GitHub CLI, and Node.js/Bun automatically.
+
+Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 task types (contract templates) completed by combining them, for example:
+
+- Clarifying requirements and acceptance criteria to file a GitHub Issue
+- Creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria
+- Using branches and dedicated worktrees for parallel development with an explicit merge workflow
+- Merging through an online PR workflow
+- Opening a PR for an open-source project from a fork
+- ...
+
+Most steps provide automated commands; users can separately authorize whether the agent runs each step automatically, including error handling (such as merge conflicts).
+
+Beyond guiding agents through specific Git/GitHub tasks, this skill also applies when you need traceable, auditable workflows (via Issues and PR merges), parallel task execution, or cross-agent collaboration and peer review—where this skill adds the most value.
+
+## How to use
 
 Try asking your AI agent to do any of the following:
 
-> Work on features X and Y in parallel.\
-> Open a GitHub issue for feature X, then start work on it.\
-> Review this repository and file a GitHub issue.\
+> Work on features X and Y in parallel.<br>
+> Open a GitHub issue for feature X, then start work on it.<br>
+> Review this repository and file a GitHub issue.<br>
 > Check the open GitHub issues, claim one, and start work on it.
 
 GIDD guides the agent through these steps:
 
 1. **Check the environment.** Run `gidd doctor --offline` to check the local setup. Confirm the Git commit identity with the user as needed. For GitHub tasks, check the account and permissions separately.
 2. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
-3. **Agree on delivery.** Run `gidd 001.steps` to see the task steps. If the **task contract and step permissions** are missing, GIDD explains how to set them up and asks the user when needed.
+3. **Agree on delivery.** Run `gidd 001.steps`. If the **task contract and step permissions** are missing, GIDD guides you through setting up the contract and asks the user as needed. Each task contract can specify its own GitHub account, credential provider, branch names, and remote URL (falling back to your existing git and gh settings without altering global config).
 4. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
 5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the contract, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
-6. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening and merging a PR, and task cleanup.
+6. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening or merging a PR, and task cleanup.
 
-- Automatically sets up Git, GitHub CLI, and either Bun or Node.js. Handles everyday tasks like cloning repos and managing issues, PRs, and releases.
-- Supports both local issues and GitHub issues, with contract-driven delivery from local commits and local merges to pull requests.
-- Grants per-step permissions in the contract, including separate control over whether the agent may handle errors during merges, pushes, and branch syncs.
-- Ships multiple contract templates so different agents can split the work (for example, one can stop after filing an issue while another starts by pulling from that GitHub issue).
-- Tracks task state, notes, and replacements (`--replace`) for safe recovery after interruptions and smooth handoffs across sessions or agents.
-- Lets each task contract specify its own GitHub account, credential provider, branch names, and remote URL—falling back to your existing `git` and `gh` settings without altering global config.
+Task state, notes, and replacements (`--replace`) are built in throughout the workflow for safe recovery after interruptions and smooth handoffs across sessions or agents.
 
 
 ## Installation
@@ -155,9 +165,9 @@ GIDD tool preparation (Windows x64)  by Swaw (https://swaw.com)
 
 ## References
 
-[Install and update](skills/gidd/references/install.md)\
-[Commands and arguments](skills/gidd/references/gidd.help.en.md)\
-[Tool setup](skills/gidd/references/tools.ensure.help.en.md)\
-[Task management and local data](skills/gidd/references/data.md)\
-[Uninstall GIDD](skills/gidd/references/install.md#uninstall-gidd)\
+[Install and maintain](skills/gidd/references/install.md)<br>
+[Commands and arguments](skills/gidd/references/gidd.help.en.md)<br>
+[Tool setup](skills/gidd/references/tools.ensure.help.en.md)<br>
+[Task management and local data](skills/gidd/references/data.md)<br>
+[Uninstall GIDD](skills/gidd/references/install.md#uninstall-gidd)<br>
 [NVIDIA Agora: Git as Shared Memory for Collective Autonomous Research](https://arxiv.org/abs/2609.18094)

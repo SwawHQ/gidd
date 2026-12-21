@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: Includes automatic git, gh, and bun/node setup. Provides a complete toolkit and workflow for issue-driven work (local or GitHub), safe parallel worktrees, multi-agent/cross-session handoffs, and everyday tasks like clone, push, Issue, PR, and Release.
+description: "Sets up Git, GitHub CLI (gh), and Node.js/Bun automatically. Handles everyday operations (clone, push, Issue, PR, Release) as well as 12 task types (contract templates) completed by combining them, such as: 1-clarifying requirements and acceptance criteria to file a GitHub Issue; 2-creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria; 3-using branches and dedicated worktrees for parallel development with an explicit merge workflow; 4-merging through an online PR workflow; 5-opening a PR for an open-source project from a fork... Most steps provide automated commands; users can separately authorize automatic execution for each step, including error handling (such as merge conflicts). Beyond direct Git/GitHub tasks, this skill also applies when users need structured, traceable, auditable workflows (via Issues and PR merges) or cross-agent collaboration and peer review."
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -11,7 +11,7 @@ The skill installation directory should contain the `tools.ensure.cmd` and `gidd
 ## Available tools
 
 ```text
-tools.ensure help  #Tool setup
+tools.ensure.cmd help  #Tool setup
 #Example:
 tools.ensure.cmd gh [--check | --force]  #Prepare, check or reinstall gh
 
@@ -21,6 +21,10 @@ gidd gh auth login   #Sign in to GitHub
 gidd node [args...]  #Run the prepared Node.js
 ```
 
+## Contract templates
+
+Run `gidd task.contract.helper`, or see [references/contract/](references/contract/).
+
 ## Development workflow
 
 Check the environment: run `gidd doctor --offline` in the target repository and fix any issues following the hints.
@@ -29,7 +33,7 @@ List existing tasks: `gidd task`
 
 Create a blank task: `gidd task.new` to get a task ID and task directory.
 
-View task steps and permissions and proceed in order: `gidd <task-id>.steps`
+View task steps and permissions and proceed in order: `gidd <task-id>.steps` (for example, it prompts to complete the contract or `issue.md`).
 
 Show full task status: `gidd <task-id>`
 

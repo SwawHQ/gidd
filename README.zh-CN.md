@@ -2,30 +2,40 @@
 
 [GitHub](https://github.com/SwawHQ) · [English](README.md)
 
-一个 Git Issue-Driven Development (GIDD) 技能。你当甲方，一个或多个 Agent 当乙方。提需求、约交付，让它们交叉协作，并行干活，顺手还能搞定 clone、push、Issue、PR、Release 等日常琐事。开箱即用。
+一个 Git Issue-Driven Development (GIDD) 技能。自带 Git、GitHub CLI 与 Node.js/Bun 准备。
+
+可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务流（合同模板），例如：
+
+- 先厘清需求和验收条件，建立明确的 GitHub Issue 的
+- 建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的
+- 要求使用分支和专用工作区，并行开发后，走明确合并流程的
+- 要求走线上 PR 合并流程的
+- 基于 Fork，为开源项目创建 PR 的
+- ……
+
+多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否让 Agent 自动执行，均可单独授权。
+
+除了用来规范 Agent 完成具体的 Git/GitHub 任务，当需要过程留痕/可审计（记录 Issue、使用 PR 合并可满足）、任务并行，或需要多 Agent 交叉协作、能互相评审时，本技能一样适用，这也正是本技能更有价值的用法。
+
+## 如何使用
 
 与 AI Agent 对话，例如：
 
-> 请并行处理 XXX 开发需求\
-> 对 XXX 需求，建立 GitHub Issue，然后着手推进\
-> 检查当前仓库，提交 GitHub Issue\
+> 请并行处理 XXX 开发需求<br>
+> 对 XXX 需求，建立 GitHub Issue，然后着手推进<br>
+> 检查当前仓库，提交 GitHub Issue<br>
 > 检查未处理的 GitHub Issue，领取一个，着手推进
 
 GIDD 会引导 Agent：
 
 1. **检查环境** 运行 `gidd doctor --offline` 检查本地环境，按需与用户确认 Git 提交署名。涉及 GitHub 时，另行核对账号和权限
 2. **查询或新建任务** 用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
-3. **约定交付方式** 运行 `gidd 001.steps`，显示任务步骤，若**合同与步骤授权**还未建立，则会打印提示，指引如何建立，必要时征询人类用户
+3. **约定交付方式** 运行 `gidd 001.steps`，若**合同与步骤授权**还未建立，会指引建立合同并按需征询用户；合同中可按任务配置 GitHub 账号、凭据方式、分支名、remote url 等（未配置则沿用 git、gh 自身机制，不改写全局配置）
 4. **确认需求** 运行 `gidd 001.steps` 可能提醒完善任务的 `issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
 5. **建立工作区** 运行 `gidd 001.workspace.prepare` 会视合同约定，使用主工作区，或建立专用工作区并使用专用工作分支
-6. **开发和交付** 可包含开发、自验、git add/commit、本地合并、推送、创建和合并 PR、任务清理
+6. **开发和交付** 可包含开发、自验、git add/commit、本地合并、推送、创建或合并 PR、任务清理
 
-- 能自动准备 Git、GitHub CLI 和运行时（Bun 或 Node.js），开箱即用，也能用于 clone、Issue、PR、Release 等日常操作
-- 支持纯本地 Issue 与 GitHub Issue 两种方式，本地提交、本地合并与 PR 合并均可按合同约定
-- 每个步骤，以及合并、推送、同步分支遇到错误时，是否让 Agent 自动处理，可在合同里单独授权
-- 为便于多种 Agent 协作，各自负责不同的部分，不同合同模板约定的步骤不尽相同（例如，有的截止到提 Issue，有的从拉取 GitHub Issue 开始）
-- 内置任务状态、笔记与接替机制（`--replace`），中断可安全恢复，换会话或换 Agent 也能顺畅交接
-- 合同中可按任务配置 GitHub 账号、凭据方式、分支名、remote url 等（未配置则沿用 git、gh 自身机制，不改写全局配置）
+全过程内置任务状态、笔记与接替机制（`--replace`），中断可安全恢复，换会话或换 Agent 也能顺畅交接。
 
 
 ## 安装
@@ -152,9 +162,9 @@ GIDD 工具准备（Windows x64）  by Swaw (https://swaw.com)
 
 ## 参考
 
-[安装与更新](skills/gidd/references/install.zh-CN.md)\
-[命令与参数](skills/gidd/references/gidd.help.zh-CN.md)\
-[工具准备](skills/gidd/references/tools.ensure.help.zh-CN.md)\
-[任务管理与本地数据](skills/gidd/references/data.zh-CN.md)\
-[卸载 GIDD](skills/gidd/references/install.zh-CN.md#卸载-gidd)\
+[安装与维护](skills/gidd/references/install.zh-CN.md)<br>
+[命令与参数](skills/gidd/references/gidd.help.zh-CN.md)<br>
+[工具准备](skills/gidd/references/tools.ensure.help.zh-CN.md)<br>
+[任务管理与本地数据](skills/gidd/references/data.zh-CN.md)<br>
+[卸载 GIDD](skills/gidd/references/install.zh-CN.md#卸载-gidd)<br>
 [NVIDIA Agora：Git 作为集体自主研究的共享内存](https://arxiv.org/abs/2609.18094)
