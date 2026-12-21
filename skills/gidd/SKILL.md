@@ -10,6 +10,8 @@ The skill installation directory should contain the `tools.ensure.cmd` and `gidd
 
 ## Available tools
 
+> Can be used directly for everyday Git/GitHub operations.
+
 ```text
 tools.ensure.cmd help  #Tool setup
 #Example:

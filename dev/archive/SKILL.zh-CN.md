@@ -9,6 +9,9 @@ metadata:
 技能安装目录应存在`tools.ensure.cmd`、`gidd.cmd`命令入口。
 
 ## 可用的命令工具
+
+> 可用于 Git/GitHub 日常操作
+
 ```
 tools.ensure.cmd help  #工具准备
 #例如：
