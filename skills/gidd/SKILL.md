@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: "Sets up Git, GitHub CLI (gh), and Node.js/Bun automatically. Handles everyday operations (clone, push, Issue, PR, Release) as well as 12 built-in task flows completed by combining them, such as: 1-clarifying requirements and acceptance criteria to file a GitHub Issue; 2-creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria; 3-using branches and dedicated worktrees for parallel development with an explicit merge workflow; 4-merging through an online PR workflow; 5-opening a PR for an open-source project from a fork... Most steps provide automated commands; users can separately authorize automatic execution for each step, including error handling (such as merge conflicts). Beyond direct Git/GitHub tasks, this skill also applies when users need structured, traceable, auditable workflows (via Issues and PR merges) or cross-agent collaboration and peer review."
+description: "Sets up Git, GitHub CLI (gh), and Node.js/Bun automatically. Handles everyday operations (clone, push, Issue, PR, Release) as well as 12 task flows completed by combining them, such as: 1-clarifying requirements and acceptance criteria to file a GitHub Issue; 2-creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria; 3-using branches and dedicated worktrees for parallel development with an explicit merge workflow; 4-merging through an online PR workflow; 5-opening a PR for an open-source project from a fork... Most steps provide automated commands; users can separately authorize automatic execution for each step, including error handling (such as merge conflicts). Beyond direct Git/GitHub tasks, this skill also applies (and is even more valuable) when users need structured, traceable, auditable workflows (via Issues and PR merges) or cross-agent collaboration and peer review (such as opening a PR for another agent to review)."
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -25,7 +25,9 @@ gidd node [args...]  #Run the prepared Node.js
 
 Run `gidd task.flow.helper`, or see [references/flow/](references/flow/).
 
-## Development workflow
+## Using task flow mode
+
+> Borrowing the prepared CLI tools or running everyday step-by-step Git/GitHub operations does not require creating a task.
 
 Check the environment: run `gidd doctor --offline` in the target repository and fix any issues following the hints.
 

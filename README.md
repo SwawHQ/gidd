@@ -15,7 +15,7 @@ Handles everyday operations such as clone, push, Issue, PR, and Release, as well
 
 Most steps provide automated commands; users can separately authorize whether the agent runs each step automatically, including error handling (such as merge conflicts).
 
-Beyond guiding agents through specific Git/GitHub tasks, this skill also applies when you need traceable, auditable workflows (via Issues and PR merges), parallel task execution, or cross-agent collaboration and peer review—where this skill adds the most value.
+Beyond guiding agents through specific Git/GitHub tasks, this skill also applies when you need traceable, auditable workflows (via Issues and PR merges), parallel task execution, or cross-agent collaboration and peer review (and is even more valuable there).
 
 ## How to use
 
