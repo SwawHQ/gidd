@@ -4,7 +4,7 @@
 
 A Git Issue-Driven Development (GIDD) skill. Sets up Git, GitHub CLI, and Node.js/Bun automatically.
 
-Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 task types (contract templates) completed by combining them, for example:
+Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 built-in task flows completed by combining them, for example:
 
 - Clarifying requirements and acceptance criteria to file a GitHub Issue
 - Creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria
@@ -30,9 +30,9 @@ GIDD guides the agent through these steps:
 
 1. **Check the environment.** Run `gidd doctor --offline` to check the local setup. Confirm the Git commit identity with the user as needed. For GitHub tasks, check the account and permissions separately.
 2. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
-3. **Agree on delivery.** Run `gidd 001.steps`. If the **task contract and step permissions** are missing, GIDD guides you through setting up the contract and asks the user as needed. Each task contract can specify its own GitHub account, credential provider, branch names, and remote URL (falling back to your existing git and gh settings without altering global config).
+3. **Agree on delivery.** Run `gidd 001.steps`. If the **task flow and step permissions** are missing, GIDD guides you through setting up the flow and asks the user as needed. Each task flow can specify its own GitHub account, credential provider, branch names, and remote URL (falling back to your existing git and gh settings without altering global config).
 4. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
-5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the contract, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
+5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the flow, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.
 6. **Develop and deliver.** May include implementing the changes, self-checking against acceptance criteria, `git add`/`commit`, local merging, pushing, opening or merging a PR, and task cleanup.
 
 Task state, notes, and replacements (`--replace`) are built in throughout the workflow for safe recovery after interruptions and smooth handoffs across sessions or agents.
@@ -79,9 +79,9 @@ GIDD stores repository settings, task records, and Git worktrees in `<target-rep
 
 GIDD stores Git, GitHub CLI, Bun, Node.js, and global settings in `~/.agents/skills.tools/gidd/`.
 
-## Built-in contract templates
+## Built-in task flow templates
 
-Run `gidd task.contract.helper` to see the [built-in contract templates](skills/gidd/references/contract/) and `gidd task.contract.recent [name]` to see recent contracts.
+Run `gidd task.flow.helper` to see the [built-in task flow templates](skills/gidd/references/flow/) and `gidd task.flow.recent [name]` to see recent task flows.
 
 ```text
 local-issue.commit.toml                #Keep requirements locally, commit to the target branch without pushing
@@ -111,10 +111,10 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd doctor [--offline]                                   #Check local setup, remote access and the default gh account
 
   gidd task.new [--replace <old-task-id>]                   #Create a task or get the pending replacement directory
-  gidd task.contract.helper                                 #List contract templates and their uses
-  gidd task.contract.recent [name]                          #Show up to three recent contracts, optionally by template
+  gidd task.flow.helper                                     #List task flow templates and their uses
+  gidd task.flow.recent [name]                              #Show up to three recent task flows, optionally by template
   gidd task [--issue <number> | --pr <number>]              #List active tasks or filter by registered Issue or PR
-  gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
+  gidd <task-id>.doctor [--offline]                         #Check the task flow, remote settings and GitHub account
   gidd <task-id>.note ["<text>"]                            #Show notes or append a note
   gidd <task-id>.ref [include|exclude]                      #Show or set eligibility as a reference
   gidd <task-id>                                            #Show local task and workspace state
@@ -123,12 +123,12 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd <task-id>.issue.helper [name]                        #Show writing guidance and recent issues by template
   gidd <task-id>.issue.check                                #Check local issue.md and saved sync information offline
   gidd <task-id>.issue.compare [--sync]                     #Compare with GitHub and use --sync for safe local updates
-  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
+  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task flow
   gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task
   gidd <task-id>.issue.push                                 #Publish a new Issue or update the linked Issue
   gidd <task-id>.push                                       #Push the working branch or task target branch by delivery mode
   gidd <task-id>.pr-create [--ready <pr-number>]            #Create a draft PR or mark the specified PR ready for review
-  gidd <task-id>.merge [--message <title>]                  #Merge using the contract method
+  gidd <task-id>.merge [--message <title>]                  #Merge using the method specified in the flow
   gidd <task-id>.target-sync                                #Sync the task target branch after the PR merges
   gidd <task-id>.close-issue [--reason <reason>]            #Verify delivery and close as completed (default) or not_planned
   gidd <task-id>.cleanup                                    #Clean up a local task or release a registered task’s workspace

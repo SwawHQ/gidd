@@ -158,25 +158,25 @@ hint.zh-CN = "请检查报告中的数据目录及 gidd-wt 工作树路径、归
 hint.en = "The data directory is absent or empty. Creating a task initializes it. If you moved or deleted the repository or its data, inspect existing resources first."
 hint.zh-CN = "数据目录不存在或为空。新建任务时会初始化该目录。若曾移动或删除仓库及数据，请先检查现有资源。"
 
-[checks."folder.gidd.contract"]
+[checks."folder.gidd.flow"]
 enabled = true
-hint.en = "Check the task contract, registration and selected repository. Run the task’s .steps command for guidance."
-hint.zh-CN = "请核对任务合同、登记记录和仓库，运行该任务的 .steps 查看提示。"
+hint.en = "Check the task flow, registration and selected repository. Run the task’s .steps command for guidance."
+hint.zh-CN = "请核对任务流、登记记录和仓库，运行该任务的 .steps 查看提示。"
 commands = []
 
-[checks."folder.gidd.contract".reasons."task_required"]
+[checks."folder.gidd.flow".reasons."task_required"]
 hint.en = "Run gidd task to find an active task number."
 hint.zh-CN = "请运行 gidd task 查看活动任务编号。"
 
-[checks."folder.gidd.contract".reasons."issue_binding_mismatch"]
-hint.en = "Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original contract and verify the result on GitHub before retrying."
-hint.zh-CN = "请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端仓库。若创建 Issue 时中断，请先恢复原合同并在 GitHub 核实创建结果，再重试。"
+[checks."folder.gidd.flow".reasons."issue_binding_mismatch"]
+hint.en = "Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original flow and verify the result on GitHub before retrying."
+hint.zh-CN = "请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端仓库。若创建 Issue 时中断，请先恢复原任务流并在 GitHub 核实创建结果，再重试。"
 
-[checks."folder.gidd.contract".reasons."task_archive_conflict"]
+[checks."folder.gidd.flow".reasons."task_archive_conflict"]
 hint.en = "Review the recreated folder at directory and move it outside tasks. Leave staged_directory in place, then retry the task’s .cleanup."
 hint.zh-CN = "请核对 directory 指向的重建目录，将其移到 tasks 之外。保留 staged_directory 指向的归档暂存目录，再重试该任务的 .cleanup。"
 
-[checks."folder.gidd.contract".reasons."data_locked"]
+[checks."folder.gidd.flow".reasons."data_locked"]
 hint.en = "Wait for the current GIDD operation to finish, then retry the task check."
 hint.zh-CN = "请等待当前 GIDD 操作结束，再重试任务诊断。"
 
@@ -186,8 +186,8 @@ hint.en = "Check connectivity and the selected gh credentials. A failed API requ
 hint.zh-CN = "请检查网络连接和所选 gh 账号的凭据。API 请求失败并不一定表示需要登录。"
 
 [checks."tool.gh.account..online".reasons."unexpected_account"]
-hint.en = "The GitHub identity differs from the contract or task registration. Check github.account and gidd gh auth status before retrying."
-hint.zh-CN = "GitHub 实际账号与合同或登记账号不一致。请核对 github.account 和 gidd gh auth status 的结果后重试。"
+hint.en = "The GitHub identity differs from the flow or task registration. Check github.account and gidd gh auth status before retrying."
+hint.zh-CN = "GitHub 实际账号与任务流或登记账号不一致。请核对 github.account 和 gidd gh auth status 的结果后重试。"
 
 [checks."tool.gh.account..online".reasons."account_token_unavailable"]
 hint.en = "No usable credentials for the selected gh account. Check gidd gh auth status or sign in with gidd gh auth login."
@@ -208,7 +208,7 @@ hint.en = "No usable credentials for the default gh account on {hostname}. Run g
 hint.zh-CN = "无法取得 {hostname} 上 gh 默认账号的凭据。请运行 gidd {task}.gh.auth 登录，再运行 gidd {task}.doctor 核验账号。"
 commands = ["task_gh_auth"]
 
-[checks."tool.gh.account..online".reasons."task_contract_mismatch"]
+[checks."tool.gh.account..online".reasons."task_flow_mismatch"]
 hint.en = "The task requires {expected} on {hostname}. The saved gh credentials authenticated as {actual}. Check github.account and the saved credentials, then rerun gidd {task}.doctor."
 hint.zh-CN = "任务要求使用 {hostname} 上的账号 {expected}，gh 保存的凭据对应的实际账号为 {actual}。请核对 github.account 和已保存的凭据，再运行 gidd {task}.doctor。"
 commands = []

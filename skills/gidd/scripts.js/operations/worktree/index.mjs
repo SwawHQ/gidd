@@ -299,7 +299,7 @@ export async function executeWorktreeOperation(repository, options, { execute, s
       const record = selectRecord(records, options.path);
       if (record.preparation) fail('worktree_preparation_pending');
       return await cleanupWorktree({ repository, record, git, rows, inspect, key, report,
-        save: () => saveRecord(directory, record), execute, signal, account: options.github_account, contract: options.contract,
+        save: () => saveRecord(directory, record), execute, signal, account: options.github_account, flow: options.flow,
         expectedHead: options.expected_head, taskId: options.taskId ?? record.delivery.task ?? basename(taskDirectory(storage, record)),
         pr: options.pr, publishedHead: options.published_head });
     }

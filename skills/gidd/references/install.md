@@ -40,7 +40,7 @@ For routine checks, run `& "$skill\gidd.cmd" doctor --offline` directly. Repeat 
 
 In the guides, `gidd` stands for `& "$skill\gidd.cmd"`. Use `gidd lang.set en` or `gidd lang.set zh` for command output. Run `gidd lang.set` without an argument to follow the system language.
 
-Local-only tasks need no GitHub account. For a GitHub task, fill in the contract and run `& "$skill\gidd.cmd" 001.gh.auth` with the actual task ID. This verifies the account online. Signing in can change the active gh account on that host.
+Local-only tasks need no GitHub account. For a GitHub task, fill in the flow and run `& "$skill\gidd.cmd" 001.gh.auth` with the actual task ID. This verifies the account online. Signing in can change the active gh account on that host.
 
 ## Check the version
 

@@ -10,10 +10,10 @@ test('a PR base reserves its branch upstream and not on the fork', () => {
   const upstream = 'https://github.com/upstream/repo', fork = 'https://github.com/test/repo';
   const active = { issue: 7, workspace: 'active', target_branch: 'main',
     delivery: { mode: 'github-issue.pr-create', remote: { github: upstream, push: { repository: fork } } },
-    contract: { workspace: 'worktree', push_from: 'work' } };
+    flow: { workspace: 'worktree', push_from: 'work' } };
   const proposed = repository => ({ issue: 8, target_branch: 'release',
     delivery: { mode: 'github-issue.pr-merge', remote: { push: { repository } } },
-    contract: { workspace: 'worktree', push_from: 'work', git: { push_branch: 'main' } } });
+    flow: { workspace: 'worktree', push_from: 'work', git: { push_branch: 'main' } } });
   checkPushBranchOwner(proposed(fork), [active]);
   assert.throws(() => checkPushBranchOwner(proposed(upstream), [active]), /delivery_push_branch_in_use/);
   assert.throws(() => checkPushBranchOwner(active, [{ ...proposed(upstream), workspace: 'other' }]), /delivery_push_branch_in_use/);
@@ -37,10 +37,10 @@ test('community preparation pins the selected upstream commit across retries wit
     assert.equal(steps.contribution.pr_path, join(draft.directory, 'pr.md'));
     assert.ok(s.control.calls.every(args => !args.some(arg => ['api', 'auth', 'push', 'fetch', 'ls-remote'].includes(arg))));
     await s.invoke('issue.pull', [task]);
-    const original = readFileSync(draft.contract_path, 'utf8');
-    write(draft.contract_path, original.replaceAll('upstream/repo', 'other/repo'));
+    const original = readFileSync(draft.flow_path, 'utf8');
+    write(draft.flow_path, original.replaceAll('upstream/repo', 'other/repo'));
     await assert.rejects(s.invoke('steps', [task]), /issue_binding_mismatch/);
-    write(draft.contract_path, original);
+    write(draft.flow_path, original);
     s.control.fetchFailure = true;
     await assert.rejects(s.invoke('workspace.prepare', [task]), /delivery_remote_failed/);
     s.control.fetchFailure = false;
@@ -113,18 +113,18 @@ test('Issue numbers are scoped to the push repository while work branches stay e
       }
     };
     const draft = (name, url) => {
-      const path = s.contractFile(name, { number: 7 }, 'github-issue.merge-push');
+      const path = s.flowFile(name, { number: 7 }, 'github-issue.merge-push');
       write(path, readFileSync(path, 'utf8').replace('[git]', '[git]\npush_url = "' + url + '"'));
-      return s.loadContract(path);
+      return s.loadFlow(path);
     };
     const prepare = task => s.invoke('workspace.prepare', [task.task]);
     const first = await draft('first', origin + '.git');
     const a = await prepare(first);
     const second = await draft('second', other + '.git');
-    // Both contracts fetch from origin and initially request gidd-issue-7.
+    // Both flows fetch from origin and initially request gidd-issue-7.
     await assert.rejects(prepare(second), error =>
       error.message === 'worktree_branch_exists' && error.details.owner_issue_url === origin + '/issues/7');
-    write(second.contract_path, readFileSync(second.contract_path, 'utf8').replace('[git]', '[git]\nwork_branch = "other-7"'));
+    write(second.flow_path, readFileSync(second.flow_path, 'utf8').replace('[git]', '[git]\nwork_branch = "other-7"'));
     const b = await prepare(second);
     assert.notEqual(a.workspace.path, b.workspace.path);
     const rows = taskCli(s.target)('task', '--issue', '7').tasks;
@@ -145,22 +145,22 @@ test('Issue numbers are scoped to the push repository while work branches stay e
     }
     // SSH and HTTPS identify the same repository even with different branch names.
     const duplicate = await draft('duplicate', 'git@github.com:test/repo.git');
-    write(duplicate.contract_path, readFileSync(duplicate.contract_path, 'utf8').replace('[git]', '[git]\nwork_branch = "duplicate-7"'));
+    write(duplicate.flow_path, readFileSync(duplicate.flow_path, 'utf8').replace('[git]', '[git]\nwork_branch = "duplicate-7"'));
     await assert.rejects(prepare(duplicate), { message: 'issue_registered' });
     assert.equal(readTasks({ path: s.target + '.gidd' }).length, 2);
   } finally { await s.dispose(); }
 });
 
-test('first registration failures retain the contract in the retry context and release the lock', async (t) => {
+test('first registration failures retain the flow in the retry context and release the lock', async (t) => {
   const s = installation(t);
   try {
     const data = s.target + '.gidd';
-    const draft = await s.loadContract(s.contractFile('first', { number: 1 }, 'github-issue.commit-push'));
+    const draft = await s.loadFlow(s.flowFile('first', { number: 1 }, 'github-issue.commit-push'));
     unlinkSync(join(data, 'storage.json'));
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), error => {
       assert.equal(error.message, 'data_needs_attention');
       assert.equal(error.workspace.issue, 1);
-      assert.equal(error.workspace.contract.workspace, 'target');
+      assert.equal(error.workspace.flow.workspace, 'target');
       assert.equal(error.workspace.retry, 'gidd 001.workspace.prepare');
       return true;
     });
@@ -200,7 +200,7 @@ test('failed allocation cleanup retains the Issue plan and permits preparation a
       ? { ok: false, reason: 'command_failed' } : undefined;
     await assert.rejects(s.command('workspace', ['2']), /worktree_git_failed/);
     const state = join(s.target + '.gidd', 'tasks', s.taskId(2), 'state.json');
-    const planned = (await s.command('status', ['2'])).contract;
+    const planned = (await s.command('status', ['2'])).flow;
     assert.equal((await s.command('status', ['2'])).workspace.state, 'needs_check');
     const aborted = await s.command('cleanup', ['2']);
     assert.equal(aborted.preparation_aborted, true);
@@ -210,7 +210,7 @@ test('failed allocation cleanup retains the Issue plan and permits preparation a
     s.control.intercept = null;
     const resumed = await s.command('workspace', ['2']);
     assert.equal(resumed.workspace.state, 'assigned');
-    assert.deepEqual(resumed.contract, planned);
+    assert.deepEqual(resumed.flow, planned);
   } finally { await s.dispose(); }
 });
 
@@ -254,16 +254,16 @@ test('PR preparation checks remote branches; parallel workspaces never share a g
   try {
     s.native(['branch', 'absent']);
     s.native(['checkout', 'absent']);
-    const path = s.contractFile('existing-4', { number: 4 });
-    const mainContract = readFileSync(path, 'utf8');
-    write(path, mainContract.replace('branch = "main"', 'branch = "absent"'));
+    const path = s.flowFile('existing-4', { number: 4 });
+    const mainFlow = readFileSync(path, 'utf8');
+    write(path, mainFlow.replace('branch = "main"', 'branch = "absent"'));
     await assert.rejects(s.command('workspace', ['4']), /delivery_remote_target_missing/);
     s.native(['checkout', 'main']);
     // Preparation failure retains the plan; changing checkout cannot retarget it.
     const pending = readTasks({ path: s.target + '.gidd' }).find(task => task.issue === 4);
     assert.equal(pending.target_branch, 'absent');
     await s.invoke('cleanup', ['4']);
-    write(path, mainContract);
+    write(path, mainFlow);
     s.native(['push', s.bare, 'main:refs/heads/gidd-issue-6']);
     await assert.rejects(s.command('workspace', ['6']), /delivery_remote_branch_exists/);
     const a = await s.command('workspace', ['4']);
@@ -439,9 +439,9 @@ test('preparation rejects occupied resources and closed Issues before advancing 
 for (const issue of [1, 2]) test(`Issue ${issue} preparation rejects a missing explicit fetch branch`, async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('missing-source', { number: issue });
+    const file = s.flowFile('missing-source', { number: issue });
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nfetch_branch = "missing-source"'));
-    await assert.rejects(s.prepareContract(file), /delivery_remote_target_missing/);
+    await assert.rejects(s.prepareFlow(file), /delivery_remote_target_missing/);
     await noPreparedResources(s, s.initial);
   } finally { await s.dispose(); }
 });

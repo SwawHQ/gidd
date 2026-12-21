@@ -3,7 +3,7 @@ import { copyFileSync, statSync, symlinkSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { doctor as diagnose } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
 import { saveTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { parseCatalog } from '../skills/gidd/scripts.js/commands/doctor/catalog.mjs';
 import { configure } from '../skills/gidd/scripts.js/shared/config.mjs';
 import { parseConfiguration } from '../skills/gidd/scripts.js/shared/storage.mjs';
@@ -42,7 +42,7 @@ function writeConfiguration(path, text) {
 test('doctor catalog rejects malformed declarations before executing any checks', async () => {
   const f = fixture();
   try {
-    const catalogPath = join(f.root, 'doctor.toml'), ids = new Set([...checkOrder, 'folder.gidd.contract']);
+    const catalogPath = join(f.root, 'doctor.toml'), ids = new Set([...checkOrder, 'folder.gidd.flow']);
     assert.equal(parseCatalog(catalogText.replaceAll('\n', '\r\n'), ids).checks.size, ids.size);
     const invalid = [
       [catalogText.replace('schema_version = 1', 'schema_version = 2'), 'invalid_syntax'],
@@ -93,12 +93,12 @@ test('doctor catalog rejects malformed declarations before executing any checks'
   } finally { f.dispose(); }
 });
 
-test('help and offline doctor start with a missing or damaged contract schema', () => {
+test('help and offline doctor start with a missing or damaged flow schema', () => {
   const f = fixture();
   try {
     const skill = join(f.root, 'installed'), driver = join(f.root, 'driver.mjs');
     copySkill(skill);
-    const schema = join(skill, 'references/contract/schema/contract.json');
+    const schema = join(skill, 'references/flow/schema/flow.json');
     write(join(skill, 'references/doctor.toml'), catalogText.replaceAll('enabled = true', 'enabled = false'));
     write(driver, 'import { main } from ' + JSON.stringify(pathToFileURL(join(skill, 'scripts.js/gidd.mjs')).href) +
       '; process.exitCode = await main(process.argv.slice(2), { boundRepository: ' + JSON.stringify(f.root) + ' });');
@@ -620,7 +620,7 @@ test('doctor combines independent checks once; offline never invokes network or 
     const mode = 'github-issue.commit-push';
     saveTask({ path: f.root + '.gidd', initialized: true }, {
       schema: 'gidd.task/v1', target_branch: 'main', issue: 1, github_account: 'Octocat',
-      contract: fixtureContract(f.root, mode, { number: 1 }), delivery: { mode, remote },
+      flow: fixtureFlow(f.root, mode, { number: 1 }), delivery: { mode, remote },
     });
     const registered = await doctor(f.root, scenario({ url: success(repository), account: failed, token: failed }));
     assert.equal(byId(registered, 'folder.gidd.remote').status, 'ready');

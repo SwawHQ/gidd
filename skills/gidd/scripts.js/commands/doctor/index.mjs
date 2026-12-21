@@ -39,7 +39,7 @@ export async function doctor(target, { offline = false, fixedRepository = false,
   }
   const context = createContext(target, { offline, fixedRepository, execute, catalog, lang, taskId }, entries);
   if (taskId !== undefined) {
-    const checks = [await context.run('folder.gidd.contract')];
+    const checks = [await context.run('folder.gidd.flow')];
     if (context.taskTarget) {
       checks.push(await context.run('tool.gh.account..online'), await context.run('folder.git.remote..online'));
     }

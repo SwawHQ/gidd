@@ -11,7 +11,7 @@
         "gh"
       ],
       "default": "native",
-      "description": "The default, native, uses Git credentials. Only GitHub contracts can select gh to use the task account temporarily for Git over HTTPS. SSH always uses Git settings.",
+      "description": "The default, native, uses Git credentials. Only GitHub flows can select gh to use the task account temporarily for Git over HTTPS. SSH always uses Git settings.",
       "examples": [
         "gh"
       ]

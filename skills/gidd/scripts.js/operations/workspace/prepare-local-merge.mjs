@@ -9,12 +9,12 @@ import { executeWorktreeOperation } from '../worktree/index.mjs';
 
 export async function prepareLocalMerge(repository, context, runtime, directory, snapshot, saved) {
   const { storage, lease, git } = context;
-  const { contract, contractText, sha256, mode, push, confirm } = snapshot;
+  const { flow, flowText, sha256, mode, push, confirm } = snapshot;
   const task = storage.registrationId;
-  const branch = contract.git?.work_branch ?? 'gidd-task-' + task;
-  const base = contract.target.branch;
+  const branch = flow.git?.work_branch ?? 'gidd-task-' + task;
+  const base = flow.target.branch;
   if (branch.toLowerCase() === base.toLowerCase()) throw new Error('worktree_branch_exists');
-  const workspace = { branch: base, work_branch: branch, contract_sha256: sha256, push };
+  const workspace = { branch: base, work_branch: branch, flow_sha256: sha256, push };
   const current = localMergeRecord(storage, task, saved ?? workspace);
   if (current?.cleanup) throw new Error('worktree_cleanup_pending');
   if (current && !current.preparation) {
@@ -27,8 +27,8 @@ export async function prepareLocalMerge(repository, context, runtime, directory,
     return { status: 'ready', path: current.path, branch, target_branch: base, delivery: current.delivery, state: 'assigned' };
   }
   if (!current) checkWorkBranchOwner(branch, readTasks(storage));
-  // Keep the contract bound while Git creates or resumes the checkout.
-  if (!saved) updateState(directory, { registered_contract_text: contractText, local_workspace: workspace });
+  // Keep the flow bound while Git creates or resumes the checkout.
+  if (!saved) updateState(directory, { registered_flow_text: flowText, local_workspace: workspace });
   const delivery = { mode, task };
   try {
     const result = await executeWorktreeOperation(repository, { action: 'acquire', base, branch, delivery },
@@ -37,7 +37,7 @@ export async function prepareLocalMerge(repository, context, runtime, directory,
     return { ...result, delivery };
   } catch (error) {
     if (!saved && !localMergeRecord(storage, task, workspace))
-      updateState(directory, { local_workspace: undefined, registered_contract_text: undefined });
+      updateState(directory, { local_workspace: undefined, registered_flow_text: undefined });
     throw error;
   }
 }

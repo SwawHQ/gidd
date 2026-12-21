@@ -339,10 +339,10 @@ test('local merge rejects rebase before changing branches or creating a replay c
 function prepareMergePush(s, method = 'merge') {
   s.native(['remote', 'set-url', 'origin', s.bare]);
   const cli = taskCli(s.target), task = cli('task.new');
-  const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge-push.toml'), 'utf8'));
-  contract.target.repository = s.target;
-  contract.git.merge_method = method;
-  write(task.contract_path, stringify(contract));
+  const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.merge-push.toml'), 'utf8'));
+  flow.target.repository = s.target;
+  flow.git.merge_method = method;
+  write(task.flow_path, stringify(flow));
   write(task.issue_path, '# Deliver merged result\n\nInclude both contributions.');
   const call = (action, ...args) => cli(task.task + '.' + action, ...args);
   const prepared = call('workspace.prepare');

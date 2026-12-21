@@ -7,19 +7,19 @@ import { issueDocument } from '../../shared/local-tasks.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { taskState } from '../../shared/task-directory.mjs';
 import { registeredTask, taskDirectory } from '../../shared/task-records.mjs';
-import { checkRequestedContract } from '../../shared/task-registration.mjs';
+import { checkRequestedFlow } from '../../shared/task-registration.mjs';
 import { publishNewIssue, registerCreatedIssue, verifyPublication } from './creation.mjs';
 
 // A manual number is evidence to check, never permission to edit that Issue.
 async function recoverPublication({ repository, commandContext, execute, signal }, request, pending) {
   const { storage } = commandContext;
-  const issue = pending.task.issue ?? request.contract.github?.issue?.number;
+  const issue = pending.task.issue ?? request.flow.github?.issue?.number;
   if (!issue) throw Object.assign(new Error('issue_creation_unconfirmed'), {
     workspace: { delivery: pending.task.delivery },
     details: { source: pending.source, request: pending.request },
   });
   const planned = { ...pending.task, issue };
-  checkRequestedContract(planned, request.contract);
+  checkRequestedFlow(planned, request.flow);
   taskDirectory(storage, planned);
   const connection = await repositoryConnection(repository, { execute, signal, github: true, record: planned });
   const unknown = pending.phase === 'creating';
@@ -32,7 +32,7 @@ async function recoverPublication({ repository, commandContext, execute, signal 
     saveCreatePending(storage, pending);
   }
   return registerCreatedIssue(storage, pending,
-    { ...planned, contract: JSON.parse(JSON.stringify(request.contract)) }, request.contractText);
+    { ...planned, flow: JSON.parse(JSON.stringify(request.flow)) }, request.flowText);
 }
 
 export async function publishOnly(context, request, state, pending, own) {

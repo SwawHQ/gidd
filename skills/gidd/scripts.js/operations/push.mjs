@@ -8,10 +8,10 @@ const fail = reason => { throw new Error(reason); };
 
 // A local Issue uses the native Git remote saved during workspace preparation.
 // A GitHub Issue uses the account and remote binding of the registered task.
-export async function pushTarget(context, { contract, record, workspace }, head) {
+export async function pushTarget(context, { flow, record, workspace }, head) {
   const { repository, commandContext, localId, execute, signal } = context;
-  if (workspace) return deliverLocalPush(repository, contract, commandContext, workspace, head, true, localId);
-  const destination = contract.git?.push_branch ?? record.target_branch;
+  if (workspace) return deliverLocalPush(repository, flow, commandContext, workspace, head, true, localId);
+  const destination = flow.git?.push_branch ?? record.target_branch;
   const connection = await repositoryConnection(repository, { execute, signal, record });
   await connection.push(['--no-force'], head + ':refs/heads/' + destination);
   return { pushed_branch: destination, pushed_commit: head };
@@ -31,7 +31,7 @@ export async function pushMergedTarget(context, plan, head, source, saveMerge) {
 
 export async function pushPrSource(context, task, current, head, confirm) {
   const { repository, storage, execute, signal, ancestor } = context;
-  const destination = task.contract.git?.push_branch ?? current.branch;
+  const destination = task.flow.git?.push_branch ?? current.branch;
   const contribution = task.delivery.mode === 'github-issue.pr-create';
   const followup = contribution && task.pr && !confirm;
   const connection = followup

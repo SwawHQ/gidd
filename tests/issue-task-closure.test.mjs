@@ -280,8 +280,8 @@ test('github-issue.commit-push cleanup confirms the current submodule edits and 
 test('cleanup requires fresh confirmation when workspace preparation changes removal to archival', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('publish', { title: 'Fixture', body: 'Acceptance' }, 'github-issue.commit-push');
-    const draft = await s.loadContract(file);
+    const file = s.flowFile('publish', { title: 'Fixture', body: 'Acceptance' }, 'github-issue.commit-push');
+    const draft = await s.loadFlow(file);
     write(draft.issue_path, '# Fixture\n\nAcceptance\n');
     await s.command('issue.push', [draft.task]);
     const edited = '# Fixture\n\nRevised acceptance\n';

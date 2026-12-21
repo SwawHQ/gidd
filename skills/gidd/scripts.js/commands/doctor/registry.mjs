@@ -12,7 +12,7 @@ import * as taskRemote from './checks/folder.gidd.remote.mjs';
 import * as language from './checks/config.ui.language.mjs';
 import * as onlineAccount from './checks/tool.gh.account..online.mjs';
 import * as onlineRemote from './checks/folder.git.remote..online.mjs';
-import * as taskContract from './checks/folder.gidd.contract.mjs';
+import * as taskFlow from './checks/folder.gidd.flow.mjs';
 
 // Each entry owns one ID and returns a diagnostic (or null when inapplicable).
 // Add implementations here; references/doctor.toml enables them by stable ID.
@@ -24,5 +24,5 @@ export const registry = Object.freeze([
   platform, runtime, forwardingRuntime, git, gh,
   worktree, identity, storage,
   configuration, language, remote, taskRemote,
-  taskContract, onlineAccount, onlineRemote,
+  taskFlow, onlineAccount, onlineRemote,
 ]);

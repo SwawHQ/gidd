@@ -81,7 +81,7 @@ test('dedicated remote isolates multi-push defaults and invalid dedicated settin
   } finally { s.dispose(); }
 });
 
-test('contract endpoints override Git independently and the saved contract also works without a remote', async () => {
+test('flow endpoints override Git independently and the saved flow also works without a remote', async () => {
   const s = setup();
   try {
     s.native(['remote', 'add', 'for.swaw.gidd', 'https://github.com/a/repo.git']);
@@ -95,7 +95,7 @@ test('contract endpoints override Git independently and the saved contract also 
     const binding = await resolve(git);
     assert.equal(binding.fetch.branch, 'trunk');
     assert.equal(binding.push.repository, 'https://github.com/team/repo');
-    const record = { target_branch: 'main', contract: { git }, delivery: { remote: remoteIdentity(binding) } };
+    const record = { target_branch: 'main', flow: { git }, delivery: { remote: remoteIdentity(binding) } };
     s.native(['remote', 'remove', 'for.swaw.gidd']);
     s.native(['remote', 'remove', 'origin']);
     assert.deepEqual(await verifyRemoteBinding(s.git, s.root, record), binding);
@@ -130,7 +130,7 @@ test('contributions bind the upstream Issue independently of the push repository
     assert.equal(validRemoteBinding(remote, mode), true);
     assert.equal(validRemoteBinding(remote, 'github-issue.pr-merge'), false);
     assert.equal(validRemoteBinding({ ...remote, github: remote.push.repository }), false);
-    const record = { target_branch: 'main', issue: 7, contract: { git, github: { repository } }, delivery: { mode, remote } };
+    const record = { target_branch: 'main', issue: 7, flow: { git, github: { repository } }, delivery: { mode, remote } };
     assert.equal(issueKey(record), remote.github + '/issues/7');
     assert.deepEqual(await verifyRemoteBinding(s.git, s.root, record), binding);
     const legacy = await resolveRemoteBinding(s.git, s.root, 'main', { ...git, fetch_branch: 'main' });

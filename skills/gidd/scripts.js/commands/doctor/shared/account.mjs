@@ -13,7 +13,7 @@ export async function inspectAccount(context) {
   if ((await context.run('tool.gh')).status !== 'ready') return { result: blockCheck(check(id, 'ready'), 'tool.gh'), env };
   const gh = context.bindings().bindings.gh.path;
   const cwd = context.targetExists ? context.target : undefined;
-  const source = target.account ? 'contract' : 'gh_default';
+  const source = target.account ? 'flow' : 'gh_default';
   let selected;
   try {
     // A two-component Git path alone does not identify a GitHub Enterprise

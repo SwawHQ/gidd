@@ -14,10 +14,10 @@ test('local-issue.merge respects main workspace ownership and reuses released wo
     const cli = taskCli(s.target);
     function create(mode, branch) {
       const task = cli('task.new');
-      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
-      contract.target.repository = s.target;
-      if (branch) contract.git.work_branch = branch;
-      write(task.contract_path, stringify(contract));
+      const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow', mode + '.toml'), 'utf8'));
+      flow.target.repository = s.target;
+      if (branch) flow.git.work_branch = branch;
+      write(task.flow_path, stringify(flow));
       write(task.issue_path, '# Local task\n\nVerify ownership.');
       return task;
     }
@@ -28,9 +28,9 @@ test('local-issue.merge respects main workspace ownership and reuses released wo
     }
     const first = create('local-issue.merge', 'main/feature');
     assert.equal(cli(first.task + '.workspace.prepare').details.code, 'worktree_branch_exists');
-    const contract = parse(readFileSync(first.contract_path, 'utf8'));
-    contract.git.work_branch = 'feature';
-    write(first.contract_path, stringify(contract));
+    const flow = parse(readFileSync(first.flow_path, 'utf8'));
+    flow.git.work_branch = 'feature';
+    write(first.flow_path, stringify(flow));
     const prepared = cli(first.task + '.workspace.prepare');
     assert.equal(prepared.status, 'success', JSON.stringify(prepared));
     const path = prepared.workspace.path;
@@ -75,11 +75,11 @@ test('local-issue.merge respects main workspace ownership and reuses released wo
 test('local-issue.merge cannot change a target owned by an Issue github-issue.commit-push task', async t => {
   const s = installation(t);
   try {
-    await s.prepareContract(s.contractFile('owner', { number: 1 }, 'github-issue.commit-push'));
+    await s.prepareFlow(s.flowFile('owner', { number: 1 }, 'github-issue.commit-push'));
     const cli = taskCli(s.target), task = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.merge.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Local merge\n\nProtect the occupied target.');
     const prepared = cli(task.task + '.workspace.prepare');
     assert.equal(prepared.status, 'success', JSON.stringify(prepared));
@@ -99,17 +99,17 @@ for (const method of ['merge', 'squash']) test('local-issue.merge without remote
     delete bindings.tools.gh;
     write(s.binding, JSON.stringify(bindings));
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    if (method === 'squash') Object.assign(contract.git, { merge_method: method, work_branch: 'topic/local' });
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.merge.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    if (method === 'squash') Object.assign(flow.git, { merge_method: method, work_branch: 'topic/local' });
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Local merge\n\nDeliver local work.');
     const steps = cli(id + '.steps');
     assert.equal(steps.steps?.at(-2).command, 'gidd ' + id + '.merge', JSON.stringify(steps));
     const prepared = cli(id + '.workspace.prepare');
     assert.equal(prepared.status, 'success', JSON.stringify(prepared));
     const { path, branch } = prepared.workspace;
-    assert.equal(branch, contract.git.work_branch ?? 'gidd-task-' + id);
+    assert.equal(branch, flow.git.work_branch ?? 'gidd-task-' + id);
     assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.merge');
     assert.equal(cli(id + '.steps').workspace.path, path);
     assert.equal(cli(id + '.push').details.code, 'delivery_not_applicable');
@@ -135,7 +135,7 @@ for (const method of ['merge', 'squash']) test('local-issue.merge without remote
     assert.equal(result.status, 'success', JSON.stringify(result));
     assert.equal(s.native(['branch', '--list', branch]), '');
     assert.equal(cli('worktree', path).workspace.state, 'available');
-    assert.equal(cli('task.contract.recent', 'local-issue.merge').recent[0].source, 'archive');
+    assert.equal(cli('task.flow.recent', 'local-issue.merge').recent[0].source, 'archive');
   } finally { await s.dispose(); }
 });
 
@@ -148,10 +148,10 @@ for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers 
     s.native(['remote', 'remove', 'origin']);
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
     const mode = 'local-issue.merge-push';
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    if (method === 'squash') Object.assign(contract.git, { merge_method: method, push_branch: 'review/local', credential_provider: 'native' });
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow', mode + '.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    if (method === 'squash') Object.assign(flow.git, { merge_method: method, push_branch: 'review/local', credential_provider: 'native' });
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Local requirements\n\nPublish the merged target.');
     const steps = cli(id + '.steps').steps;
     assert.deepEqual(steps.slice(-3).map(step => step.command), ['merge', 'push', 'cleanup'].map(action => 'gidd ' + id + '.' + action));
@@ -165,8 +165,8 @@ for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers 
     assert.equal(cli(id + '.issue.push').details.code, 'delivery_not_applicable');
     if (method === 'squash') {
       const other = cli('task.new');
-      const conflicting = { ...contract, git: { push_branch: 'review' } };
-      write(other.contract_path, stringify(conflicting));
+      const conflicting = { ...flow, git: { push_branch: 'review' } };
+      write(other.flow_path, stringify(conflicting));
       write(other.issue_path, '# Another task\n\nCheck branch ownership.');
       const collision = cli(other.task + '.workspace.prepare');
       assert.equal(collision.details?.code, 'delivery_push_branch_in_use', JSON.stringify(collision));
@@ -184,7 +184,7 @@ for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers 
     assert.equal(cli(id + '.cleanup').details.code, 'delivery_remote_not_delivered');
     const result = cli(id + '.push');
     assert.equal(result.pushed_commit, head, JSON.stringify(result));
-    const destination = contract.git.push_branch ?? 'main';
+    const destination = flow.git.push_branch ?? 'main';
     assert.equal(result.pushed_branch, destination);
     assert.equal(s.native(['rev-parse', destination], s.bare), head);
     assert.equal(s.native(['branch', '--list', branch], s.bare), '');
@@ -207,21 +207,21 @@ for (const method of ['merge', 'squash']) test('local-issue.merge-push delivers 
   } finally { await s.dispose(); }
 });
 
-test('a local contract supplies its own push URL and pushInsteadOf cannot redirect it', async t => {
+test('a local flow supplies its own push URL and pushInsteadOf cannot redirect it', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    contract.git.push_url = pathToFileURL(s.bare).href;
-    write(task.contract_path, stringify(contract));
-    write(task.issue_path, '# Delivery\n\nPush only to the repository in the contract.');
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit-push.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    flow.git.push_url = pathToFileURL(s.bare).href;
+    write(task.flow_path, stringify(flow));
+    write(task.issue_path, '# Delivery\n\nPush only to the repository in the flow.');
     const wrong = join(s.root, 'wrong.git').replaceAll('\\', '/');
     s.native(['init', '--bare', wrong]);
     s.native(['remote', 'remove', 'origin']);
-    s.native(['config', 'url.' + wrong + '.pushInsteadOf', contract.git.push_url]);
+    s.native(['config', 'url.' + wrong + '.pushInsteadOf', flow.git.push_url]);
     assert.equal(cli(task.task + '.workspace.prepare').status, 'success');
-    const head = s.change(s.target, 'contract only');
+    const head = s.change(s.target, 'flow only');
     assert.equal(cli(task.task + '.push').pushed_commit, head);
     assert.equal(s.native(['rev-parse', 'main'], s.bare), head);
     assert.equal(s.native(['for-each-ref'], wrong), '');
@@ -230,7 +230,7 @@ test('a local contract supplies its own push URL and pushInsteadOf cannot redire
     assert.equal(cli(task.task + '.cleanup').status, 'confirmation_required');
     for (const value of ['--mirror', 'ext::program', 'https://name:secret@host.test/team/repo']) {
       const draft = cli('task.new');
-      write(draft.contract_path, stringify({ ...contract, git: { push_url: value } }));
+      write(draft.flow_path, stringify({ ...flow, git: { push_url: value } }));
       assert.equal(cli(draft.task + '.steps').field, 'git.push_url');
     }
   } finally { await s.dispose(); }
@@ -240,9 +240,9 @@ test('local-issue.commit-push rejects a second URL rewrite before registration, 
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit-push.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Test delivery\n\nVerify the actual push destination.');
     const first = s.bare.replaceAll('\\', '/');
     const second = join(s.root, 'second.git').replaceAll('\\', '/');
@@ -279,10 +279,10 @@ test(mode + ' validates the receiving branch before registration and confirms en
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
     const prepare = (...args) => cli(id + '.workspace.prepare', ...args);
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract', mode + '.toml'), 'utf8'));
-    contract.target.repository = s.target;
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow', mode + '.toml'), 'utf8'));
+    flow.target.repository = s.target;
     write(task.issue_path, '# Publish locally\n\nCheck remote registration.');
-    write(task.contract_path, stringify(contract));
+    write(task.flow_path, stringify(flow));
     const setPush = path => s.native(['remote', 'set-url', '--push', 'origin', path]);
     const missing = join(s.root, 'missing.git');
     setPush(missing);
@@ -291,13 +291,13 @@ test(mode + ' validates the receiving branch before registration and confirms en
     setPush(s.bare);
     s.native(['push', s.bare, 'HEAD:refs/heads/review/item']);
     for (const name of ['main/feature', 'review']) {
-      contract.git.push_branch = name;
-      write(task.contract_path, stringify(contract));
+      flow.git.push_branch = name;
+      write(task.flow_path, stringify(flow));
       assert.equal(prepare().details.code, 'delivery_remote_branch_exists');
       assert.equal(cli('task').tasks[0].state, 'local');
     }
-    delete contract.git.push_branch;
-    write(task.contract_path, stringify(contract));
+    delete flow.git.push_branch;
+    write(task.flow_path, stringify(flow));
     assert.equal(prepare().status, 'success');
     const original = readFileSync(join(task.directory, 'state.json'), 'utf8');
     setPush(missing);
@@ -337,10 +337,10 @@ test('local-issue.commit-push checks the push endpoint and requires every new co
     write(s.binding, JSON.stringify(bindings));
     s.native(['remote', 'remove', 'origin']);
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    contract.git.push_branch = 'review/local';
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit-push.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    flow.git.push_branch = 'review/local';
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Local requirements\n\nPublish the change.');
     const steps = cli(id + '.steps').steps;
     assert.equal(steps.at(-2).command, 'gidd ' + id + '.push');
@@ -378,7 +378,7 @@ test('local-issue.commit-push checks the push endpoint and requires every new co
     const preview = cli(id + '.cleanup');
     assert.equal(preview.status, 'confirmation_required', JSON.stringify(preview));
     assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
-    assert.equal(cli('task.contract.recent', 'local-issue.commit-push').recent[0].source, 'archive');
+    assert.equal(cli('task.flow.recent', 'local-issue.commit-push').recent[0].source, 'archive');
   } finally { await s.dispose(); }
 });
 
@@ -391,9 +391,9 @@ test('local-issue.commit completes in a repository without remotes', async t => 
     write(s.binding, JSON.stringify(bindings));
     assert.equal(s.native(['remote']), '');
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    write(task.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Local delivery\n\nCommit the acceptance change.');
     const steps = cli(id + '.steps').steps;
     assert.ok(steps.every(step => step.authorization === 'ask'));
@@ -402,7 +402,7 @@ test('local-issue.commit completes in a repository without remotes', async t => 
     assert.equal(prepare.code, 0, JSON.stringify(prepare));
     assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.commit');
     const other = cli('task.new');
-    write(other.contract_path, readFileSync(s.contractFile('remote-task', { number: 1 })));
+    write(other.flow_path, readFileSync(s.flowFile('remote-task', { number: 1 })));
     assert.equal(cli(other.task + '.workspace.prepare').details.code, 'delivery_context_exists');
     write(join(s.target, 'tracked.txt'), 'local acceptance');
     assert.equal(readFileSync(join(s.target, 'tracked.txt'), 'utf8'), 'local acceptance');
@@ -422,14 +422,14 @@ test('local-issue.commit completes in a repository without remotes', async t => 
   } finally { await s.dispose(); }
 });
 
-test('local checkout protects its contract and permits preparation without a fast-forward', async t => {
+test('local checkout protects its flow and permits preparation without a fast-forward', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new'), id = task.task;
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    const original = stringify(contract);
-    write(task.contract_path, original);
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    const original = stringify(flow);
+    write(task.flow_path, original);
     write(task.issue_path, '# Local delivery\n\nVerify local ownership.');
     const marker = join(s.target, '.git', 'MERGE_HEAD');
     write(marker, s.initial + '\n');
@@ -437,15 +437,15 @@ test('local checkout protects its contract and permits preparation without a fas
     unlinkSync(marker);
     assert.equal(cli(id + '.workspace.prepare').code, 0);
     for (const text of ['', '[broken']) {
-      write(task.contract_path, text);
+      write(task.flow_path, text);
       for (const command of [id, id + '.steps', id + '.workspace.prepare']) {
         const error = cli(command).details;
-        assert.equal(error.problem, 'contract_hash_mismatch');
-        assert.match(error.hint, /registered_contract_text/);
+        assert.equal(error.problem, 'flow_hash_mismatch');
+        assert.match(error.hint, /registered_flow_text/);
       }
-      assert.equal(cli('task').tasks.find(row => row.task === id).state, 'invalid_contract');
+      assert.equal(cli('task').tasks.find(row => row.task === id).state, 'invalid_flow');
     }
-    write(task.contract_path, original);
+    write(task.flow_path, original);
     s.native(['switch', '-c', 'elsewhere']);
     for (const command of [id, id + '.steps']) {
       const error = cli(command).details;
@@ -454,12 +454,12 @@ test('local checkout protects its contract and permits preparation without a fas
     }
     s.native(['switch', 'main']);
     assert.equal(cli(id).code, 0);
-    write(task.contract_path, original + '\n# edited');
+    write(task.flow_path, original + '\n# edited');
     const failure = cli(id + '.cleanup');
-    assert.equal(failure.details.problem, 'contract_hash_mismatch');
-    assert.match(failure.details.hint, /registered_contract_text/);
-    write(task.contract_path, JSON.parse(readFileSync(join(task.directory, 'state.json'))).registered_contract_text);
-    assert.equal(readFileSync(task.contract_path, 'utf8'), original);
+    assert.equal(failure.details.problem, 'flow_hash_mismatch');
+    assert.match(failure.details.hint, /registered_flow_text/);
+    write(task.flow_path, JSON.parse(readFileSync(join(task.directory, 'state.json'))).registered_flow_text);
+    assert.equal(readFileSync(task.flow_path, 'utf8'), original);
     assert.equal((await s.invoke('workspace', [2])).status, 'success');
     const ahead = s.advanceRemote();
     await assert.rejects(s.invoke('workspace', [8]), /delivery_context_exists/);
@@ -482,9 +482,9 @@ for (const action of ['merge', 'target-sync']) test(action + ' respects local ow
     const cli = taskCli(s.target);
     const acquire = () => {
       const task = cli('task.new');
-      const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
-      contract.target.repository = s.target;
-      write(task.contract_path, stringify(contract));
+      const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit.toml'), 'utf8'));
+      flow.target.repository = s.target;
+      write(task.flow_path, stringify(flow));
       write(task.issue_path, '# Local task\n\nKeep the main checkout stable.');
       assert.equal(cli(task.task + '.workspace.prepare').code, 0);
       return task.task;
@@ -510,13 +510,13 @@ test('local workspace cleanup archives issue.md and notes even when excluded fro
     s.native(['remote', 'remove', 'origin']);
     const cli = taskCli(s.target);
     const archive = join(s.target + '.gidd', 'archive');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    const text = stringify(contract);
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    const text = stringify(flow);
     const expected = [];
     for (const reference of ['include', 'exclude']) {
       const task = cli('task.new'), id = task.task;
-      write(task.contract_path, text);
+      write(task.flow_path, text);
       const issue = '\uFEFF# Local task ' + id + '\r\n\r\nVerify the archive.\r\n';
       write(task.issue_path, issue);
       assert.equal(cli(id + '.workspace.prepare').code, 0);
@@ -531,20 +531,20 @@ test('local workspace cleanup archives issue.md and notes even when excluded fro
       const entries = fs.readdirSync(archive).filter(name => name.startsWith(id + '-'));
       assert.equal(entries.length, 1);
       const archived = join(archive, entries[0]);
-      assert.deepEqual(fs.readdirSync(archived).sort(), ['contract.toml', 'issue.md', 'notes.json', 'state.json']);
+      assert.deepEqual(fs.readdirSync(archived).sort(), ['flow.toml', 'issue.md', 'notes.json', 'state.json']);
       const path = join(archived, 'issue.md');
       assert.equal(readFileSync(path, 'utf8'), issue);
       if (reference === 'include') expected.push({ task: id, source: 'archive', title: 'Local task ' + id, path });
-      assert.equal(readFileSync(join(archived, 'contract.toml'), 'utf8'), text);
+      assert.equal(readFileSync(join(archived, 'flow.toml'), 'utf8'), text);
       assert.equal(readFileSync(join(archived, 'notes.json'), 'utf8'), notes);
       assert.deepEqual(JSON.parse(readFileSync(join(archived, 'state.json'))), {
-        reference, contract_sha256: createHash('sha256').update(text).digest('hex'),
+        reference, flow_sha256: createHash('sha256').update(text).digest('hex'),
       });
-      const matches = cli('task.contract.recent', 'local-issue.commit').recent.filter(row => row.task === id);
-      assert.deepEqual(matches, reference === 'include' ? [{ task: id, source: 'archive', path: join(archived, 'contract.toml') }] : []);
+      const matches = cli('task.flow.recent', 'local-issue.commit').recent.filter(row => row.task === id);
+      assert.deepEqual(matches, reference === 'include' ? [{ task: id, source: 'archive', path: join(archived, 'flow.toml') }] : []);
     }
     const next = cli('task.new');
-    write(next.contract_path, text);
+    write(next.flow_path, text);
     assert.deepEqual(cli(next.task + '.issue.helper').recent, expected);
   } finally { await s.dispose(); }
 });
@@ -564,7 +564,7 @@ test('cleanup removes only reviewed local task files', async t => {
     const changed = cleanup('--confirm', preview.next.split(' ').at(-1));
     assert.equal(changed.status, 'confirmation_required');
     assert.notEqual(changed.next, preview.next);
-    write(draft.contract_path, 'incomplete');
+    write(draft.flow_path, 'incomplete');
     const current = cleanup('--confirm', changed.next.split(' ').at(-1));
     assert.equal(current.status, 'confirmation_required');
     const extra = join(draft.directory, 'work.txt');
@@ -581,16 +581,16 @@ test('cleanup removes only reviewed local task files', async t => {
   } finally { await s.dispose(); }
 });
 
-test('local contract accepts a Windows push path with spaces', async t => {
+test('local flow accepts a Windows push path with spaces', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), task = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit-push.toml'), 'utf8'));
-    contract.target.repository = s.target;
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit-push.toml'), 'utf8'));
+    flow.target.repository = s.target;
     const destination = join(s.root, 'remote with spaces.git');
     s.native(['init', '--bare', destination]);
-    contract.git.push_url = destination;
-    write(task.contract_path, stringify(contract));
+    flow.git.push_url = destination;
+    write(task.flow_path, stringify(flow));
     write(task.issue_path, '# Delivery\n\nPush to a Windows path.');
     assert.equal(cli(task.task + '.workspace.prepare').status, 'success');
     const head = s.change(s.target, 'Windows path');

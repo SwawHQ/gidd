@@ -7,7 +7,7 @@ import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
 
 function replacementPaths(directory, task, replaces) {
-  return { task, replaces, directory, contract_path: join(directory, 'contract.toml'), issue_path: join(directory, 'issue.md') };
+  return { task, replaces, directory, flow_path: join(directory, 'flow.toml'), issue_path: join(directory, 'issue.md') };
 }
 
 export function pendingReplacements(storage) {

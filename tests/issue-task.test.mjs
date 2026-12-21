@@ -1,4 +1,4 @@
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { test } from 'node:test';
 import { repositoryCommandContext } from '../skills/gidd/scripts.js/shared/repository-command.mjs';
@@ -74,17 +74,16 @@ test('task fixture cancels active commands and waits before deleting their files
   }
 });
 
-test('task records require delivery and reject the retired field', () => {
-  const contract = fixtureContract('D:/repo');
-  const task = { schema: 'gidd.task/v1', issue: 7, target_branch: 'main', contract, github_account: 'Fixture',
+test('task records require flow and delivery and reject unknown fields', () => {
+  const flow = fixtureFlow('D:/repo');
+  const task = { schema: 'gidd.task/v1', issue: 7, target_branch: 'main', flow, github_account: 'Fixture',
     delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
       push: { repository: 'https://github.com/test/repo' } } } };
   assert.equal(validTask(task), true);
-  const { contract: savedContract, ...withoutContract } = task;
-  assert.equal(validTask({ ...withoutContract, flow: savedContract }), false);
-  assert.equal(validTask({ ...task, flow: savedContract }), false);
-  assert.equal(validTask({ ...withoutContract, spec: savedContract }), false);
-  assert.equal(validTask({ ...task, spec: savedContract }), false);
+  const { flow: savedFlow, ...withoutFlow } = task;
+  assert.equal(validTask(withoutFlow), false);
+  assert.equal(validTask({ ...withoutFlow, spec: savedFlow }), false);
+  assert.equal(validTask({ ...task, spec: savedFlow }), false);
   const { delivery, ...fields } = task;
   assert.equal(validTask({ ...fields, workflow: delivery }), false);
   assert.equal(validTask({ ...task, workflow: delivery }), false);
@@ -95,11 +94,11 @@ test('a named task uses the caller gh configuration and ignores environment toke
   try {
     process.env.GH_CONFIG_DIR = join(s.root, 'caller gh');
     process.env.GITHUB_TOKEN = 'ignored-token';
-    const file = join(s.root, 'named', 'contract.toml');
-    const contract = fixtureContract(s.target, 'github-issue.merge-push', { number: 8 });
-    contract.github.account = 'Tester';
-    write(file, stringify(contract));
-    const prepared = await s.prepareContract(file);
+    const file = join(s.root, 'named', 'flow.toml');
+    const flow = fixtureFlow(s.target, 'github-issue.merge-push', { number: 8 });
+    flow.github.account = 'Tester';
+    write(file, stringify(flow));
+    const prepared = await s.prepareFlow(file);
     const state = join(s.target + '.gidd', 'tasks', s.taskId(8), 'state.json'), before = readFileSync(state, 'utf8');
     assert.equal(prepared.github_account, 'tester');
     assert.doesNotMatch(before, /fixture-token|ignored-token/);
@@ -126,7 +125,7 @@ test('gh HTTPS transports reuse only the verified caller token for the selected 
       ['github.example.test', 'GH_ENTERPRISE_TOKEN', 'caller-enterprise']]) {
       const repository = 'https://' + host + '/test/repo';
       s.native(['remote', 'set-url', 'origin', repository + '.git']);
-      const record = { contract: { git: { credential_provider: 'gh' } }, github_account: 'Tester',
+      const record = { flow: { git: { credential_provider: 'gh' } }, github_account: 'Tester',
         target_branch: 'main', delivery: { remote: { fetch: { repository, branch: 'main' }, push: { repository } } } };
       let verified = false, filled = false;
       s.control.intercept = async (exe, args, { env }) => {
@@ -337,7 +336,7 @@ test('new workspaces reject closed Issues, detached targets and duplicate bindin
     assert.throws(() => parseIssueTaskArguments('1', ['--policy']), /invalid_arguments/);
     await assert.rejects(s.invoke('status', ['1']), /task_required/);
     s.native(['checkout', '--detach']);
-    await assert.rejects(s.command('workspace', ['1']), /task_contract_invalid/);
+    await assert.rejects(s.command('workspace', ['1']), /task_flow_invalid/);
     s.native(['checkout', 'main']);
     s.native(['branch', 'gidd-issue-2']);
     await assert.rejects(s.command('workspace', ['2']), /worktree_branch_exists/);

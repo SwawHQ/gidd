@@ -5,21 +5,21 @@ import { existsSync, unlinkSync } from 'node:fs';
 import { test } from 'node:test';
 import { assert, join, readFileSync, write, ok } from './support/helpers.mjs';
 import { installation, taskCli } from './support/issue-task.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 
 async function issuePullDraft(s, mode = 'github-issue.commit-push', authorization = 'auto') {
-  const contract = fixtureContract(s.target, mode, { number: 1 }, 'pull');
-  Object.assign(contract.steps[0], { authorization, before: 'Check the Issue number' });
+  const flow = fixtureFlow(s.target, mode, { number: 1 }, 'pull');
+  Object.assign(flow.steps[0], { authorization, before: 'Check the Issue number' });
   const file = join(s.root, 'pull.toml');
-  write(file, stringify(contract));
-  const draft = await s.loadContract(file);
-  return { ...draft, steps: contract.steps };
+  write(file, stringify(flow));
+  const draft = await s.loadFlow(file);
+  return { ...draft, steps: flow.steps };
 }
 
 function switchToPull(draft) {
-  const { target, github } = parse(readFileSync(draft.contract_path, 'utf8'));
-  const contract = fixtureContract(target.repository, 'github-issue.commit-push', github.issue, 'pull');
-  write(draft.contract_path, stringify(contract));
+  const { target, github } = parse(readFileSync(draft.flow_path, 'utf8'));
+  const flow = fixtureFlow(target.repository, 'github-issue.commit-push', github.issue, 'pull');
+  write(draft.flow_path, stringify(flow));
 }
 
 test('a pulled Issue binds the number and repository before registration or authentication', async t => {
@@ -30,21 +30,21 @@ test('a pulled Issue binds the number and repository before registration or auth
     const diagnose = () => cli(draft.task + '.doctor', '--offline');
     assert.equal((await s.invoke('issue.pull', [draft.task])).issue_sync.status, 'pulled');
     const state = join(draft.directory, 'state.json'), before = readFileSync(state);
-    const original = readFileSync(draft.contract_path, 'utf8');
+    const original = readFileSync(draft.flow_path, 'utf8');
     const changed = parse(original);
     changed.git.push_url = 'https://github.com/test/other.git';
-    write(draft.contract_path, stringify(changed));
+    write(draft.flow_path, stringify(changed));
     s.control.calls.length = 0;
     for (const action of ['issue.check', 'steps'])
       await assert.rejects(s.invoke(action, [draft.task]), /issue_binding_mismatch/);
     changed.git.push_url = 'git@github.com:Test/Repo.git';
-    write(draft.contract_path, stringify(changed));
+    write(draft.flow_path, stringify(changed));
     assert.equal((await s.invoke('issue.check', [draft.task])).issue_sync.local_changed, false);
     assert.ok(!s.control.calls.some(args => ['auth', 'api'].includes(args[0]) || args.includes('ls-remote')));
     delete changed.git.push_url;
     changed.github.issue.number = 2;
     for (const field of ['number', 'repository']) {
-      write(draft.contract_path, field === 'number' ? stringify(changed) : original);
+      write(draft.flow_path, field === 'number' ? stringify(changed) : original);
       if (field === 'repository') s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
       s.control.calls.length = 0;
       const report = diagnose();
@@ -67,16 +67,16 @@ test('issue_pull template guides the user to fill in the Issue number before the
   try {
     const cli = taskCli(s.target);
     const draft = cli('task.new');
-    const template = join(cli('task.contract.helper').contract_template_directory, 'github-issue.pull.pr-merge.toml');
+    const template = join(cli('task.flow.helper').flow_template_directory, 'github-issue.pull.pr-merge.toml');
     const source = readFileSync(template, 'utf8').replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
-    write(draft.contract_path, source);
+    write(draft.flow_path, source);
     const unbound = cli(draft.task + '.steps');
-    assert.equal(unbound.phase, 'configure_contract');
-    assert.equal(unbound.field, 'contract.github.issue.number');
+    assert.equal(unbound.phase, 'configure_flow');
+    assert.equal(unbound.field, 'flow.github.issue.number');
     assert.match(unbound.hint, /github\.issue\.number/);
     assert.equal(unbound.next, undefined);
     assert.doesNotMatch(unbound.hint, /\.issue\.pull/);
-    write(draft.contract_path, source.replace('# issue.number = 123', 'issue.number = 7'));
+    write(draft.flow_path, source.replace('# issue.number = 123', 'issue.number = 7'));
     const bound = cli(draft.task + '.steps');
     assert.deepEqual(bound.issue_sync, { status: 'unverified', number: 7 });
     assert.equal(bound.steps[0].command, 'gidd ' + draft.task + '.issue.pull');
@@ -88,10 +88,10 @@ test('issue_pull template guides the user to fill in the Issue number before the
   } finally { await s.dispose(); }
 });
 
-test('issue_pull checks a registered contract before suggesting a first pull', async t => {
+test('issue_pull checks a registered flow before suggesting a first pull', async t => {
   const s = installation(t);
   try {
-    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const draft = await s.loadFlow(s.flowFile('linked', { number: 1 }, 'github-issue.commit-push'));
     const invoke = action => s.invoke(action, [draft.task]);
     await invoke('workspace.prepare');
     const stateFile = join(draft.directory, 'state.json');
@@ -101,7 +101,7 @@ test('issue_pull checks a registered contract before suggesting a first pull', a
     for (const action of ['workspace.prepare', 'issue.pull']) {
       await assert.rejects(invoke(action), error => {
         assert.equal(error.message, 'task_invalid');
-        assert.equal(error.details.problem, 'contract_hash_mismatch');
+        assert.equal(error.details.problem, 'flow_hash_mismatch');
         assert.equal(error.details.next, undefined);
         return true;
       });
@@ -109,15 +109,15 @@ test('issue_pull checks a registered contract before suggesting a first pull', a
     assert.ok(!s.control.calls.some(args => args.includes('api')));
     assert.deepEqual(readFileSync(stateFile), state);
     assert.deepEqual(readFileSync(draft.issue_path), copy);
-    write(draft.contract_path, JSON.parse(state).registered_contract_text);
+    write(draft.flow_path, JSON.parse(state).registered_flow_text);
     assert.equal((await invoke('workspace.prepare')).workspace.path, s.target);
   } finally { await s.dispose(); }
 });
 
-test('issue_pull requires an explicit first pull after a publish contract synchronized identical copies', async t => {
+test('issue_pull requires an explicit first pull after a publish flow synchronized identical copies', async t => {
   const s = installation(t);
   try {
-    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const draft = await s.loadFlow(s.flowFile('linked', { number: 1 }, 'github-issue.commit-push'));
     const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
     const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
     assert.equal((await invoke('issue.compare', '--sync')).issue_sync.status, 'synchronized');
@@ -235,7 +235,7 @@ test('issue_pull lists steps locally and requires a current baseline to prepare 
 test('publish protects the last good Issue copy and allows confirmed repair of an empty remote body', async t => {
   const s = installation(t);
   try {
-    const draft = await s.loadContract(s.contractFile('linked', { number: 1 }, 'github-issue.commit-push'));
+    const draft = await s.loadFlow(s.flowFile('linked', { number: 1 }, 'github-issue.commit-push'));
     const invoke = (action, ...args) => s.invoke(action, [draft.task, ...args]);
     const remote = s.control.issues.get(1), original = remote.body;
     const missingBody = { message: 'issue_body_required', details: { url: remote.html_url } };

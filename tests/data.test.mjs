@@ -1,5 +1,5 @@
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { test } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { renameSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -79,10 +79,10 @@ test('doctor distinguishes pending Issue creation, uncertain remote outcome and 
   const s = installation();
   try {
     await s.init();
-    const storage = { path: s.data }, source = join(s.root, 'draft.md'), contract = fixtureContract(s.target);
+    const storage = { path: s.data }, source = join(s.root, 'draft.md'), flow = fixtureFlow(s.target);
     write(source, '# Create\nAcceptance');
     const pending = newCreatePending(source, createHash('sha256').update(readFileSync(source)).digest('hex'), {
-      schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
+      schema: 'gidd.task/v1', target_branch: 'main', flow, github_account: 'tester',
       delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     }, readFileSync(source, 'utf8'), {
@@ -106,16 +106,16 @@ test('doctor reports incomplete task registration and target preparation without
   const s = installation();
   try {
     await s.init();
-    const contract = fixtureContract(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, 'tasks/042/state.json');
-    const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', contract, github_account: 'tester',
+    const flow = fixtureFlow(s.target), start = s.native(['rev-parse', 'main']), path = join(s.data, 'tasks/042/state.json');
+    const task = { schema: 'gidd.task/v1', issue: 42, target_branch: 'main', flow, github_account: 'tester',
       registration: { id: randomUUID(), complete: false }, preparation: { start_commit: start, previous_commit: start },
       delivery: { mode: 'github-issue.commit-push', remote: { fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
         push: { repository: 'https://github.com/test/repo' } } },
     };
-    const toml = stringify(contract);
-    write(join(s.data, 'tasks/042/contract.toml'), toml);
-    delete task.contract;
-    task.contract_sha256 = createHash('sha256').update(toml).digest('hex');
+    const toml = stringify(flow);
+    write(join(s.data, 'tasks/042/flow.toml'), toml);
+    delete task.flow;
+    task.flow_sha256 = createHash('sha256').update(toml).digest('hex');
     write(path, JSON.stringify(task));
     const before = snapshot(s.root), report = await s.check();
     assert.ok(hasIssue(report, 'task_registration_pending', path));

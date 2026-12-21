@@ -9,72 +9,72 @@ import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write, run, ok, shell } from './support/helpers.mjs';
 import { discardReplacement, pendingReplacements, recoverReplacements } from '../skills/gidd/scripts.js/shared/task-replacements.mjs';
 import { installation, taskCli } from './support/issue-task.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { readTask, readTasks } from '../skills/gidd/scripts.js/shared/task-records.mjs';
-import { contractHelper, recentContracts } from '../skills/gidd/scripts.js/operations/contract-helper.mjs';
+import { flowHelper, recentFlows } from '../skills/gidd/scripts.js/operations/flow-helper.mjs';
 import { issueHelper } from '../skills/gidd/scripts.js/operations/issue/helper.mjs';
 
-test('contract catalog selects only the requested template across mixed task histories', () => {
+test('flow catalog selects only the requested template across mixed task histories', () => {
   const f = fixture();
   try {
-    const { templates, contract_template_directory: root } = contractHelper();
+    const { templates, flow_template_directory: root } = flowHelper();
     const files = fs.readdirSync(root).filter(file => file.endsWith('.toml')).sort();
     assert.deepEqual(templates.map(item => item.name + '.toml').sort(), files);
     const ids = templates.map(({ name }, index) => {
       const task = String(index + 1).padStart(3, '0');
-      const contract = parse(readFileSync(join(root, name + '.toml'), 'utf8'));
-      if (contract.steps[0].action === 'issue_pull') contract.github.issue = { number: 7 };
-      contract.steps[0].authorization = 'auto';
-      contract.steps[0].before = 'Check scope';
-      const path = join(f.root, 'tasks', task, 'contract.toml');
-      write(path, stringify(contract));
+      const flow = parse(readFileSync(join(root, name + '.toml'), 'utf8'));
+      if (flow.steps[0].action === 'issue_pull') flow.github.issue = { number: 7 };
+      flow.steps[0].authorization = 'auto';
+      flow.steps[0].before = 'Check scope';
+      const path = join(f.root, 'tasks', task, 'flow.toml');
+      write(path, stringify(flow));
       fs.utimesSync(path, 1700000000, 1700000000 + index);
       return task;
     });
     for (const [index, { name }] of templates.entries()) {
-      const { recent, total } = recentContracts({ path: f.root }, name);
+      const { recent, total } = recentFlows({ path: f.root }, name);
       assert.equal(total, 1);
       assert.deepEqual(recent.map(item => item.task), [ids[index]], name);
     }
     write(join(f.root, 'tasks', ids.at(-1), 'state.json'), JSON.stringify({ reference: 'exclude' }));
-    write(join(f.root, 'tasks', '099', 'contract.toml'), 'invalid');
-    const all = recentContracts({ path: f.root });
+    write(join(f.root, 'tasks', '099', 'flow.toml'), 'invalid');
+    const all = recentFlows({ path: f.root });
     assert.equal(all.total, ids.length - 1);
     assert.deepEqual(all.recent.map(item => item.task), ids.slice(-4, -1).reverse());
     assert.deepEqual(all.recent.map(item => item.template), templates.slice(-4, -1).reverse().map(item => item.name));
   } finally { f.dispose(); }
 });
 
-test('recent contracts skip linked state and contract files even beyond the three displayed results', () => {
+test('recent flows skip linked state and flow files even beyond the three displayed results', () => {
   const f = fixture();
   try {
-    const contract = stringify(fixtureContract('D:/temp/repo', 'local-issue.commit', {}));
+    const flow = stringify(fixtureFlow('D:/temp/repo', 'local-issue.commit', {}));
     const directory = id => join(f.root, 'tasks', id);
     const linkedState = join(directory('001'), 'state.json');
-    const older = join(directory('001'), 'contract.toml');
-    write(older, contract);
+    const older = join(directory('001'), 'flow.toml');
+    write(older, flow);
     fs.utimesSync(older, 1600000000, 1600000000);
     for (const id of ['002', '003', '004']) {
-      const path = join(directory(id), 'contract.toml');
-      write(path, contract);
+      const path = join(directory(id), 'flow.toml');
+      write(path, flow);
       fs.utimesSync(path, 1700000000, 1700000000 + Number(id));
     }
     fs.symlinkSync(directory('002'), linkedState, 'junction');
     const archive = join(f.root, 'archive', '005-1500000000000-00000000-0000-0000-0000-000000000005');
     fs.mkdirSync(archive, { recursive: true });
-    const linkedContract = join(archive, 'contract.toml');
-    fs.symlinkSync(directory('002'), linkedContract, 'junction');
+    const linkedFlow = join(archive, 'flow.toml');
+    fs.symlinkSync(directory('002'), linkedFlow, 'junction');
     for (const template of [undefined, 'local-issue.commit']) {
-      const result = recentContracts({ path: f.root }, template);
+      const result = recentFlows({ path: f.root }, template);
       assert.equal(result.total, 3);
       assert.deepEqual(result.recent.map(item => item.task), ['004', '003', '002']);
       assert.deepEqual(result.reference_warnings, [
         { task: '001', path: linkedState, code: 'reparse_path' },
-        { task: '005', path: linkedContract, code: 'reparse_path' },
+        { task: '005', path: linkedFlow, code: 'reparse_path' },
       ]);
     }
     assert.ok(fs.lstatSync(linkedState).isSymbolicLink());
-    assert.ok(fs.lstatSync(linkedContract).isSymbolicLink());
+    assert.ok(fs.lstatSync(linkedFlow).isSymbolicLink());
   } finally { f.dispose(); }
 });
 
@@ -83,16 +83,16 @@ test('issue.helper lists up to three eligible documents by issue edit time for t
   try {
     const cli = taskCli(s.target);
     assert.equal(cli('lang.set', 'en').code, 0);
-    const draft = await s.loadContract(s.contractFile('local', {}, 'local-issue.commit'));
+    const draft = await s.loadFlow(s.flowFile('local', {}, 'local-issue.commit'));
     const initial = readFileSync(draft.issue_path, 'utf8');
     write(draft.issue_path, '# Current task\n\nMust not appear.');
     const root = dirname(draft.directory);
     const candidates = ['002', '003', '004', '005', '006', '007', '008', '009', '010'];
     for (const task of candidates) {
-      const contract = fixtureContract(s.target, task === '007' ? 'local-issue.merge' : 'local-issue.commit', {});
-      contract.steps[0].authorization = 'auto';
+      const flow = fixtureFlow(s.target, task === '007' ? 'local-issue.merge' : 'local-issue.commit', {});
+      flow.steps[0].authorization = 'auto';
       const directory = join(root, task);
-      write(join(directory, 'contract.toml'), stringify(contract));
+      write(join(directory, 'flow.toml'), stringify(flow));
       const issue = join(directory, 'issue.md');
       write(issue, task === '008' ? initial : task === '009' ? '# No body' : '# Task ' + task + '\n\nExample body');
       fs.utimesSync(issue, 1700000000, 1700000000 + Number(task));
@@ -123,14 +123,14 @@ test('issue.helper merges local and archived references before applying the thre
   const f = fixture();
   try {
     const storage = { path: f.root };
-    const contract = fixtureContract(f.root, 'local-issue.commit');
+    const flow = fixtureFlow(f.root, 'local-issue.commit');
     const current = join(f.root, 'tasks', '001');
-    const lookup = name => issueHelper(storage, current, contract, name);
+    const lookup = name => issueHelper(storage, current, flow, name);
     const saved = (id, time, mode = 'local-issue.commit') => {
       const dir = join(f.root, 'archive', id + '-' + time + '-01234567-89ab-4def-8012-3456789abcde');
-      const text = stringify(fixtureContract(f.root, mode));
-      write(join(dir, 'contract.toml'), text);
-      write(join(dir, 'state.json'), JSON.stringify({ contract_sha256: createHash('sha256').update(text).digest('hex') }));
+      const text = stringify(fixtureFlow(f.root, mode));
+      write(join(dir, 'flow.toml'), text);
+      write(join(dir, 'state.json'), JSON.stringify({ flow_sha256: createHash('sha256').update(text).digest('hex') }));
       return dir;
     };
     const document = (dir, title) => {
@@ -141,14 +141,14 @@ test('issue.helper merges local and archived references before applying the thre
     };
     for (const id of ['002', '003', '004']) {
       const dir = join(f.root, 'tasks', id);
-      write(join(dir, 'contract.toml'), stringify(contract));
+      write(join(dir, 'flow.toml'), stringify(flow));
       fs.utimesSync(document(dir, id), 1600000000, 1600000000 + Number(id));
     }
     const archived = document(saved('005', 1600000003500), 'Older edit');
     saved('006', 1700000000000); // No issue.md.
     const changed = saved('007', 1700000000001);
-    document(changed, 'Invalid contract hash');
-    write(join(changed, 'contract.toml'), stringify(contract) + '\n# edited');
+    document(changed, 'Invalid flow hash');
+    write(join(changed, 'flow.toml'), stringify(flow) + '\n# edited');
     const excluded = saved('008', 1700000000002);
     document(excluded, 'Excluded');
     const state = join(excluded, 'state.json');
@@ -170,20 +170,20 @@ test('first steps follows English language setting and first workspace reports c
     const cli = taskCli(s.target);
     assert.equal(cli('lang.set', 'en').code, 0);
     const draft = cli('task.new'), steps = cli(draft.task + '.steps');
-    const helper = cli('task.contract.helper');
+    const helper = cli('task.flow.helper');
     assert.equal(Object.hasOwn(helper, 'hint'), false);
     assert.ok(helper.templates.every(item => item.description && !/[\u3400-\u9fff]/.test(item.description)));
-    assert.equal(cli('task.contract.recent', 'local-issue.commit').hint,
-      'To exclude this contract from future task references, run gidd <task-id>.ref exclude.');
+    assert.equal(cli('task.flow.recent', 'local-issue.commit').hint,
+      'To exclude this flow from future task references, run gidd <task-id>.ref exclude.');
     assert.equal(draft.hint, undefined);
-    assert.match(cli('task.contract.recent').hint, /0.*3.*gidd task\.contract\.recent <name>.*ref exclude/);
-    assert.match(steps.hint, /Run gidd task\.contract\.helper.*gidd task\.contract\.recent <name>.*Confirm.*ask or auto.*contract_path.*rerun gidd 001\.steps/);
-    assert.equal(steps.next, 'gidd task.contract.helper');
+    assert.match(cli('task.flow.recent').hint, /0.*3.*gidd task\.flow\.recent <name>.*ref exclude/);
+    assert.match(steps.hint, /Run gidd task\.flow\.helper.*gidd task\.flow\.recent <name>.*Confirm.*ask or auto.*flow_path.*rerun gidd 001\.steps/);
+    assert.equal(steps.next, 'gidd task.flow.helper');
     assert.equal(steps.helper, undefined);
     assert.equal(steps.issue_format, undefined);
     assert.doesNotMatch(steps.hint, /\.note/);
     assert.doesNotMatch(steps.hint, /[\u3400-\u9fff]/);
-    write(draft.contract_path, readFileSync(s.contractFile('linked', { number: 1 })));
+    write(draft.flow_path, readFileSync(s.flowFile('linked', { number: 1 })));
     const ready = cli(draft.task + '.steps');
     assert.equal(ready.hint, 'issue.md is still the initial template. Complete it first.');
     assert.equal(ready.steps[0].authorization, 'ask');
@@ -207,15 +207,15 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
   const s = installation(t);
   try {
     assert.equal(taskCli(s.target)('lang.set', 'zh').code, 0);
-    const draft = await s.loadContract(s.contractFile('local', {}, 'local-issue.commit'));
+    const draft = await s.loadFlow(s.flowFile('local', {}, 'local-issue.commit'));
     const read = () => s.invoke('steps', [draft.task]);
-    const local = parse(readFileSync(draft.contract_path, 'utf8'));
-    unlinkSync(draft.contract_path);
-    assert.equal((await read()).next, 'gidd task.contract.helper');
-    assert.equal(existsSync(draft.contract_path), false);
+    const local = parse(readFileSync(draft.flow_path, 'utf8'));
+    unlinkSync(draft.flow_path);
+    assert.equal((await read()).next, 'gidd task.flow.helper');
+    assert.equal(existsSync(draft.flow_path), false);
 
     Object.assign(local.steps[0], { before: 'Check the brief', authorization: 'auto' });
-    write(draft.contract_path, stringify(local));
+    write(draft.flow_path, stringify(local));
     const check = () => s.invoke('issue.check', [draft.task]);
     const initial = await read();
     assert.equal(initial.issue_format, undefined);
@@ -240,11 +240,11 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     assert.match(partial.hint, /issue_write.*issue_confirm/);
     assert.equal(partial.next, undefined);
 
-    const pull = fixtureContract(s.target, 'github-issue.pr-merge', { number: 7 }, 'pull');
+    const pull = fixtureFlow(s.target, 'github-issue.pr-merge', { number: 7 }, 'pull');
     pull.github.account = 'Example';
     pull.git.credential_provider = 'gh';
     pull.steps[0].before = 'Verify the Issue number';
-    write(draft.contract_path, stringify(pull));
+    write(draft.flow_path, stringify(pull));
     const text = '# Draft\n\nKeep this change.';
     write(draft.issue_path, text);
     const filled = await read();
@@ -252,7 +252,7 @@ test('steps distinguishes missing inputs, manual checks and an unverified pull w
     assert.equal(offline.format.template, false);
     assert.equal(offline.hint, filled.hint);
     assert.deepEqual(offline.issue_sync, { status: 'unverified', number: 7 });
-    assert.deepEqual(filled.github, { source: 'contract', account: 'Example', hint: filled.github.hint });
+    assert.deepEqual(filled.github, { source: 'flow', account: 'Example', hint: filled.github.hint });
     assert.match(filled.github.hint, /gidd 001\.doctor.*核验.*登录.*gidd 001\.gh\.auth/);
     assert.deepEqual(filled.git, { credential_provider: 'gh' });
     assert.match(filled.hint, /issue_pull.*before.*ask.*gidd 001\.issue\.pull/);
@@ -276,8 +276,8 @@ test('Issue templates with LF or CRLF cannot be published', async t => {
   try {
     const cli = taskCli(s.target), draft = cli('task.new');
     assert.equal(cli('lang.set', 'zh').code, 0);
-    const contract = s.contractFile('template', { title: 'New', body: 'Acceptance' });
-    write(draft.contract_path, readFileSync(contract));
+    const flow = s.flowFile('template', { title: 'New', body: 'Acceptance' });
+    write(draft.flow_path, readFileSync(flow));
     const template = readFileSync(draft.issue_path, 'utf8').replaceAll('\r\n', '\n');
     for (const newline of ['\r\n', '\n']) for (const prefix of ['', '\uFEFF']) {
       write(draft.issue_path, prefix + template.replaceAll('\n', newline));
@@ -286,8 +286,8 @@ test('Issue templates with LF or CRLF cannot be published', async t => {
       assert.equal(plan.hint, 'issue.md 仍是初始模板，应优先完善。');
       await assert.rejects(s.invoke('issue.push', [draft.task]), /draft_issue_invalid/);
     }
-    const linked = s.contractFile('linked', { number: 7 });
-    write(draft.contract_path, readFileSync(linked));
+    const linked = s.flowFile('linked', { number: 7 });
+    write(draft.flow_path, readFileSync(linked));
     await assert.rejects(s.invoke('issue.push', [draft.task]), /draft_issue_invalid/);
     assert.ok(!s.control.calls.some(args => args.includes('POST') || args.includes('PATCH')));
     assert.equal((await s.invoke('issue.compare', [draft.task, '--sync'])).issue_sync.status, 'synchronized');
@@ -298,7 +298,7 @@ test('a UTF-8 BOM does not change the published Issue or its sync status', async
   const s = installation(t);
   try {
     const cli = taskCli(s.target), draft = cli('task.new');
-    write(draft.contract_path, readFileSync(s.contractFile('bom', { title: 'Title', body: 'Acceptance' })));
+    write(draft.flow_path, readFileSync(s.flowFile('bom', { title: 'Title', body: 'Acceptance' })));
     const text = '\uFEFF# Title\r\n\r\nAcceptance';
     write(draft.issue_path, text);
     assert.equal(cli(draft.task + '.issue.check').format.title, 'Title');
@@ -315,27 +315,27 @@ test('numbered task queries isolate invalid sibling state while Issue binding fa
   const s = installation(t);
   try {
     const cli = taskCli(s.target);
-    const healthy = await s.loadContract(s.contractFile('healthy', { title: 'Healthy', body: 'Acceptance' }));
+    const healthy = await s.loadFlow(s.flowFile('healthy', { title: 'Healthy', body: 'Acceptance' }));
     write(healthy.issue_path, '# Healthy\n\nAcceptance');
     const published = await s.invoke('issue.push', [healthy.task]);
     const sibling = cli('task.new');
-    write(sibling.contract_path, readFileSync(s.contractFile('sibling', { title: 'Sibling', body: 'Acceptance' })));
+    write(sibling.flow_path, readFileSync(s.flowFile('sibling', { title: 'Sibling', body: 'Acceptance' })));
     write(sibling.issue_path, '# Sibling\n\nAcceptance');
     await s.invoke('issue.push', [sibling.task]);
     await s.invoke('workspace.prepare', [healthy.task]);
-    const other = await s.loadContract(s.contractFile('other', { number: published.issue.number }));
+    const other = await s.loadFlow(s.flowFile('other', { number: published.issue.number }));
     const path = join(sibling.directory, 'state.json'), saved = readFileSync(path);
     write(path, '{');
     assert.equal(cli(healthy.task).issue.number, published.issue.number);
     assert.equal(cli(healthy.task + '.note', 'test').code, 0);
     assert.equal(cli(healthy.task + '.note').notes[0].text, 'test');
     assert.equal(cli(healthy.task + '.steps').code, 0);
-    const references = cli('task.contract.recent', 'github-issue.publish.commit-push');
+    const references = cli('task.flow.recent', 'github-issue.publish.commit-push');
     const issues = await s.invoke('issue.helper', [other.task, 'github-issue.publish.commit-push']);
     assert.deepEqual(issues.recent, [{ task: healthy.task, source: 'active', title: 'Healthy', path: healthy.issue_path }]);
     assert.ok(references.recent.some(row => row.task === healthy.task));
     assert.ok(!references.recent.some(row => row.task === sibling.task));
-    assert.ok(existsSync(references.contract_template_directory));
+    assert.ok(existsSync(references.flow_template_directory));
     const invalid = { task: sibling.task, state: 'invalid_state', details: { code: 'data_record_invalid', path } };
     const list = cli('task');
     assert.ok(list.tasks.some(row => row.task === healthy.task));
@@ -375,7 +375,7 @@ test('archive root permission errors preserve task creation and local references
   try {
     const { issueTaskCommand } = await import('../skills/gidd/scripts.js/commands/issue-task/index.mjs');
     const run = action => issueTaskCommand(s.target, { action, template: 'github-issue.publish.commit-push' }, { execute: s.execute, cwd: s.target });
-    const first = await s.loadContract(s.contractFile('reference', { title: 'Task', body: 'Acceptance' }));
+    const first = await s.loadFlow(s.flowFile('reference', { title: 'Task', body: 'Acceptance' }));
     const root = join(s.target + '.gidd', 'archive');
     fs.mkdirSync(root, { recursive: true });
     fs.readdirSync = (path, ...args) => {
@@ -383,16 +383,16 @@ test('archive root permission errors preserve task creation and local references
       return list(path, ...args);
     };
     syncBuiltinESMExports();
-    const next = await run('new'), helper = await run('contract-recent');
+    const next = await run('new'), helper = await run('flow-recent');
     assert.equal(next.task, '002');
     assert.deepEqual(next.archive_warnings.map(w => [w.path, w.reason]), [[root, 'EACCES']]);
     assert.deepEqual(helper.archive_warnings, next.archive_warnings);
     const issues = await s.invoke('issue.helper', [first.task]);
     assert.deepEqual(issues.archive_warnings, next.archive_warnings);
-    assert.deepEqual(helper.recent.map(row => row.path), [first.contract_path]);
-    assert.ok(existsSync(helper.contract_template_directory));
+    assert.deepEqual(helper.recent.map(row => row.path), [first.flow_path]);
+    assert.ok(existsSync(helper.flow_template_directory));
     fs.readdirSync = list; syncBuiltinESMExports();
-    assert.equal((await run('contract-recent')).archive_warnings, undefined);
+    assert.equal((await run('flow-recent')).archive_warnings, undefined);
   } finally { fs.readdirSync = list; syncBuiltinESMExports(); await s.dispose(); }
 });
 
@@ -406,7 +406,7 @@ test('task.new skips an unreadable expired archive and retries it later', {
     await create();
     const root = join(s.target + '.gidd', 'archive'), suffix = '-' + (Date.now() - 101 * 86400000) + '-01234567-89ab-4def-8012-3456789abcde';
     const denied = join(root, '005' + suffix), other = join(root, '006' + suffix);
-    const deniedPath = join(root, '007' + suffix, 'contract.toml');
+    const deniedPath = join(root, '007' + suffix, 'flow.toml');
     fs.lstatSync = (path, ...args) => {
       if (path === deniedPath) throw Object.assign(new Error('access denied'), { code: 'EACCES', path });
       return stat(path, ...args);
@@ -433,13 +433,13 @@ test('task.new prunes expired issue copies only from verifiable archives and can
   const s = installation(t);
   try {
     const cli = taskCli(s.target);
-    const contract = readFileSync(s.contractFile('local', {}, 'local-issue.commit'));
+    const flow = readFileSync(s.flowFile('local', {}, 'local-issue.commit'));
     const root = join(s.target + '.gidd', 'archive');
-    const state = JSON.stringify({ reference: 'exclude', contract_sha256: createHash('sha256').update(contract).digest('hex') });
+    const state = JSON.stringify({ reference: 'exclude', flow_sha256: createHash('sha256').update(flow).digest('hex') });
     const issue = '# Previous task\n\nLocal acceptance criteria.';
     const save = (id, age = 101) => {
       const dir = join(root, id + '-' + (Date.now() - age * 86400000) + '-01234567-89ab-4def-8012-3456789abcde');
-      write(join(dir, 'contract.toml'), contract);
+      write(join(dir, 'flow.toml'), flow);
       write(join(dir, 'state.json'), state);
       write(join(dir, 'issue.md'), issue);
       write(join(dir, 'notes.json'), '[]');
@@ -483,10 +483,10 @@ test('a locked issue.md leaves the expired archive intact for the next task.new'
     const create = () => issueTaskCommand(s.target, { action: 'new' }, { execute: s.execute, cwd: s.target });
     await create();
     const directory = join(s.target + '.gidd', 'archive', '001-1500000000000-01234567-89ab-4def-8012-3456789abcde');
-    const contract = readFileSync(s.contractFile('example', {}, 'local-issue.commit'));
+    const flow = readFileSync(s.flowFile('example', {}, 'local-issue.commit'));
     const path = join(directory, 'issue.md');
-    write(join(directory, 'contract.toml'), contract);
-    write(join(directory, 'state.json'), JSON.stringify({ contract_sha256: createHash('sha256').update(contract).digest('hex') }));
+    write(join(directory, 'flow.toml'), flow);
+    write(join(directory, 'state.json'), JSON.stringify({ flow_sha256: createHash('sha256').update(flow).digest('hex') }));
     write(join(directory, 'notes.json'), '[]');
     write(path, '# Original\n\nKeep until retry.');
     fs.unlinkSync = file => {
@@ -497,7 +497,7 @@ test('a locked issue.md leaves the expired archive intact for the next task.new'
     const result = await create();
     assert.equal(result.task, '002');
     assert.deepEqual(result.archive_warnings.map(item => [item.path, item.reason]), [[path, 'EBUSY']]);
-    assert.deepEqual(fs.readdirSync(directory).sort(), ['contract.toml', 'issue.md', 'notes.json', 'state.json']);
+    assert.deepEqual(fs.readdirSync(directory).sort(), ['flow.toml', 'issue.md', 'notes.json', 'state.json']);
     fs.unlinkSync = unlink; syncBuiltinESMExports();
     assert.equal((await create()).archive_warnings, undefined);
     assert.equal(existsSync(directory), false);
@@ -512,7 +512,7 @@ test('task list reads each registered state once and cleanup resumes after unlin
     const cli = taskCli(s.target), ids = [];
     for (const name of ['first', 'second']) {
       const draft = cli('task.new');
-      write(draft.contract_path, readFileSync(s.contractFile(name, { title: name, body: 'Acceptance' })));
+      write(draft.flow_path, readFileSync(s.flowFile(name, { title: name, body: 'Acceptance' })));
       write(draft.issue_path, '# ' + name + '\n\nAcceptance');
       await s.invoke('issue.push', [draft.task]);
       ids.push(draft.task);
@@ -548,7 +548,7 @@ test('task list reads each registered state once and cleanup resumes after unlin
     syncBuiltinESMExports();
     await assert.rejects(s.invoke('cleanup', [ids[0]]), /file locked/);
     fs.unlinkSync = unlink; syncBuiltinESMExports();
-    assert.equal(existsSync(join(retired, 'contract.toml')), false);
+    assert.equal(existsSync(join(retired, 'flow.toml')), false);
     assert.equal(cli('task').tasks.find(task => task.task === ids[0]).state, 'cleanup_pending');
     assert.equal((await s.invoke('cleanup', [ids[0]])).registration_removed, true);
     assert.equal(existsSync(retired), false);
@@ -558,15 +558,15 @@ test('task list reads each registered state once and cleanup resumes after unlin
   }
 });
 
-test('registration rejects a shortened contract before publishing or preparing', async t => {
+test('registration rejects a shortened flow before publishing or preparing', async t => {
   const s = installation(t);
   try {
     for (const [step, issue] of [['issue_push', { title: 'New', body: 'Acceptance' }], ['workspace_prepare', { number: 7 }]]) {
-      const file = s.contractFile(step, issue);
-      const contract = parse(readFileSync(file, 'utf8'));
-      contract.steps = contract.steps.slice(contract.steps.findIndex(item => item.action === 'development'));
-      write(file, stringify(contract));
-      await assert.rejects(s.prepareContract(file), { message: 'task_contract_invalid', details: { field: 'steps' } });
+      const file = s.flowFile(step, issue);
+      const flow = parse(readFileSync(file, 'utf8'));
+      flow.steps = flow.steps.slice(flow.steps.findIndex(item => item.action === 'development'));
+      write(file, stringify(flow));
+      await assert.rejects(s.prepareFlow(file), { message: 'task_flow_invalid', details: { field: 'steps' } });
     }
     assert.equal(s.control.calls.some(args => args.includes('POST')), false);
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
@@ -657,7 +657,7 @@ test('discard removes only the pending replacement at its reviewed directory ver
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    write(first.contract_path, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
+    write(first.flow_path, readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/')));
     write(first.issue_path, '# Report\n\nOriginal requirements');
     await s.invoke('issue.push', [first.task]);
@@ -674,7 +674,7 @@ test('discard removes only the pending replacement at its reviewed directory ver
     // Simulate process exit after the rename and the first file deletion.
     const retired = pending.directory.replace(/-pending$/, '-discarding');
     renameSync(pending.directory, retired);
-    unlinkSync(join(retired, 'contract.toml'));
+    unlinkSync(join(retired, 'flow.toml'));
     const list = cli('task');
     assert.equal(list.pending_replacements, undefined);
     assert.deepEqual(list.interrupted_discards, [{ task: '002', replaces: '001', directory: retired,
@@ -695,9 +695,9 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
   const s = installation(t);
   try {
     const cli = taskCli(s.target), first = cli('task.new');
-    const contract = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
+    const flow = readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
-    write(first.contract_path, contract);
+    write(first.flow_path, flow);
     write(first.issue_path, '# Report\n\nExport CSV.');
     await s.invoke('issue.push', [first.task]);
     write(first.issue_path, '# Report\n\nExport CSV. Add JSON export.');
@@ -754,7 +754,7 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
     assert.equal(existsSync(first.directory), false);
     assert.equal(existsSync(replacement.directory), false);
     assert.equal(readFileSync(join(tasks, '002/issue.md'), 'utf8'), acceptance);
-    const archived = cli('task.contract.recent').recent.find(item => item.source === 'archive' && item.task === first.task);
+    const archived = cli('task.flow.recent').recent.find(item => item.source === 'archive' && item.task === first.task);
     assert.equal(readFileSync(join(dirname(archived.path), 'issue.md'), 'utf8'), '# Report\n\nExport CSV. Add JSON export with Unicode column names.');
     assert.ok(cli('task').tasks.some(row => row.task === replacement.task));
     assert.equal(cli('002.steps').code, 0);
@@ -802,11 +802,11 @@ test('numbered commands recover a lost Issue response and allow the next task to
   const s = installation(t);
   try {
     const cli = taskCli(s.target);
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     const makeTask = title => {
       const draft = cli('task.new');
-      write(draft.contract_path, source);
+      write(draft.flow_path, source);
       write(draft.issue_path, '# ' + title + '\n\nAcceptance');
       return draft;
     };
@@ -826,13 +826,13 @@ test('numbered commands recover a lost Issue response and allow the next task to
     const journal = join(s.target + '.gidd', 'create-pending.json');
     const pending = JSON.parse(readFileSync(journal, 'utf8'));
     pending.source = pending.source.replace('repo with spaces', 'REPO WITH SPACES');
-    assert.notEqual(pending.source, first.contract_path);
+    assert.notEqual(pending.source, first.flow_path);
     write(journal, JSON.stringify(pending));
-    const local = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.commit.toml'), 'utf8'));
+    const local = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.commit.toml'), 'utf8'));
     local.target.repository = s.target;
-    write(first.contract_path, stringify(local));
+    write(first.flow_path, stringify(local));
     await assert.rejects(s.invoke('workspace.prepare', [first.task]), /issue_binding_mismatch/);
-    write(first.contract_path, source.replace('# issue.number = 123', 'issue.number = 11'));
+    write(first.flow_path, source.replace('# issue.number = 123', 'issue.number = 11'));
     const saved = readFileSync(journal, 'utf8'), beforeRecovery = s.control.calls.length;
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
     for (const action of ['issue.compare', 'issue.push', 'workspace.prepare'])
@@ -857,29 +857,29 @@ test('numbered commands recover a lost Issue response and allow the next task to
   } finally { await s.dispose(); }
 });
 
-test('task list identifies invalid contracts without hiding healthy tasks', async t => {
+test('task list identifies invalid flows without hiding healthy tasks', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), registered = cli('task.new'), blank = cli('task.new'), broken = cli('task.new');
-    const original = readFileSync(s.contractFile('example', { number: 7 }), 'utf8');
-    write(registered.contract_path, original);
+    const original = readFileSync(s.flowFile('example', { number: 7 }), 'utf8');
+    write(registered.flow_path, original);
     await s.invoke('workspace.prepare', [registered.task]);
-    write(broken.contract_path, 'bad [');
-    const contract = parse(original);
-    contract.steps = contract.steps.slice(4);
-    write(registered.contract_path, stringify(contract));
+    write(broken.flow_path, 'bad [');
+    const flow = parse(original);
+    flow.steps = flow.steps.slice(4);
+    write(registered.flow_path, stringify(flow));
     const list = cli('task');
     assert.equal(list.code, 0);
     assert.deepEqual(list.tasks, [
-      { task: registered.task, issue: 7, state: 'invalid_contract', details: { code: 'task_contract_invalid', field: 'steps', path: registered.contract_path } },
+      { task: registered.task, issue: 7, state: 'invalid_flow', details: { code: 'task_flow_invalid', field: 'steps', path: registered.flow_path } },
       { task: blank.task, state: 'local' },
-      { task: broken.task, state: 'invalid_contract', details: { code: 'task_contract_unreadable', problem: 'toml', path: broken.contract_path } },
+      { task: broken.task, state: 'invalid_flow', details: { code: 'task_flow_unreadable', problem: 'toml', path: broken.flow_path } },
     ]);
     assert.deepEqual(cli('task', '--issue', '7').tasks, list.tasks.slice(0, 1));
-    write(registered.contract_path, original + '\n# edited after registration');
-    assert.equal(cli('task').tasks[0].details.problem, 'contract_hash_mismatch');
+    write(registered.flow_path, original + '\n# edited after registration');
+    assert.equal(cli('task').tasks[0].details.problem, 'flow_hash_mismatch');
     assert.notEqual(cli(registered.task + '.steps').code, 0);
-    write(registered.contract_path, original);
+    write(registered.flow_path, original);
     assert.equal(cli('task').tasks[0].delivery_mode, 'github-issue.pr-merge');
   } finally { await s.dispose(); }
 });
@@ -888,8 +888,8 @@ test('a draft cannot push an Issue registered to another local task', async t =>
   const s = installation(t);
   try {
     const cli = taskCli(s.target), owner = cli('task.new'), other = cli('task.new');
-    const contract = readFileSync(s.contractFile('linked', { number: 7 }), 'utf8');
-    for (const draft of [owner, other]) write(draft.contract_path, contract);
+    const flow = readFileSync(s.flowFile('linked', { number: 7 }), 'utf8');
+    for (const draft of [owner, other]) write(draft.flow_path, flow);
     write(other.issue_path, '# Proposed change\n\nReplace the acceptance checklist.');
     const push = (...args) => s.invoke('issue.push', [other.task, ...args]);
     const preview = (await push()).issue_sync;
@@ -910,7 +910,7 @@ test('a draft cannot push an Issue registered to another local task', async t =>
 test('steps reads only local Issue metadata and rejects a changed binding', async t => {
   const s = installation(t);
   try {
-    const draft = await s.loadContract(s.contractFile('draft', {}));
+    const draft = await s.loadFlow(s.flowFile('draft', {}));
     const steps = () => s.invoke('steps', [draft.task]);
     const check = () => s.invoke('issue.compare', [draft.task]);
     assert.equal((await steps()).issue_sync, undefined);
@@ -918,7 +918,7 @@ test('steps reads only local Issue metadata and rejects a changed binding', asyn
     await assert.rejects(s.invoke('issue.pull', [draft.task]), /issue_binding_required/);
     await assert.rejects(s.invoke('issue.push', [draft.task, '--confirm', 'a'.repeat(64)]), /issue_binding_required/);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
-    await s.loadContract(s.contractFile('draft', { number: 7 }));
+    await s.loadFlow(s.flowFile('draft', { number: 7 }));
     s.control.intercept = (_, args) => {
       if (args.includes('GET') && args.at(-1).endsWith('/issues/7')) return { ok: false, reason: 'process_timeout' };
     };
@@ -932,7 +932,7 @@ test('steps reads only local Issue metadata and rejects a changed binding', asyn
     s.control.calls.length = 0;
     assert.equal((await steps()).issue_sync.status, 'cached');
     assert.equal((await s.invoke('issue.check', [draft.task])).issue_sync.local_changed, false);
-    await s.loadContract(s.contractFile('draft', { number: 8 }));
+    await s.loadFlow(s.flowFile('draft', { number: 8 }));
     await assert.rejects(steps(), /issue_binding_mismatch/);
     await assert.rejects(s.invoke('issue.check', [draft.task]), /issue_binding_mismatch/);
     assert.ok(!s.control.calls.some(args => args.includes('api')));
@@ -942,7 +942,7 @@ test('steps reads only local Issue metadata and rejects a changed binding', asyn
 test('issue.push keeps the previous baseline when either copy changes after PATCH', async t => {
   const s = installation(t);
   try {
-    const draft = await s.loadContract(s.contractFile('linked', { number: 7 }));
+    const draft = await s.loadFlow(s.flowFile('linked', { number: 7 }));
     await s.invoke('issue.compare', [draft.task, '--sync']);
     const baseline = () => JSON.parse(readFileSync(join(draft.directory, 'state.json'))).issue_sync;
     const saved = baseline(), remote = s.control.issues.get(7), original = remote.body;
@@ -966,10 +966,10 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
   const s = installation(t);
   try {
     const cli = taskCli(s.target), draft = cli('task.new');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 2');
-    write(draft.contract_path, source);
+    write(draft.flow_path, source);
     const check = (...flags) => s.invoke('issue.compare', [draft.task, ...flags]);
     const template = readFileSync(draft.issue_path, 'utf8');
     assert.equal((await check()).issue_sync.status, 'remote_changed');
@@ -1016,13 +1016,13 @@ test('linked Issue checks preserve drafts and safely refresh the local acceptanc
     write(draft.issue_path, baseline);
     assert.equal((await check('--sync')).issue_sync.status, 'synchronized');
     assert.match(readFileSync(draft.issue_path, 'utf8'), /Updated acceptance checklist/);
-    write(draft.contract_path, source.replace('issue.number = 2', 'issue.number = 7'));
+    write(draft.flow_path, source.replace('issue.number = 2', 'issue.number = 7'));
     await assert.rejects(check('--sync'), /issue_binding_mismatch/);
-    write(draft.contract_path, source);
+    write(draft.flow_path, source);
     await s.invoke('workspace.prepare', [draft.task]);
     assert.equal((await check()).issue_sync.status, 'equal');
     const second = cli('task.new');
-    write(second.contract_path, source.replace('issue.number = 2', 'issue.number = 7'));
+    write(second.flow_path, source.replace('issue.number = 2', 'issue.number = 7'));
     write(second.issue_path, '# Existing draft\n\nKeep this too');
     assert.equal((await s.invoke('steps', [second.task])).issue_sync.status, 'unverified');
     assert.equal((await s.invoke('issue.compare', [second.task])).issue_sync.status, 'conflict');

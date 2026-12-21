@@ -8,7 +8,7 @@ import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
 import { issueTemplate } from './local-tasks.mjs';
 import { pendingReplacements } from './task-replacements.mjs';
-import { changedLocalContract, taskState, validTaskId } from './task-directory.mjs';
+import { changedLocalFlow, taskState, validTaskId } from './task-directory.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -36,25 +36,25 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
   const directory = retry ? retired : original;
   const state = taskState(directory);
   // A failed archive move can leave the compact state in the retired directory.
-  const archiveHash = state.local_workspace?.contract_sha256 ?? (retry ? state.contract_sha256 : undefined);
-  if (Object.keys(state).some(key => !['reference', 'issue_sync', 'local_workspace'].includes(key) && !(state.local_workspace && key === 'registered_contract_text') && !(retry && key === 'contract_sha256')) ||
+  const archiveHash = state.local_workspace?.flow_sha256 ?? (retry ? state.flow_sha256 : undefined);
+  if (Object.keys(state).some(key => !['reference', 'issue_sync', 'local_workspace'].includes(key) && !(state.local_workspace && key === 'registered_flow_text') && !(retry && key === 'flow_sha256')) ||
       pendingReplacements(storage).some(row => row.replaces === task))
     throw new Error('task_invalid');
   const own = creationForTask(original);
   if (own && own.phase !== 'planned') return { task, status: 'cleanup_blocked', phase: own.phase,
     ...(own.task.issue ? { issue: own.task.issue } : {}), directory,
-    ...(own.task.contract.workspace === 'none' && { next: 'gidd ' + task + '.steps' }),
-    hint: own.task.contract.workspace === 'none'
+    ...(own.task.flow.workspace === 'none' && { next: 'gidd ' + task + '.steps' }),
+    hint: own.task.flow.workspace === 'none'
       ? (english ? 'Follow .steps to verify the original request and finish registration before cleanup.'
         : '仅发布任务尚未完成登记。请先按 .steps 的提示核对原请求并补登记，再清理。')
       : (english ? 'GitHub may have created the Issue. Check GitHub and recover the task registration before cleanup.'
         : '此任务的 Issue 创建请求可能已经生效。请先核对远端 Issue 并恢复任务登记，再清理。') };
   const files = snapshot(directory);
   if ((state.local_workspace || archiveHash !== undefined) &&
-      (!archiveHash || !files.some(([name, digest]) => name === 'contract.toml' && digest === archiveHash)))
-    throw changedLocalContract(directory);
+      (!archiveHash || !files.some(([name, digest]) => name === 'flow.toml' && digest === archiveHash)))
+    throw changedLocalFlow(directory);
   const pristine = !retry && !own && files.length === 2 &&
-    files[0][0] === 'contract.toml' && files[0][1] === hash('') &&
+    files[0][0] === 'flow.toml' && files[0][1] === hash('') &&
     files[1][0] === 'issue.md' && files[1][1] === hash(issueTemplate());
   const command = 'gidd ' + task + '.cleanup';
   const token = hash(JSON.stringify([original, own?.request, files, checkout?.entries]));
@@ -62,10 +62,10 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
     ...(checkout?.files.length && { workspace_changes: checkout.files }), files: files.map(([name]) => name), next: command + ' --confirm ' + token,
     hint: english
       ? (checkout?.files.length ? 'Review the uncommitted changes in workspace_changes. ' : '') +
-        (archiveHash ? 'Review the task files. Run next to archive the contract, issue.md, reference preference and any notes.'
+        (archiveHash ? 'Review the task files. Run next to archive the flow, issue.md, reference preference and any notes.'
           : 'Review the task files. Run next to remove only these records. Repository files, commits, branches, remote Issues and PRs remain intact.')
       : (checkout?.files.length ? '主工作区有未提交修改，请核对 workspace_changes。' : '') +
-        (archiveHash ? '请核对任务文件。执行 next 后归档合同、issue.md、参考偏好和已有笔记。'
+        (archiveHash ? '请核对任务文件。执行 next 后归档任务流、issue.md、参考偏好和已有笔记。'
           : '请核对本地任务文件。确认只删除这些登记文件后执行 next。仓库文件、提交、分支和远端 Issue、PR 均会保留。') };
   if (preview) return { status: 'confirmed' };
   try {
@@ -76,7 +76,7 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
     if (own) unlinkSync(createPendingPath(storage));
     if (archiveHash) {
       for (const [name] of files) if (!archiveFiles.includes(name)) unlinkSync(join(retired, name));
-      atomicWrite(join(retired, 'state.json'), JSON.stringify({ reference: state.reference ?? 'include', contract_sha256: archiveHash }) + '\n');
+      atomicWrite(join(retired, 'state.json'), JSON.stringify({ reference: state.reference ?? 'include', flow_sha256: archiveHash }) + '\n');
       moveToTaskArchive(storage, retired, task);
     } else {
       for (const [name] of files) unlinkSync(join(retired, name));

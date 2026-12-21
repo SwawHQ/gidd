@@ -1,21 +1,19 @@
-# See schema/contract.json for all fields.
-schema = "gidd.task-contract/v1"
-description = "Pull requirements from an existing GitHub Issue. Work in a dedicated workspace, merge into the target branch and push it."
-workspace = "worktree" # Use target for the main workspace or worktree for a dedicated workspace.
+# See schema/flow.json for all fields.
+schema = "gidd.task-flow/v1"
+description = "Keep requirements local. Commit to the target branch and push it."
+workspace = "target"   # Use target for the main workspace or worktree for a dedicated workspace.
 push_from = "target"   # Use target to push the target branch or work to push the working branch.
 
 steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
-  { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the GitHub Issue into issue.md" },
-  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the requirements and acceptance criteria in issue.md" },
-  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the contract" },
+  { action = "issue_write",         authorization = "ask", description = "Write the requirements and acceptance criteria in issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the contents of issue.md" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the flow" },
   { action = "development",         authorization = "ask", description = "Implement the changes" },
   { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },
   { action = "add",                 authorization = "ask", description = "Stage the changes" },
   { action = "commit",              authorization = "ask", description = "Commit the changes" },
-  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "Merge the working branch into the local target branch" },
   { action = "push",                authorization = "ask", error_authorization = "ask", description = "Push the target branch" },
-  { action = "close_issue",         authorization = "ask", description = "Close the Issue" },
   { action = "cleanup",             authorization = "ask", description = "Clean up the task" },
 ]
 
@@ -24,6 +22,3 @@ repository = "D:/path/to/repository" # Absolute path to the main workspace of th
 branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [git]
-
-[github]
-# issue.number = 123        # Required. Uncomment this line and replace 123 with the existing Issue number.

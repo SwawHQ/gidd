@@ -5,11 +5,11 @@ import { executeTaskOperation } from '../skills/gidd/scripts.js/operations/task.
 import { runCommand } from '../skills/gidd/scripts.js/shared/process.mjs';
 import { saveTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { assert, fixture, initializeDataFixture, join, write, hash, findGit, run, ok, snapshot, toolsRoot, readFileSync, repo } from './support/helpers.mjs';
 
 const accountId = 'tool.gh.account..online';
-const contractId = 'folder.gidd.contract';
+const flowId = 'folder.gidd.flow';
 const accessId = 'folder.git.remote..online';
 const endpoint = 'https://github.com/test/repo';
 
@@ -57,12 +57,12 @@ function setup(root, responses = {}) {
     assert.doesNotMatch(JSON.stringify(result), /-secret/);
     return result;
   };
-  const put = (id, contract) => write(join(path, 'tasks', id, 'contract.toml'), contract ? stringify(contract) : '');
+  const put = (id, flow) => write(join(path, 'tasks', id, 'flow.toml'), flow ? stringify(flow) : '');
   const authorize = taskId => executeTaskOperation(target, { action: 'gh.auth', taskId }, { execute, cwd: target });
   return { target, path, calls, gitRun, diagnose, authorize, put };
 }
 
-test('task doctor checks only the selected contract and never asks gh about a local task', { timeout: 90000 }, async () => {
+test('task doctor checks only the selected flow and never asks gh about a local task', { timeout: 90000 }, async () => {
   const f = fixture();
   try {
     const { target, put, diagnose, calls, gitRun } = setup(f.root);
@@ -71,13 +71,13 @@ test('task doctor checks only the selected contract and never asks gh about a lo
     assert.equal(blank.status, 'needs_attention');
     assert.equal(blank.checks[0].details.problem, 'empty');
     assert.equal((await diagnose('002')).checks[0].details.code, 'task_required');
-    put('002', fixtureContract(target, 'local-issue.commit'));
+    put('002', fixtureFlow(target, 'local-issue.commit'));
     const local = await diagnose('002');
     assert.equal(local.status, 'checks_passed', JSON.stringify(local));
     assert.equal(local.hint, 'No local errors found.');
-    assert.deepEqual(local.checks.map(item => item.id), [contractId]);
+    assert.deepEqual(local.checks.map(item => item.id), [flowId]);
     assert.deepEqual(calls, []);
-    put('003', fixtureContract(target, 'local-issue.merge-push'));
+    put('003', fixtureFlow(target, 'local-issue.merge-push'));
     assert.equal((await diagnose('003')).status, 'needs_attention');
     gitRun(['remote', 'add', 'origin', endpoint]);
     const push = await diagnose('003');
@@ -87,12 +87,12 @@ test('task doctor checks only the selected contract and never asks gh about a lo
   } finally { f.dispose(); }
 });
 
-test('task doctor checks the contract identity, honors offline and disabled probes, and detects a changed gh default', { timeout: 90000 }, async () => {
+test('task doctor checks the flow identity, honors offline and disabled probes, and detects a changed gh default', { timeout: 90000 }, async () => {
   const f = fixture();
   try {
     const { target, path, put, diagnose, calls, gitRun } = setup(f.root);
     gitRun(['remote', 'add', 'origin', endpoint]);
-    const mode = 'github-issue.commit-push', named = fixtureContract(target, mode);
+    const mode = 'github-issue.commit-push', named = fixtureFlow(target, mode);
     named.github.account = 'Named';
     put('001', named);
     const offline = await diagnose('001', { offline: true });
@@ -105,14 +105,14 @@ test('task doctor checks the contract identity, honors offline and disabled prob
     assert.deepEqual(calls, []);
     process.env.GH_TOKEN = 'caller-secret';
     const online = await diagnose('001');
-    assert.deepEqual(online.checks.map(item => item.id), [contractId, accountId, accessId]);
+    assert.deepEqual(online.checks.map(item => item.id), [flowId, accountId, accessId]);
     assert.equal(online.status, 'checks_passed', JSON.stringify(online));
-    assert.equal(online.checks[1].details.source, 'contract');
+    assert.equal(online.checks[1].details.source, 'flow');
     assert.equal(online.checks[1].details.actual, 'Named');
     assert.equal(calls.filter(args => args[0] === 'repo').length, 1);
     const catalogPath = join(f.root, 'doctor.toml');
     const catalog = readFileSync(join(repo, 'skills/gidd/references/doctor.toml'), 'utf8').replaceAll('\r\n', '\n');
-    for (const id of [contractId, 'tool.gh', accountId, 'folder.git.remote']) {
+    for (const id of [flowId, 'tool.gh', accountId, 'folder.git.remote']) {
       const section = '[checks."' + id + '"]\n';
       write(catalogPath, catalog.replace(section + 'enabled = true', section + 'enabled = false'));
       const disabled = await diagnose('001', { catalogPath });
@@ -120,15 +120,15 @@ test('task doctor checks the contract identity, honors offline and disabled prob
       assert.doesNotMatch(JSON.stringify(disabled), /\.gh\.auth/);
       assert.deepEqual(calls, []);
     }
-    const contract = fixtureContract(target, mode);
-    put('002', contract);
+    const flow = fixtureFlow(target, mode);
+    put('002', flow);
     const defaultResult = await diagnose('002');
     assert.equal(defaultResult.checks[1].details.source, 'gh_default');
     assert.equal(defaultResult.checks[1].details.actual, 'Default');
     assert.ok(!calls.some(args => args[0] === 'auth'));
     const remote = { fetch: { repository: endpoint, branch: 'main' }, push: { repository: endpoint } };
     saveTask({ path, initialized: true }, { schema: 'gidd.task/v1', target_branch: 'main', issue: 2,
-      github_account: 'Original', contract, delivery: { mode, remote } });
+      github_account: 'Original', flow, delivery: { mode, remote } });
     const mismatch = await diagnose('002');
     assert.equal(mismatch.checks[1].details.code, 'unexpected_account', JSON.stringify(mismatch));
     assert.equal(mismatch.checks[1].details.recorded, 'Original');
@@ -141,7 +141,7 @@ test('task doctor checks the contract identity, honors offline and disabled prob
     assert.equal(mismatch.checks[2].blocked_by, accountId);
     assert.ok(!calls.some(args => args[0] === 'repo'));
     put('002', named);
-    assert.equal((await diagnose('002')).checks[0].details.problem, 'contract_hash_mismatch');
+    assert.equal((await diagnose('002')).checks[0].details.problem, 'flow_hash_mismatch');
     assert.deepEqual(calls, []);
   } finally { f.dispose(); }
 });
@@ -154,11 +154,11 @@ test('task doctor suggests interactive login only for missing credentials on the
     const { target, put, diagnose, calls, gitRun } = setup(f.root, responses);
     gitRun(['remote', 'add', 'origin', 'https://github.example.test/test/repo']);
     gitRun(['remote', 'set-url', '--push', 'origin', 'git@github.example.test:test/repo.git']);
-    const contract = fixtureContract(target);
-    contract.git.credential_provider = 'gh';
-    put('001', contract);
-    contract.github.account = 'Named';
-    put('002', contract);
+    const flow = fixtureFlow(target);
+    flow.git.credential_provider = 'gh';
+    put('001', flow);
+    flow.github.account = 'Named';
+    put('002', flow);
     for (const [id, lang, pattern] of [
       ['001', 'zh', /gh 默认账号/], ['001', 'en', /default gh account/],
       ['002', 'zh', /账号 Named/], ['002', 'en', /for Named/],
@@ -200,20 +200,20 @@ test('task doctor suggests interactive login only for missing credentials on the
 function setupPending(root, responses) {
   const context = setup(root, responses);
   const { target, path, put, gitRun } = context;
-  const mode = 'github-issue.commit-push', contract = fixtureContract(target, mode);
+  const mode = 'github-issue.commit-push', flow = fixtureFlow(target, mode);
   const remote = { fetch: { repository: endpoint, branch: 'main' }, push: { repository: endpoint } };
   gitRun(['remote', 'add', 'origin', endpoint]);
-  put('001', contract);
-  const source = join(path, 'tasks/001/contract.toml'), file = join(path, 'tasks/001/issue.md');
+  put('001', flow);
+  const source = join(path, 'tasks/001/flow.toml'), file = join(path, 'tasks/001/issue.md');
   const draft = '# Example\n\nBody';
   write(file, draft);
   const pending = newCreatePending(source, hash(source),
-    { schema: 'gidd.task/v1', target_branch: 'main', github_account: 'Original', contract, delivery: { mode, remote } },
+    { schema: 'gidd.task/v1', target_branch: 'main', github_account: 'Original', flow, delivery: { mode, remote } },
     readFileSync(source, 'utf8'), { title: 'Example', body: 'Body', hash: hash(file) });
   return { ...context, pending, file, draft };
 }
 
-test('task doctor and gh.auth verify a pending Issue without a number in the contract', { timeout: 90000 }, async () => {
+test('task doctor and gh.auth verify a pending Issue without a number in the flow', { timeout: 90000 }, async () => {
   const f = fixture();
   try {
     const { path, diagnose, authorize, calls, gitRun, pending, file, draft } = setupPending(f.root);
@@ -221,7 +221,7 @@ test('task doctor and gh.auth verify a pending Issue without a number in the con
       pending.phase = phase;
       if (phase === 'created') pending.task.issue = 11;
       // A comment changes the snapshot but cannot undo a confirmed POST.
-      if (revised) write(pending.source, pending.contract_text + '\n# revised\n');
+      if (revised) write(pending.source, pending.flow_text + '\n# revised\n');
       saveCreatePending({ path }, pending);
       const mismatch = await diagnose('001');
       assert.equal(mismatch.checks[1].details.code, 'unexpected_account', phase);
@@ -235,26 +235,26 @@ test('task doctor and gh.auth verify a pending Issue without a number in the con
         write(file, draft + ' revised');
         assert.equal((await authorize('001')).github.account, 'Default');
         write(file, draft);
-        write(pending.source, pending.contract_text + '\n# revised\n');
+        write(pending.source, pending.flow_text + '\n# revised\n');
         assert.equal((await authorize('001')).github.account, 'Default');
-        write(pending.source, pending.contract_text);
+        write(pending.source, pending.flow_text);
       }
       gitRun(['remote', 'set-url', 'origin', endpoint]);
     }
     gitRun(['switch', '-c', 'other']);
     assert.equal((await diagnose('001')).checks[0].details.field, 'target.branch');
-    await assert.rejects(authorize('001'), /task_contract_invalid/);
+    await assert.rejects(authorize('001'), /task_flow_invalid/);
     assert.deepEqual(calls, []);
   } finally { f.dispose(); }
 });
 
-test('task doctor rejects a local contract only for the task with an interrupted Issue request', { timeout: 90000 }, async () => {
+test('task doctor rejects a local flow only for the task with an interrupted Issue request', { timeout: 90000 }, async () => {
   const f = fixture();
   try {
     const { target, path, put, diagnose, authorize, calls, pending } = setupPending(f.root);
     pending.phase = 'creating';
     saveCreatePending({ path }, pending);
-    const local = fixtureContract(target, 'local-issue.commit');
+    const local = fixtureFlow(target, 'local-issue.commit');
     put('001', local);
     put('002', local);
     for (const offline of [true, false]) {

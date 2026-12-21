@@ -1,12 +1,12 @@
 import { lstatSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { usesIssuePull } from '../../shared/contract/steps.mjs';
+import { usesIssuePull } from '../../shared/flow/steps.mjs';
 import { resolveLanguage } from '../../shared/language.mjs';
 import { issueDocument } from '../../shared/local-tasks.mjs';
 import { taskArchiveConflict } from '../../shared/task-directory.mjs';
-import { referenceCandidates, referenceContract } from '../../shared/task-records.mjs';
-import { templateLookup } from '../contract-helper.mjs';
+import { referenceCandidates, referenceFlow } from '../../shared/task-records.mjs';
+import { templateLookup } from '../flow-helper.mjs';
 
 function recentIssues(storage, current, identify, template) {
   const candidates = [], warnings = [];
@@ -26,8 +26,8 @@ function recentIssues(storage, current, identify, template) {
   const recent = [];
   for (const { task, source, directory, path } of candidates.sort((a, b) => b.time - a.time || Number(b.task) - Number(a.task))) {
     try {
-      const reference = referenceContract(join(directory, 'contract.toml'), source);
-      if (!reference || identify(reference.contract) !== template) continue;
+      const reference = referenceFlow(join(directory, 'flow.toml'), source);
+      if (!reference || identify(reference.flow) !== template) continue;
       const document = issueDocument(directory);
       if (document.template) continue;
       recent.push({ task, source: reference.source, title: document.title, path });
@@ -39,11 +39,11 @@ function recentIssues(storage, current, identify, template) {
   return { recent, ...(warnings.length && { archive_warnings: warnings }) };
 }
 
-function guidance(contract, english) {
-  if (usesIssuePull(contract)) return english
+function guidance(flow, english) {
+  if (usesIssuePull(flow)) return english
     ? 'Follow issue_pull to obtain the GitHub Issue. At issue_confirm, review the scope and acceptance criteria. Ask about missing details before development.'
     : '按 issue_pull 的约定拉取 GitHub Issue。在 issue_confirm 中核对范围和验收条件。需求不明确时，先向用户澄清。';
-  const scope = contract.workspace === 'none'
+  const scope = flow.workspace === 'none'
     ? (english ? 'Describe the requested change for the maintainer. This task ends after publication and cleanup. '
       : '向维护者说明期望的变更。本任务只发布 Issue 并清理本地任务。')
     : '';
@@ -52,14 +52,14 @@ function guidance(contract, english) {
     : '用一级标题写任务名称。在正文中写明目标、范围和不做的事项。为每条验收条件写明检查方法和预期结果。在 issue_confirm 中与用户核对待确认事项。');
 }
 
-export function issueHelper(storage, directory, contract, filter) {
+export function issueHelper(storage, directory, flow, filter) {
   const { name, identify } = templateLookup(filter);
-  const template = identify(contract);
+  const template = identify(flow);
   const recentTemplate = name ?? template;
   return {
     template, issue_path: join(directory, 'issue.md'),
-    ...(!usesIssuePull(contract) && { issue_template_path: fileURLToPath(new URL('../../../references/contract/issue.md', import.meta.url)) }),
-    hint: guidance(contract, resolveLanguage() === 'en'),
+    ...(!usesIssuePull(flow) && { issue_template_path: fileURLToPath(new URL('../../../references/flow/issue.md', import.meta.url)) }),
+    hint: guidance(flow, resolveLanguage() === 'en'),
     ...(name && { recent_template: name }),
     ...(recentTemplate ? recentIssues(storage, basename(directory), identify, recentTemplate) : { recent: [] }),
   };

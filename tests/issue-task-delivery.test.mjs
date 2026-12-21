@@ -97,7 +97,7 @@ test('PR pushes claim the remote branch and only advance their last confirmed ti
   } finally { await s.dispose(); }
 });
 
-for (const sourceKind of ['remote', 'contract'])
+for (const sourceKind of ['remote', 'flow'])
 test('separate fetch and delivery repositories stay distinct through PR merge, sync, Issue closure and cleanup: ' + sourceKind, async (t) => {
   const s = installation(t);
   try {
@@ -106,16 +106,16 @@ test('separate fetch and delivery repositories stay distinct through PR merge, s
     s.control.fetchBare = source;
     s.native(['remote', 'add', 'for.swaw.gidd', 'https://github.com/upstream/repo.git']);
     s.native(['config', 'remote.for.swaw.gidd.pushurl', 'https://github.com/test/repo.git']);
-    const file = s.contractFile('separate', { number: 7 });
+    const file = s.flowFile('separate', { number: 7 });
     const wrong = join(s.root, 'wrong.git').replaceAll('\\', '/');
     s.native(['init', '--bare', wrong]);
-    if (sourceKind === 'contract') {
+    if (sourceKind === 'flow') {
       s.native(['remote', 'set-url', 'for.swaw.gidd', 'https://github.com/unrelated/other.git']);
       s.native(['remote', 'set-url', '--push', 'for.swaw.gidd', 'https://github.com/unrelated/other.git']);
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nfetch_url = "https://github.com/upstream/repo.git"\npush_url = "https://github.com/test/repo.git"'));
     }
     s.native(['config', 'url.' + wrong + '.pushInsteadOf', 'https://github.com/test/repo.git']);
-    const prepared = await s.prepareContract(file);
+    const prepared = await s.prepareFlow(file);
     assert.equal(prepared.target.remote.fetch.repository, 'https://github.com/upstream/repo');
     assert.equal(prepared.target.remote.push.repository, 'https://github.com/test/repo');
     assert.equal(prepared.issue.url, 'https://github.com/test/repo/issues/7');

@@ -1,5 +1,5 @@
-# See schema/contract.json for all fields.
-schema = "gidd.task-contract/v1"
+# See schema/flow.json for all fields.
+schema = "gidd.task-flow/v1"
 description = "Pull requirements from an existing GitHub Issue. Work in a dedicated workspace, push the working branch and merge via a PR."
 workspace = "worktree" # Use target for the main workspace or worktree for a dedicated workspace.
 push_from = "work"     # Use target to push the target branch or work to push the working branch.
@@ -8,7 +8,7 @@ steps_prompt = "Perform only the listed steps, in order. If a step has a 'before
 steps = [
   { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the GitHub Issue into issue.md" },
   { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the requirements and acceptance criteria in issue.md" },
-  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the contract" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the flow" },
   { action = "development",         authorization = "ask", description = "Implement the changes" },
   { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },
   { action = "add",                 authorization = "ask", description = "Stage the changes" },

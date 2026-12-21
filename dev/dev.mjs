@@ -16,7 +16,7 @@ const suites = {
   config: ['config', 'remotes'],
   github: ['github', 'execution'],
   entry: ['entry', 'repository-entry'],
-  contract: ['task-contract', 'contract-local', 'contract-handoff', 'contract-registration', 'contract-pull'],
+  flow: ['task-flow', 'flow-local', 'flow-handoff', 'flow-registration', 'flow-pull'],
   worktree: ['worktree'],
   gh: ['gh'],
   issue: ['issues', 'issue', 'issue-publish'],
@@ -31,7 +31,7 @@ if (process.platform !== 'win32') {
 if (extra.length || !['.test', '.test-live'].includes(command) ||
     (command === '.test-live' && argument) ||
     (command === '.test' && argument && argument !== 'all' && !Object.hasOwn(suites, argument))) {
-  console.error('Use dev.cmd .test [all|doctor|setup|process|dev|skill|config|github|entry|contract|worktree|gh|issue|issue-task|data|init] or .test-live.');
+  console.error('Use dev.cmd .test [all|doctor|setup|process|dev|skill|config|github|entry|flow|worktree|gh|issue|issue-task|data|init] or .test-live.');
   process.exit(1);
 }
 const groups = command === '.test-live' ? { live: ['live'] }

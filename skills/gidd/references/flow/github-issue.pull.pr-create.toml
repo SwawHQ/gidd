@@ -1,5 +1,5 @@
-# See schema/contract.json for all fields.
-schema = "gidd.task-contract/v1"
+# See schema/flow.json for all fields.
+schema = "gidd.task-flow/v1"
 description = "Pull an existing upstream Issue and submit a PR for review. Keep the workspace and working branch for review changes."
 workspace = "worktree"
 push_from = "work"

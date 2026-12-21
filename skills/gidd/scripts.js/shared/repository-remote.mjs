@@ -41,10 +41,10 @@ async function transportHeaders(git, url) {
   return headers;
 }
 
-// Only the contract can name a credential. The recorded login guards retries
+// Only the flow can name a credential. The recorded login guards retries
 // when the caller changes gh's active account or supplies a different token.
 export async function repositoryConnection(repository, { execute, signal, github = false, prefix = 'delivery', record, branch } = {}) {
-  const useGh = record?.contract?.git?.credential_provider === 'gh';
+  const useGh = record?.flow?.git?.credential_provider === 'gh';
   const bindings = boundTools(toolsRoot(), ['git']);
   const invoke = boundExecutor(bindings, execute);
   const env = noninteractiveEnvironment(bindings.git.path, process.env);
@@ -56,7 +56,7 @@ export async function repositoryConnection(repository, { execute, signal, github
     return result.text;
   };
   const remote = record ? await verifyRemoteBinding(inspect, repository, record) : await resolveRemoteBinding(inspect, repository, branch);
-  const account = record?.contract?.github?.account;
+  const account = record?.flow?.github?.account;
   const target = remoteTarget(remote, account);
   let gh, selected;
   async function authorize() {
@@ -117,7 +117,7 @@ export async function repositoryConnection(repository, { execute, signal, github
   async function verifyContribution() {
     if (!remote.github) return;
     await verifyRemote();
-    await verifyContributionRepositories(remote, call, record.contract.git.credential_provider);
+    await verifyContributionRepositories(remote, call, record.flow.git.credential_provider);
   }
   async function branchHead(branch, direction = 'push') {
     await verifyRemote();

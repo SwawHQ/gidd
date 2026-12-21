@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -28,14 +28,14 @@ test('Issue CLI checks the draft before login or initializing repository data', 
     const result = run(process.execPath, ['--input-type=module', '-e',
       `const {main}=await import(${JSON.stringify(entry)}); process.exitCode=await main(['001.workspace.prepare'],{boundRepository:process.argv[1]});`, target], { cwd: target });
     assert.equal(result.status, 2);
-    assert.equal(JSON.parse(result.stdout).details.code, 'task_contract_unreadable');
+    assert.equal(JSON.parse(result.stdout).details.code, 'task_flow_unreadable');
     assert.equal(existsSync(target + '.gidd'), false);
   } finally { f.dispose(); }
 });
 
 function creationPlan() {
-  const contract = fixtureContract('D:/repo');
-  return { schema: 'gidd.task/v1', target_branch: 'main', contract, github_account: 'tester',
+  const flow = fixtureFlow('D:/repo');
+  return { schema: 'gidd.task/v1', target_branch: 'main', flow, github_account: 'tester',
     delivery: { mode: 'github-issue.commit-push', remote: {
       fetch: { repository: 'https://github.com/test/repo', branch: 'main' },
       push: { repository: 'https://github.com/test/repo' },
@@ -83,11 +83,11 @@ test('creation phases distinguish an uncertain POST from a confirmed Issue and r
     assert.equal(readCreatePending(storage).task.issue, 42);
     pending.phase = 'ready'; saveCreatePending(storage, pending);
     assert.equal(readCreatePending(storage).phase, 'ready');
-    const { contract, ...withoutContract } = pending.task;
+    const { flow, ...withoutFlow } = pending.task;
     for (const malformed of [{ ...pending, task: { ...pending.task, github_account: '-invalid' } },
       { ...pending, task: { ...pending.task, registration: { id: pending.request, complete: true } } },
       { ...pending, extra: true },
-      { ...pending, task: withoutContract },
+      { ...pending, task: withoutFlow },
       { ...pending, task: { ...pending.task, extra: true } },
       { ...pending, phase: 'creating' }, { ...pending, source: 'relative.md' },
       { ...pending, sha256: 'bad' }, { ...pending, body: 'unexpected' }]) {

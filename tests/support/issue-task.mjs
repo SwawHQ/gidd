@@ -1,9 +1,9 @@
 import { pathToFileURL } from 'node:url';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { taskState } from '../../skills/gidd/scripts.js/shared/task-directory.mjs';
-import { readTaskContract } from '../../skills/gidd/scripts.js/shared/task-contract.mjs';
+import { readTaskFlow } from '../../skills/gidd/scripts.js/shared/task-flow.mjs';
 import { stringify } from '../../skills/gidd/scripts.js/vendor/toml.mjs';
-import { fixtureContract } from './task-contract.mjs';
+import { fixtureFlow } from './task-flow.mjs';
 import { parseIssueTaskArguments, issueTaskCommand } from '../../skills/gidd/scripts.js/commands/issue-task/index.mjs';
 import { parseIssueArguments, issueCommand } from '../../skills/gidd/scripts.js/commands/issue/index.mjs';
 import { executeWorktreeOperation as worktreeCommand } from '../../skills/gidd/scripts.js/operations/worktree/index.mjs';
@@ -87,12 +87,12 @@ export function installation(t) {
   });
   let selected;
   const select = mode => { selected = mode; };
-  const contractFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'github-issue.commit-push') => {
-    const contract = fixtureContract(target, mode, issue);
-    if (control.mergeMethod) contract.git.merge_method = control.mergeMethod;
-    const path = join(f.root, name, 'contract.toml');
+  const flowFile = (name, issue, mode = selected ?? plans.get(issue.number) ?? 'github-issue.commit-push') => {
+    const flow = fixtureFlow(target, mode, issue);
+    if (control.mergeMethod) flow.git.merge_method = control.mergeMethod;
+    const path = join(f.root, name, 'flow.toml');
     if (issue.title !== undefined) write(join(f.root, name, 'issue.md'), '# ' + issue.title + '\n\n' + issue.body);
-    write(path, stringify(contract));
+    write(path, stringify(flow));
     return path;
   };
   const execute = (exe, args, options) => track(executeCommand(exe, args, { ...options, signal }));
@@ -202,23 +202,23 @@ export function installation(t) {
   const sNumber = () => control.nextIssue ?? Math.max(...control.issues.keys()) + 1;
   const drafts = new Map(), aliases = new Map();
   const taskId = number => aliases.get(Number(number)) ?? String(number).padStart(3, '0');
-  const loadContract = async (file, cwd = target) => {
+  const loadFlow = async (file, cwd = target) => {
     file = resolve(cwd, file);
     let draft = drafts.get(file);
     if (!draft || !existsSync(draft.directory)) {
       draft = await issueTaskCommand(target, parseIssueTaskArguments('task.new', []), { execute, cwd: target, signal });
       drafts.set(file, draft);
     }
-    write(draft.contract_path, readFileSync(file));
+    write(draft.flow_path, readFileSync(file));
     return draft;
   };
-  const prepareContract = async (file, cwd = target) => {
+  const prepareFlow = async (file, cwd = target) => {
     file = resolve(cwd, file);
-    const draft = await loadContract(file);
-    let contract;
-    try { ({ contract } = readTaskContract(draft.contract_path)); }
+    const draft = await loadFlow(file);
+    let flow;
+    try { ({ flow } = readTaskFlow(draft.flow_path)); }
     catch { return invoke('workspace.prepare', [draft.task], cwd); }
-    const number = contract.github?.issue?.number;
+    const number = flow.github?.issue?.number;
     if (number) aliases.set(number, draft.task);
     else if (!taskState(draft.directory).issue) {
       write(draft.issue_path, readFileSync(join(dirname(file), 'issue.md')));
@@ -231,9 +231,9 @@ export function installation(t) {
     signal.throwIfAborted();
     args = [...args];
     if (action === 'workspace') {
-      const number = Number(args[0]), path = join(f.root, 'existing-' + number, 'contract.toml');
-      if (!existsSync(path)) contractFile('existing-' + number, { number }, args[1]);
-      return prepareContract(path, cwd);
+      const number = Number(args[0]), path = join(f.root, 'existing-' + number, 'flow.toml');
+      if (!existsSync(path)) flowFile('existing-' + number, { number }, args[1]);
+      return prepareFlow(path, cwd);
     }
     const number = args.shift();
     const id = typeof number === 'string' && /^0/.test(number) ? number : taskId(number);
@@ -245,9 +245,9 @@ export function installation(t) {
   };
   const create = async (number, mode = selected) => {
     const previous = control.nextIssue, issue = control.issues.get(Number(number));
-    const file = contractFile('create-' + number, { title: issue?.title ?? 'Fixture', body: issue?.body ?? 'Acceptance' }, mode);
+    const file = flowFile('create-' + number, { title: issue?.title ?? 'Fixture', body: issue?.body ?? 'Acceptance' }, mode);
     control.nextIssue = Number(number);
-    try { return await prepareContract(file); }
+    try { return await prepareFlow(file); }
     finally { control.nextIssue = previous; }
   };
   const register = async (number, mode = selected) => {
@@ -276,7 +276,7 @@ export function installation(t) {
       head: { ref: 'gidd-issue-7', sha: head, repo: { full_name: 'test/repo' } }, base: { ref: 'main', repo: { full_name: 'test/repo' } } };
     return { workspace, head, merge };
   }
-  return { ...f, git, target, bare, initial, native, config, configuration, control, contractFile, loadContract, prepareContract, taskId, draftFor: file => drafts.get(file), select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
+  return { ...f, git, target, bare, initial, native, config, configuration, control, flowFile, loadFlow, prepareFlow, taskId, draftFor: file => drafts.get(file), select, invoke, execute, binding, command: invoke, create, register, show, change, advanceRemote, delivery, signal, track };
 }
 
 export async function contributionTask(s, { direct = false, git = {} } = {}) {
@@ -291,12 +291,12 @@ export async function contributionTask(s, { direct = false, git = {} } = {}) {
     full_name: 'test/repo', fork: true, source: { full_name: name }, permissions: { push: true },
   });
   control.issues.get(7).html_url = 'https://github.com/' + name + '/issues/7';
-  const contract = fixtureContract(target, 'github-issue.pr-create', { number: 7 }, 'pull');
-  contract.github.repository = name;
-  Object.assign(contract.git, { fetch_url: 'https://github.com/' + name + '.git', push_url: 'https://github.com/test/repo.git' }, git);
+  const flow = fixtureFlow(target, 'github-issue.pr-create', { number: 7 }, 'pull');
+  flow.github.repository = name;
+  Object.assign(flow.git, { fetch_url: 'https://github.com/' + name + '.git', push_url: 'https://github.com/test/repo.git' }, git);
   const file = join(s.root, 'contribution.toml');
-  write(file, stringify(contract));
-  const draft = await s.loadContract(file);
+  write(file, stringify(flow));
+  const draft = await s.loadFlow(file);
   return { ...draft, pr_path: join(draft.directory, 'pr.md'), upstreamHead };
 }
 

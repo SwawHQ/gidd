@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { assert, bindNodeFixture, compile, copySkill, fixture, join, json, repo, snapshot, toolsRoot, write,
   findGit, initializeDataFixture, ok, run, readFileSync, existsSync } from './support/helpers.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { saveTask } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 import { parseIssueTaskArguments } from '../skills/gidd/scripts.js/commands/issue-task/index.mjs';
@@ -26,10 +26,10 @@ function taskFixture(home, launcher = entry) {
       gh: { path: gh, source: 'path', version: '2.100.0' } },
   }));
   const put = (id, account, mode) => {
-    const contract = fixtureContract(target, mode);
-    if (account) contract.github.account = account;
-    write(join(path, 'tasks', id, 'contract.toml'), stringify(contract));
-    return contract;
+    const flow = fixtureFlow(target, mode);
+    if (account) flow.github.account = account;
+    write(join(path, 'tasks', id, 'flow.toml'), stringify(flow));
+    return flow;
   };
   const invoke = (id, browser = '', env = {}, action = 'gh.auth') => {
     const config = join(home, 'caller', id);
@@ -86,15 +86,15 @@ test('GitHub identity checks work without a development workspace or Git push', 
     const skill = join(f.root, 'skill');
     copySkill(skill);
     const { put, path, invoke, gitRun, endpoint } = taskFixture(f.root, join(skill, 'gidd.cmd'));
-    const contract = put('001', 'Alice', 'github-issue.publish');
-    const { target } = contract;
+    const flow = put('001', 'Alice', 'github-issue.publish');
+    const { target } = flow;
     gitRun(['remote', 'add', 'other', 'https://github.com/test/other']);
     gitRun(['config', 'branch.main.remote', 'other']);
     gitRun(['config', 'branch.main.pushRemote', 'origin']);
     const storage = { path, initialized: true };
     const remote = { fetch: { repository: endpoint, branch: 'main' }, push: { repository: endpoint } };
     saveTask(storage, { schema: 'gidd.task/v1', target_branch: 'main', issue: 2, github_account: 'Other',
-      contract: put('002'), delivery: { mode: 'github-issue.commit-push', remote },
+      flow: put('002'), delivery: { mode: 'github-issue.commit-push', remote },
       workspace: 'target', start_commit: gitRun(['rev-parse', 'HEAD']).stdout.trim() });
     write(join(target.repository, 'untracked.txt'), 'keep');
     const before = snapshot(target.repository);
@@ -106,7 +106,7 @@ test('GitHub identity checks work without a development workspace or Git push', 
       return gitRun(args).stdout.trimEnd();
     };
     const { task, tasks } = await prepareTaskRegistration(target.repository,
-      { mode: 'github-issue.publish', contract }, { storage, git });
+      { mode: 'github-issue.publish', flow }, { storage, git });
     assert.equal(tasks[0].workspace, 'target');
     assert.equal(task.delivery.remote.push.repository, endpoint);
     assert.equal(task.delivery.remote.fetch.repository, 'https://github.com/test/other');
@@ -139,7 +139,7 @@ test('task gh.auth validates the actual browser login, reuses named credentials 
     put('001', 'Alice');
     const named = invoke('001', '', { GH_TOKEN: 'fixture-Other' });
     assert.equal(named.status, 0, named.stdout);
-    assert.deepEqual(named.report.github, { hostname: 'github.com', account: 'Alice', source: 'contract', login_performed: false });
+    assert.deepEqual(named.report.github, { hostname: 'github.com', account: 'Alice', source: 'flow', login_performed: false });
     assert.equal(named.stderr, '');
     const wrong = invoke('001', 'Other', { GH_TOKEN: 'fixture-Alice' });
     assert.equal(wrong.status, 2, wrong.stdout);
@@ -155,7 +155,7 @@ test('task gh.auth validates the actual browser login, reuses named credentials 
     const correct = invoke('002', 'alice', { GH_ENTERPRISE_TOKEN: 'secret-token', GH_HOST: 'ignored.test' });
     assert.equal(correct.status, 0, correct.stdout);
     assert.equal(correct.report.task, '002');
-    assert.deepEqual(correct.report.github, { hostname: 'github.example.test', account: 'alice', source: 'contract', login_performed: true });
+    assert.deepEqual(correct.report.github, { hostname: 'github.example.test', account: 'alice', source: 'flow', login_performed: true });
     assert.equal(correct.active, 'alice');
     put('003');
     const foreign = { GH_ENTERPRISE_TOKEN: 'fixture-Alice', GH_HOST: 'gh.company.test' };
@@ -188,15 +188,15 @@ test('task gh.auth cannot replace a recorded identity or start login on API erro
     assert.equal(local.report.details.code, 'delivery_not_applicable');
     assert.match(local.report.hint, /GitHub/);
     assert.equal(local.active, false);
-    write(join(path, 'tasks', '003', 'contract.toml'), '');
+    write(join(path, 'tasks', '003', 'flow.toml'), '');
     const blank = invoke('003', 'Other');
-    assert.equal(blank.report.details.code, 'task_contract_invalid');
+    assert.equal(blank.report.details.code, 'task_flow_invalid');
     assert.match(blank.report.hint, /gidd 003\.steps/);
     assert.equal(blank.active, false);
-    const contract = put('002');
+    const flow = put('002');
     const remote = { fetch: { repository: endpoint, branch: 'main' }, push: { repository: endpoint } };
     saveTask({ path, initialized: true }, { schema: 'gidd.task/v1', target_branch: 'main', issue: 2,
-      github_account: 'Original', contract, delivery: { mode: 'github-issue.commit-push', remote } });
+      github_account: 'Original', flow, delivery: { mode: 'github-issue.commit-push', remote } });
     const reused = invoke('002', 'Other', { GITHUB_TOKEN: 'fixture-Original' });
     assert.deepEqual(reused.report.github, { hostname: 'github.com', account: 'Original', source: 'gh_default', login_performed: false });
     const mismatch = invoke('002', 'Original', { GH_TOKEN: 'fixture-Other' });

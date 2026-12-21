@@ -53,12 +53,12 @@ export function localWorkspaceOwner(storage, { except, branch } = {}) {
   });
 }
 
-export function changedLocalContract(directory) {
+export function changedLocalFlow(directory) {
   return Object.assign(new Error('task_invalid'), { details: {
-    problem: 'contract_hash_mismatch', path: join(directory, 'contract.toml'),
+    problem: 'flow_hash_mismatch', path: join(directory, 'flow.toml'),
     hint: resolveLanguage() === 'en'
-      ? 'Restore contract.toml from the exact value of registered_contract_text in the adjacent state.json, then retry.'
-      : '请用同目录 state.json 的 registered_contract_text 字符串原文恢复 contract.toml，再重试。',
+      ? 'Restore flow.toml from the exact value of registered_flow_text in the adjacent state.json, then retry.'
+      : '请用同目录 state.json 的 registered_flow_text 字符串原文恢复 flow.toml，再重试。',
   } });
 }
 

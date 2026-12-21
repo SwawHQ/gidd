@@ -48,7 +48,7 @@ export async function selectGitHubAccount({ gh, hostname, account, repository, e
   hostname = hostname.toLowerCase();
   const key = isGitHubCloud(hostname) ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN';
   const source = Object.fromEntries(Object.entries(env).map(([name, value]) => [name.toUpperCase(), value]));
-  // A named contract account uses its own saved credentials. Otherwise follow
+  // A named flow account uses its own saved credentials. Otherwise follow
   // gh's host-specific environment precedence, then its active account.
   const inherited = !account && (source[key] || source[key === 'GH_TOKEN' ? 'GITHUB_TOKEN' : 'GITHUB_ENTERPRISE_TOKEN']);
   // gh uses the same Enterprise variables for every self-hosted server.

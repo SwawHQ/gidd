@@ -9,9 +9,9 @@ export function parseIssueTaskArguments(route, args) {
   if (route === 'task' && !args.length) return { action: 'list' };
   if (route === 'task' && args.length === 2 && ['--issue', '--pr'].includes(args[0]) && issueNumber(args[1]))
     return { action: 'list', filter: args[0].slice(2), number: Number(args[1]) };
-  if (route === 'task.contract.helper' && !args.length) return { action: 'contract-helper' };
-  if (route === 'task.contract.recent' && (!args.length || args.length === 1 && args[0]))
-    return { action: 'contract-recent', template: args[0] };
+  if (route === 'task.flow.helper' && !args.length) return { action: 'flow-helper' };
+  if (route === 'task.flow.recent' && (!args.length || args.length === 1 && args[0]))
+    return { action: 'flow-recent', template: args[0] };
   if (route === 'task.new' && !args.length) return { action: 'new' };
   if (route === 'task.new' && args.length === 2 && args[0] === '--replace' && validTaskId(args[1]))
     return { action: 'new', replaces: args[1] };

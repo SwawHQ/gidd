@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: "Sets up Git, GitHub CLI (gh), and Node.js/Bun automatically. Handles everyday operations (clone, push, Issue, PR, Release) as well as 12 task types (contract templates) completed by combining them, such as: 1-clarifying requirements and acceptance criteria to file a GitHub Issue; 2-creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria; 3-using branches and dedicated worktrees for parallel development with an explicit merge workflow; 4-merging through an online PR workflow; 5-opening a PR for an open-source project from a fork... Most steps provide automated commands; users can separately authorize automatic execution for each step, including error handling (such as merge conflicts). Beyond direct Git/GitHub tasks, this skill also applies when users need structured, traceable, auditable workflows (via Issues and PR merges) or cross-agent collaboration and peer review."
+description: "Sets up Git, GitHub CLI (gh), and Node.js/Bun automatically. Handles everyday operations (clone, push, Issue, PR, Release) as well as 12 built-in task flows completed by combining them, such as: 1-clarifying requirements and acceptance criteria to file a GitHub Issue; 2-creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria; 3-using branches and dedicated worktrees for parallel development with an explicit merge workflow; 4-merging through an online PR workflow; 5-opening a PR for an open-source project from a fork... Most steps provide automated commands; users can separately authorize automatic execution for each step, including error handling (such as merge conflicts). Beyond direct Git/GitHub tasks, this skill also applies when users need structured, traceable, auditable workflows (via Issues and PR merges) or cross-agent collaboration and peer review."
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -21,9 +21,9 @@ gidd gh auth login   #Sign in to GitHub
 gidd node [args...]  #Run the prepared Node.js
 ```
 
-## Contract templates
+## Task flow templates
 
-Run `gidd task.contract.helper`, or see [references/contract/](references/contract/).
+Run `gidd task.flow.helper`, or see [references/flow/](references/flow/).
 
 ## Development workflow
 
@@ -33,7 +33,7 @@ List existing tasks: `gidd task`
 
 Create a blank task: `gidd task.new` to get a task ID and task directory.
 
-View task steps and permissions and proceed in order: `gidd <task-id>.steps` (for example, it prompts to complete the contract or `issue.md`).
+View task steps and permissions and proceed in order: `gidd <task-id>.steps` (for example, it prompts to configure the task flow or complete `issue.md`).
 
 Show full task status: `gidd <task-id>`
 
@@ -48,6 +48,6 @@ Shared tools (`git`, `gh`, `bun`/`node`) and global settings are stored in `~/.a
 ## References
 
 - [Installation and maintenance](references/install.md) covers installation, updates and removal.
-- [Task management](references/data.md) covers contracts, delivery, recovery and cleanup.
+- [Task management](references/data.md) covers task flows, delivery, recovery and cleanup.
 - [Commands and arguments](references/gidd.help.en.md)
 - [Tool setup](references/tools.ensure.help.en.md)

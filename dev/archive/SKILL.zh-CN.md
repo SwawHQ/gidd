@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: 自带 Git、GitHub CLI 与 Node.js/Bun 准备。可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务类型（合同模板），例如：1-先厘清需求和验收条件，建立明确的 GitHub Issue 的；2-建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的；3-要求使用分支和专用工作区，并行开发后，走明确合并流程的；4-要求走线上 PR 合并流程的；5-基于 Fork，为开源项目创建 PR 的……多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否自动执行，用户均可单独授权；除了具体的 Git/GitHub 任务，当用户要求规范/留痕/可审计（记录 Issue、使用 PR 合并可满足），或要求与别的 Agent 交叉协作、能互相评审时，本技能也能适用。
+description: 自带 Git、GitHub CLI 与 Node.js/Bun 准备。可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种内置任务流，例如：1-先厘清需求和验收条件，建立明确的 GitHub Issue 的；2-建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的；3-要求使用分支和专用工作区，并行开发后，走明确合并流程的；4-要求走线上 PR 合并流程的；5-基于 Fork，为开源项目创建 PR 的……多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否自动执行，用户均可单独授权；除了具体的 Git/GitHub 任务，当用户要求规范/留痕/可审计（记录 Issue、使用 PR 合并可满足），或要求与别的 Agent 交叉协作、能互相评审时，本技能也能适用。
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -20,9 +20,9 @@ gidd gh auth login  #登录 GitHub 账号
 gidd node [参数...]  #运行已准备的 Node.js
 ```
 
-## 可用的合同模板
+## 可用的任务流模板
 
-运行 `gidd task.contract.helper`，或参考 [references/contract/](../../skills/gidd/references/contract/)。
+运行 `gidd task.flow.helper`，或参考 [references/flow/](../../skills/gidd/references/flow/)。
 
 ## 可用的开发模式
 
@@ -32,7 +32,7 @@ gidd node [参数...]  #运行已准备的 Node.js
 
 新建空白任务：`gidd task.new`，取得任务编号与任务目录。
 
-查看任务涉及的步骤/授权约定并有序推进：`gidd <任务编号>.steps`，例如会提示完善合同、`issue.md`。
+查看任务涉及的步骤/授权约定并有序推进：`gidd <任务编号>.steps`，例如会提示完善任务流、`issue.md`。
 
 任务完整信息：`gidd <任务编号>`
 
@@ -48,6 +48,6 @@ git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.t
 ## 其他参考
 
 - [安装与维护](../../skills/gidd/references/install.zh-CN.md)：安装、更新与卸载。
-- [任务管理](../../skills/gidd/references/data.zh-CN.md)：合同、交付、恢复与清理。
+- [任务管理](../../skills/gidd/references/data.zh-CN.md)：任务流、交付、恢复与清理。
 - [命令与参数](../../skills/gidd/references/gidd.help.zh-CN.md)
 - [工具准备](../../skills/gidd/references/tools.ensure.help.zh-CN.md)

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { remoteAddress } from '../config.mjs';
 import { validLocalMerge } from '../local-delivery.mjs';
 import { registryLocation, readRegistry, updateRegistry } from '../managed-storage.mjs';
-import { isPrDelivery } from '../contract/steps.mjs';
+import { isPrDelivery } from '../flow/steps.mjs';
 import { validRemoteBinding } from '../remote-binding.mjs';
 import { plainPath } from '../storage.mjs';
 import { validTaskId } from '../task-directory.mjs';

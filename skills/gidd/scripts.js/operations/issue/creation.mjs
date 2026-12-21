@@ -8,7 +8,7 @@ import { samePath } from '../../shared/managed-storage.mjs';
 import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { prepareTaskStorage, readTask, readTasks, taskDirectory } from '../../shared/task-records.mjs';
-import { completeTaskRegistration, prepareTaskRegistration, checkPushBranchOwner, checkRequestedContract, sameRegistration } from '../../shared/task-registration.mjs';
+import { completeTaskRegistration, prepareTaskRegistration, checkPushBranchOwner, checkRequestedFlow, sameRegistration } from '../../shared/task-registration.mjs';
 
 export function verifyPublication(pending, remote) {
   const { task, document } = pending;
@@ -22,9 +22,9 @@ export function verifyPublication(pending, remote) {
 }
 
 // A confirmed POST and its retries must all register the original Issue text.
-export function registerCreatedIssue(storage, pending, planned = pending.task, contractText = pending.contract_text) {
+export function registerCreatedIssue(storage, pending, planned = pending.task, flowText = pending.flow_text) {
   const text = issueText(pending.document);
-  const task = completeTaskRegistration(storage, planned, text, contractText);
+  const task = completeTaskRegistration(storage, planned, text, flowText);
   recordIssueCopy(taskDirectory(storage, task), task, text);
   pending.phase = 'ready';
   saveCreatePending(storage, pending);
@@ -39,26 +39,26 @@ export async function resumeIssuePush({ repository, commandContext }, { issue, s
   }
 }
 
-export async function resumeIssueCreation({ repository, commandContext }, { issue, source, contract, contractText }, pending) {
+export async function resumeIssueCreation({ repository, commandContext }, { issue, source, flow, flowText }, pending) {
   const { storage, git } = commandContext;
   // The user can identify a successful POST after its response was lost
-  // by setting the Issue number in this same task's contract.
+  // by setting the Issue number in this same task's flow.
   const recovering = pending?.phase === 'creating' && samePath(pending.source, source);
   if (recovering) {
-    checkRequestedContract({ ...pending.task, issue }, contract);
+    checkRequestedFlow({ ...pending.task, issue }, flow);
     await verifyRemoteBinding(git, repository, pending.task);
   }
   if (pending?.phase === 'created' && pending.task.issue === issue && samePath(pending.source, source)) {
     const planned = pending.task;
-    checkRequestedContract(planned, contract);
+    checkRequestedFlow(planned, flow);
     await verifyRemoteBinding(git, repository, planned);
-    const resumed = { ...planned, contract: JSON.parse(JSON.stringify(contract)) };
-    registerCreatedIssue(storage, pending, resumed, contractText);
+    const resumed = { ...planned, flow: JSON.parse(JSON.stringify(flow)) };
+    registerCreatedIssue(storage, pending, resumed, flowText);
   }
 }
 
 function creationRequest(storage, pending, source, sha256, draft) {
-  // No POST can have started in planned. Revalidate a revised contract or document
+  // No POST can have started in planned. Revalidate a revised flow or document
   // through the normal creation path before replacing the journal on disk.
   if (pending?.phase === 'planned' && samePath(pending.source, source) &&
       (pending.sha256 !== sha256 || pending.document.hash !== draft.hash))
@@ -80,7 +80,7 @@ function creationRequest(storage, pending, source, sha256, draft) {
 
 export async function publishNewIssue({ repository, commandContext: context, execute, signal }, options, draft, pending) {
   const { storage } = context;
-  const { localId, source, sha256, contractText } = options;
+  const { localId, source, sha256, flowText } = options;
   pending = creationRequest(storage, pending, source, sha256, draft);
   let task, tasks;
   try {
@@ -101,10 +101,10 @@ export async function publishNewIssue({ repository, commandContext: context, exe
       const connection = await repositoryConnection(repository, { execute, signal, github: true, record: task });
       task.github_account ??= connection.target.account;
       if (!pending) {
-        pending = newCreatePending(source, sha256, task, contractText, draft);
+        pending = newCreatePending(source, sha256, task, flowText, draft);
         saveCreatePending(storage, pending);
       }
-      const only = options.contract.workspace === 'none';
+      const only = options.flow.workspace === 'none';
       const issue = await createIssue(connection, draft.title, draft.body, { document: only, beforeWrite: () => {
         pending.phase = 'creating'; saveCreatePending(storage, pending);
       } });
@@ -121,23 +121,23 @@ export async function publishNewIssue({ repository, commandContext: context, exe
       delivery: task.delivery, github_account: task.github_account,
       ...(task.issue ? { issue_created: true,
         ...(error.message === 'issue_registered' ? {} : { retry: 'gidd ' + localId +
-          (options.contract.workspace === 'none' ? '.issue.push' : '.workspace.prepare') }) } : {}) };
+          (options.flow.workspace === 'none' ? '.issue.push' : '.workspace.prepare') }) } : {}) };
     throw error;
   }
 }
 
-// A lost POST response requires an explicit Issue number in this task's contract.
+// A lost POST response requires an explicit Issue number in this task's flow.
 // Only finish recovery after validating the persisted registration.
 export function reconcileIssueCreation(storage, task, boundDirectory) {
   const journal = readCreatePending(storage);
-  if (!journal || !samePath(journal.source, join(boundDirectory ?? taskDirectory(storage, task), 'contract.toml'))) return;
+  if (!journal || !samePath(journal.source, join(boundDirectory ?? taskDirectory(storage, task), 'flow.toml'))) return;
   if (journal.phase === 'planned') unlinkSync(createPendingPath(storage));
   if (journal.phase !== 'creating') return;
-  if (!task.registration?.complete || task.contract.github?.issue?.number !== task.issue)
+  if (!task.registration?.complete || task.flow.github?.issue?.number !== task.issue)
     throw new Error('issue_creation_unconfirmed');
   const recovered = { ...journal.task, issue: task.issue };
-  checkRequestedContract(recovered, task.contract);
-  if (!sameRegistration(task, { ...recovered, contract: task.contract })) throw new Error('issue_registered');
+  checkRequestedFlow(recovered, task.flow);
+  if (!sameRegistration(task, { ...recovered, flow: task.flow })) throw new Error('issue_registered');
   saveCreatePending(storage, { ...journal, task: recovered, phase: 'ready' });
 }
 

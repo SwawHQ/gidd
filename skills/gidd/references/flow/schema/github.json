@@ -30,7 +30,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "Issue number in the target GitHub repository. The issue_pull step requires this number. Omit github.issue to create an Issue. In a publish-only contract, set this number only to recover the original Issue after an uncertain creation result.",
+          "description": "Issue number in the target GitHub repository. The issue_pull step requires this number. Omit github.issue to create an Issue. In a publish-only flow, set this number only to recover the original Issue after an uncertain creation result.",
           "examples": [
             123
           ]

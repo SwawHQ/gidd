@@ -17,7 +17,7 @@ function taskAccountRule(item, context, declaration) {
   if (reason === 'account_token_unavailable')
     return declaration.reasons.get(details.expected ? 'task_account_unavailable' : 'task_default_unavailable');
   if (reason === 'unexpected_account') {
-    if (details.source === 'contract') return declaration.reasons.get('task_contract_mismatch');
+    if (details.source === 'flow') return declaration.reasons.get('task_flow_mismatch');
     return declaration.reasons.get(details.inherited ? 'task_environment_mismatch' : 'task_default_mismatch');
   }
 }

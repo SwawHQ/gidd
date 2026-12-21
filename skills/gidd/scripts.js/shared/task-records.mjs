@@ -5,12 +5,12 @@ import { basename, dirname, join } from 'node:path';
 import { atomicWrite, initializeStorage } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
-import { isPrDelivery } from './contract/steps.mjs';
+import { isPrDelivery } from './flow/steps.mjs';
 import { validRemoteBinding } from './remote-binding.mjs';
 import { issueKey } from './issue-identity.mjs';
 import { stringify } from '../vendor/toml.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { parseContractSnapshot, readTaskContract, validateTaskContract } from './task-contract.mjs';
+import { parseFlowSnapshot, readTaskFlow, validateTaskFlow } from './task-flow.mjs';
 
 const fail = () => { throw new Error('task_invalid'); };
 const number = value => /^[1-9][0-9]*$/.test(String(value)) && Number.isSafeInteger(Number(value));
@@ -50,25 +50,25 @@ export function taskDirectory(storage, selector) {
   return path;
 }
 export const taskPath = (storage, issue) => join(taskDirectory(storage, issue), 'state.json');
-export const contractPath = (storage, issue) => join(taskDirectory(storage, issue), 'contract.toml');
+export const flowPath = (storage, issue) => join(taskDirectory(storage, issue), 'flow.toml');
 export const issuePath = (storage, issue) => join(taskDirectory(storage, issue), 'issue.md');
 export const saveIssue = (storage, issue, text) => atomicWrite(issuePath(storage, issue), text);
 export function validTask(record) {
   try {
-    if (validateTaskContract(record.contract) !== record.delivery?.mode || record.contract.target.branch !== record.target_branch ||
-        record.contract.github?.issue?.number !== undefined && record.contract.github.issue.number !== record.issue) return false;
+    if (validateTaskFlow(record.flow) !== record.delivery?.mode || record.flow.target.branch !== record.target_branch ||
+        record.flow.github?.issue?.number !== undefined && record.flow.github.issue.number !== record.issue) return false;
   } catch { return false; }
   const pr = isPrDelivery(record.delivery.mode);
   const contribution = record.delivery.mode === 'github-issue.pr-create';
   return record?.schema === 'gidd.task/v1' &&
-    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'contract', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push', 'pending_pr', 'reference', 'pr'].includes(key)) &&
+    Object.keys(record).every(key => ['schema', 'target_branch', 'delivery', 'issue', 'workspace', 'start_commit', 'flow', 'github_account', 'registration', 'preparation', 'published_head', 'pending_push', 'pending_pr', 'reference', 'pr'].includes(key)) &&
     (record.pr === undefined || pr && Number.isSafeInteger(record.pr) && record.pr > 0) &&
     (record.pending_pr === undefined || contribution && record.pending_pr === true &&
       record.workspace && record.published_head && record.pr === undefined) &&
     (record.reference === undefined || ['include', 'exclude'].includes(record.reference)) &&
     (record.pending_push === undefined || pr && record.workspace && record.pending_push &&
       Object.keys(record.pending_push).length === 2 && oid(record.pending_push.head) && record.pending_push.head !== record.published_head &&
-      record.pending_push.branch === (record.contract.git?.push_branch ?? record.contract.git?.work_branch ?? 'gidd-issue-' + record.issue)) &&
+      record.pending_push.branch === (record.flow.git?.push_branch ?? record.flow.git?.work_branch ?? 'gidd-issue-' + record.issue)) &&
     (record.published_head === undefined || pr && record.workspace && oid(record.published_head)) &&
     (record.registration === undefined || record.registration && Object.keys(record.registration).length === 2 &&
       uuid(record.registration.id) && typeof record.registration.complete === 'boolean') &&
@@ -98,16 +98,16 @@ export function readTask(storage, selector) {
   return registeredTask(directory, state);
 }
 
-export function registeredTask(directory, state, snapshot = readTaskContract(join(directory, 'contract.toml'))) {
-  const { contract_sha256, registered_contract_text, issue_sync, cleanup_pending, ...record } = state;
-  if (snapshot.sha256 !== contract_sha256) throw Object.assign(new Error('task_invalid'),
-    { details: { problem: 'contract_hash_mismatch' } });
-  if (Object.hasOwn(record, 'contract')) fail();
-  record.contract = JSON.parse(JSON.stringify(snapshot.contract));
+export function registeredTask(directory, state, snapshot = readTaskFlow(join(directory, 'flow.toml'))) {
+  const { flow_sha256, registered_flow_text, issue_sync, cleanup_pending, ...record } = state;
+  if (snapshot.sha256 !== flow_sha256) throw Object.assign(new Error('task_invalid'),
+    { details: { problem: 'flow_hash_mismatch' } });
+  if (Object.hasOwn(record, 'flow')) fail();
+  record.flow = JSON.parse(JSON.stringify(snapshot.flow));
   if (!validTask(record)) fail();
   return record;
 }
-export function readTasks(storage, onEditedContract) {
+export function readTasks(storage, onEditedFlow) {
   plainPath(storage.path);
   const seen = new Set();
   return activeTaskIds(storage).flatMap(id => {
@@ -116,42 +116,42 @@ export function readTasks(storage, onEditedContract) {
     const key = issueKey(state);
     if (seen.has(key)) fail();
     seen.add(key);
-    const path = join(directory, 'contract.toml');
-    // Cross-task resource checks use the contract that established the claim.
+    const path = join(directory, 'flow.toml');
+    // Cross-task resource checks use the flow that established the claim.
     // Without a saved copy, only a file matching the registered hash is usable.
-    if (state.registered_contract_text === undefined) return [registeredTask(directory, state)];
-    if (typeof state.registered_contract_text !== 'string') fail();
-    const saved = parseContractSnapshot(Buffer.from(state.registered_contract_text), path);
+    if (state.registered_flow_text === undefined) return [registeredTask(directory, state)];
+    if (typeof state.registered_flow_text !== 'string') fail();
+    const saved = parseFlowSnapshot(Buffer.from(state.registered_flow_text), path);
     const record = registeredTask(directory, state, saved);
-    if (onEditedContract) {
+    if (onEditedFlow) {
       let edited;
-      try { edited = readTaskContract(path); }
+      try { edited = readTaskFlow(path); }
       catch (error) {
-        if (!['task_contract_invalid', 'task_contract_unreadable', 'reparse_path'].includes(error.message)) throw error;
+        if (!['task_flow_invalid', 'task_flow_unreadable', 'reparse_path'].includes(error.message)) throw error;
       }
-      if (edited && edited.sha256 !== saved.sha256) onEditedContract(id, record, edited);
+      if (edited && edited.sha256 !== saved.sha256) onEditedFlow(id, record, edited);
     }
     return [record];
   });
 }
-export function saveTask(storage, record, contractText) {
+export function saveTask(storage, record, flowText) {
   if (!validTask(record)) fail();
   initializeStorage(storage);
-  const { contract, ...state } = record;
-  const path = contractPath(storage, record);
+  const { flow, ...state } = record;
+  const path = flowPath(storage, record);
   if (!existsSync(path)) {
     if (existsSync(taskPath(storage, record))) fail();
-    atomicWrite(path, contractText ?? stringify(contract));
+    atomicWrite(path, flowText ?? stringify(flow));
   }
-  const saved = readTaskContract(path);
-  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(saved.contract)), contract)) fail();
+  const saved = readTaskFlow(path);
+  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(saved.flow)), flow)) fail();
   const previous = taskState(dirname(path));
-  if (previous.contract_sha256 !== undefined && previous.contract_sha256 !== saved.sha256)
-    throw Object.assign(new Error('task_invalid'), { details: { problem: 'contract_hash_mismatch' } });
+  if (previous.flow_sha256 !== undefined && previous.flow_sha256 !== saved.sha256)
+    throw Object.assign(new Error('task_invalid'), { details: { problem: 'flow_hash_mismatch' } });
   if (previous.issue_sync) state.issue_sync = previous.issue_sync;
   if (previous.reference !== undefined) state.reference ??= previous.reference;
-  state.contract_sha256 = saved.sha256;
-  state.registered_contract_text = saved.text;
+  state.flow_sha256 = saved.sha256;
+  state.registered_flow_text = saved.text;
   atomicWrite(taskPath(storage, record), JSON.stringify(state) + '\n');
 }
 export function newTask(issue, delivery, target_branch) {
@@ -166,7 +166,7 @@ export function prepareTaskStorage(storage) {
 }
 
 const retentionMs = 100 * 24 * 60 * 60 * 1000;
-export const archiveFiles = ['contract.toml', 'state.json', 'notes.json', 'issue.md'];
+export const archiveFiles = ['flow.toml', 'state.json', 'notes.json', 'issue.md'];
 export const taskFiles = [...archiveFiles, 'replacement.json'];
 
 function archives(storage, warnings) {
@@ -187,7 +187,7 @@ function archives(storage, warnings) {
   return entries.flatMap(entry => {
     const match = /^([0-9]+)-([0-9]{13})-([0-9a-f-]{36})$/.exec(entry.name);
     if (!match || !validTaskId(match[1]) || !entry.isDirectory()) return [];
-    const path = join(root, entry.name, 'contract.toml');
+    const path = join(root, entry.name, 'flow.toml');
     return [{ task: match[1], time: Number(match[2]), path, source: 'archive' }];
   });
 }
@@ -226,16 +226,16 @@ function pruneArchives(storage) {
     }
     const files = entries.map(entry => entry.name);
     if (files.length === 0) { remove(directory, rmdirSync); continue; }
-    if (!files.includes('contract.toml') || files.some(name => !archiveFiles.includes(name))) continue;
+    if (!files.includes('flow.toml') || files.some(name => !archiveFiles.includes(name))) continue;
     const unexpected = entries.find(entry => !entry.isFile());
     if (unexpected) {
       keep(join(directory, unexpected.name), unexpected.isSymbolicLink() ? 'reparse_path' : 'not_regular_file');
       continue;
     }
     let snapshot;
-    try { snapshot = readTaskContract(path); }
+    try { snapshot = readTaskFlow(path); }
     catch (error) {
-      if (!['task_contract_invalid', 'task_contract_unreadable'].includes(error.message)) throw error;
+      if (!['task_flow_invalid', 'task_flow_unreadable'].includes(error.message)) throw error;
       warnings.push({ path, code: error.message });
       continue;
     }
@@ -252,15 +252,15 @@ function pruneArchives(storage) {
         }
         if (error.message !== 'data_record_invalid') throw error;
       }
-      if (state?.contract_sha256 !== snapshot.sha256) {
-        warnings.push({ path: statePath, code: state?.contract_sha256 ? 'contract_hash_mismatch' : 'data_record_invalid',
+      if (state?.flow_sha256 !== snapshot.sha256) {
+        warnings.push({ path: statePath, code: state?.flow_sha256 ? 'flow_hash_mismatch' : 'data_record_invalid',
           hint: resolveLanguage() === 'en'
-            ? 'GIDD kept this archive. Check contract.toml in the same directory and restore the matching state.json from a trusted backup. GIDD will check again when you create a task.'
-            : '已保留此归档。请核对同目录的 contract.toml，从可信备份恢复匹配的 state.json。下次新建任务时会重新检查。' });
+            ? 'GIDD kept this archive. Check flow.toml in the same directory and restore the matching state.json from a trusted backup. GIDD will check again when you create a task.'
+            : '已保留此归档。请核对同目录的 flow.toml，从可信备份恢复匹配的 state.json。下次新建任务时会重新检查。' });
         continue;
       }
     }
-    // Keep the contract until last so a partial cleanup can be retried.
+    // Keep the flow until last so a partial cleanup can be retried.
     if (files.includes('issue.md') && !remove(join(directory, 'issue.md'), unlinkSync)) continue;
     if (files.includes('notes.json') && !remove(join(directory, 'notes.json'), unlinkSync)) continue;
     if (files.includes('state.json') && !remove(join(directory, 'state.json'), unlinkSync)) continue;
@@ -270,23 +270,23 @@ function pruneArchives(storage) {
 }
 
 // The same reference preference and registration checks apply to both files.
-export function referenceContract(path, source = 'local') {
+export function referenceFlow(path, source = 'local') {
   try {
     plainPath(path);
     const directory = dirname(path);
     const record = taskState(directory);
     if (record.reference === 'exclude') return;
-    const snapshot = readTaskContract(path);
+    const snapshot = readTaskFlow(path);
     if (source === 'local' && record.issue) {
       registeredTask(directory, record, snapshot);
       source = 'active';
     }
-    if (source === 'archive' && snapshot.sha256 !== record.contract_sha256) return;
-    if (record.local_workspace && snapshot.sha256 !== record.local_workspace.contract_sha256) return;
-    return { source, contract: snapshot.contract };
+    if (source === 'archive' && snapshot.sha256 !== record.flow_sha256) return;
+    if (record.local_workspace && snapshot.sha256 !== record.local_workspace.flow_sha256) return;
+    return { source, flow: snapshot.flow };
   } catch (error) {
     if (['EACCES', 'EPERM'].includes(error.code)) return;
-    if (['data_record_invalid', 'task_contract_invalid', 'task_contract_unreadable', 'task_invalid'].includes(error.message)) return;
+    if (['data_record_invalid', 'task_flow_invalid', 'task_flow_unreadable', 'task_invalid'].includes(error.message)) return;
     throw error;
   }
 }
@@ -294,7 +294,7 @@ export function referenceContract(path, source = 'local') {
 export function referenceCandidates(storage, warnings) {
   plainPath(storage.path);
   const local = activeTaskIds(storage).map(task => ({
-    task, path: join(storage.path, 'tasks', task, 'contract.toml'), source: 'local',
+    task, path: join(storage.path, 'tasks', task, 'flow.toml'), source: 'local',
   }));
   return [...local, ...archives(storage, warnings)];
 }
@@ -306,7 +306,7 @@ export function taskReferences(storage, identify, filter) {
     let reference, time;
     try {
       time = candidate.time ?? lstatSync(path).mtimeMs;
-      reference = referenceContract(path, candidate.source);
+      reference = referenceFlow(path, candidate.source);
     } catch (error) {
       if (error.code === 'ENOENT') continue;
       if (error.message !== 'reparse_path' && !['EACCES', 'EPERM'].includes(error.code)) throw error;
@@ -314,8 +314,8 @@ export function taskReferences(storage, identify, filter) {
       continue;
     }
     if (!reference) continue;
-    const { source, contract } = reference;
-    const template = identify(contract);
+    const { source, flow } = reference;
+    const template = identify(flow);
     if (!template || filter && template !== filter) continue;
     matches.push({ time, task, source, path, ...(!filter && { template }) });
   }
@@ -341,7 +341,7 @@ export function finishRemoval(storage, id) {
   for (const name of files) {
     const path = join(directory, name);
     plainPath(path);
-    if (!['state.json', 'contract.toml'].includes(name) || !lstatSync(path).isFile()) fail();
+    if (!['state.json', 'flow.toml'].includes(name) || !lstatSync(path).isFile()) fail();
   }
   for (const name of files) unlinkSync(join(directory, name));
   rmdirSync(directory);
@@ -400,8 +400,8 @@ export function recoverPublicationArchive(storage, id) {
     renameSync(staged, active);
     return;
   }
-  const snapshot = readTaskContract(join(staged, 'contract.toml'));
-  if (snapshot.mode !== 'github-issue.publish' || snapshot.sha256 !== state.contract_sha256 ||
+  const snapshot = readTaskFlow(join(staged, 'flow.toml'));
+  if (snapshot.mode !== 'github-issue.publish' || snapshot.sha256 !== state.flow_sha256 ||
       !Number.isSafeInteger(state.issue) || state.issue < 1 || typeof state.issue_url !== 'string' ||
       !state.issue_url.endsWith('/issues/' + state.issue)) fail();
   checkPublicationFiles(staged);
@@ -421,8 +421,8 @@ function archivePublication(storage, directory, task, cleanupCheck) {
     const state = taskState(staged);
     registeredTask(staged, state);
     checkPublicationFiles(staged, directory);
-    const { reference, contract_sha256 } = state;
-    const summary = { reference, contract_sha256, issue: task.issue, issue_url: issueKey(task) };
+    const { reference, flow_sha256 } = state;
+    const summary = { reference, flow_sha256, issue: task.issue, issue_url: issueKey(task) };
     // Keep the full registration usable until the last atomic replacement of state.json.
     const prepared = join(staged, 'state.json.archive');
     atomicWrite(prepared, JSON.stringify(summary) + '\n');
@@ -450,12 +450,12 @@ export function removeTask(storage, issue, { archive = false, cleanupCheck } = {
   updateState(directory, { cleanup_pending: true });
   if (publication) return archivePublication(storage, directory, task, cleanupCheck);
   // Keep state until other files are gone, so locked files leave a retryable task.
-  const keep = archive ? archiveFiles : ['state.json', 'contract.toml'];
+  const keep = archive ? archiveFiles : ['state.json', 'flow.toml'];
   for (const name of files) if (!keep.includes(name)) unlinkSync(join(directory, name));
   if (archive) {
     const destination = moveToTaskArchive(storage, directory, basename(directory));
-    const { reference, contract_sha256 } = taskState(destination);
-    atomicWrite(join(destination, 'state.json'), JSON.stringify({ reference, contract_sha256 }) + '\n');
+    const { reference, flow_sha256 } = taskState(destination);
+    atomicWrite(join(destination, 'state.json'), JSON.stringify({ reference, flow_sha256 }) + '\n');
     return;
   }
   const destination = directory + '-removing';

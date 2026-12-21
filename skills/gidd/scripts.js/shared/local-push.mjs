@@ -5,9 +5,9 @@ import { checkPushBranchOwner, checkReceivingBranch } from './task-registration.
 import { readTasks } from './task-records.mjs';
 import { resolveLanguage } from './language.mjs';
 
-export async function inspectLocalPushTarget(repository, contract, git, saved, id) {
-  const branch = contract.target.branch;
-  let url = contract.git?.push_url, pushName;
+export async function inspectLocalPushTarget(repository, flow, git, saved, id) {
+  const branch = flow.target.branch;
+  let url = flow.git?.push_url, pushName;
   if (!url) {
     const selection = await remoteSelection(git, repository, branch);
     pushName = selection.pushName;
@@ -23,7 +23,7 @@ export async function inspectLocalPushTarget(repository, contract, git, saved, i
       ? 'Git resolved the push URL to a different address. Check url.*.insteadOf so push and verification use the same URL.'
       : 'Git 再次解析推送地址时指向了其他地址。请检查 url.*.insteadOf 规则，确保推送与核验使用同一地址。' },
   });
-  const destination = contract.git?.push_branch ?? branch;
+  const destination = flow.git?.push_branch ?? branch;
   if (saved && (saved.digest !== digest || saved.branch !== destination))
     throw Object.assign(new Error('delivery_remote_changed'), { details: {
       hint: resolveLanguage() === 'en'
@@ -34,17 +34,17 @@ export async function inspectLocalPushTarget(repository, contract, git, saved, i
   return { url, record: { name: pushName, digest, branch: destination, repository: identity } };
 }
 
-async function localPushTarget(repository, contract, { git, storage }, saved, id) {
-  const target = await inspectLocalPushTarget(repository, contract, git, saved, id);
+async function localPushTarget(repository, flow, { git, storage }, saved, id) {
+  const target = await inspectLocalPushTarget(repository, flow, git, saved, id);
   const { repository: identity, digest } = target.record;
-  const mode = contract.workspace === 'worktree' ? 'local-issue.merge-push' : 'local-issue.commit-push';
+  const mode = flow.workspace === 'worktree' ? 'local-issue.merge-push' : 'local-issue.commit-push';
   const delivery = { mode, remote: { push: { repository: identity } } };
-  checkPushBranchOwner({ delivery, contract, target_branch: contract.target.branch }, identity ? readTasks(storage) : [], storage, digest);
+  checkPushBranchOwner({ delivery, flow, target_branch: flow.target.branch }, identity ? readTasks(storage) : [], storage, digest);
   return target;
 }
 
-export async function prepareLocalPush(repository, contract, context, workspace, confirm) {
-  const { url, record } = await localPushTarget(repository, contract, context);
+export async function prepareLocalPush(repository, flow, context, workspace, confirm) {
+  const { url, record } = await localPushTarget(repository, flow, context);
   const saved = workspace?.push;
   const id = context.storage.registrationId;
   if (workspace && (!saved || saved.branch !== record.branch)) throw new Error('task_invalid');
@@ -54,8 +54,8 @@ export async function prepareLocalPush(repository, contract, context, workspace,
       status: 'confirmation_required', remote: record.name, branch: record.branch,
       previous_digest: saved.digest, digest: record.digest,
       hint: resolveLanguage() === 'en'
-        ? 'The push URL changed. Check the listed remote with git remote get-url --push. After confirmation, run next to update the registration. Push separately as specified in the contract.'
-        : '推送地址已变化。请用 git remote get-url --push 核对所列远端。确认后执行 next 更新登记，随后按合同另行推送。',
+        ? 'The push URL changed. Check the listed remote with git remote get-url --push. After confirmation, run next to update the registration. Push separately as specified in the flow.'
+        : '推送地址已变化。请用 git remote get-url --push 核对所列远端。确认后执行 next 更新登记，随后按任务流另行推送。',
       next: 'gidd ' + id + '.workspace.prepare --confirm ' + token,
     } };
   } else if (confirm) throw new Error('invalid_arguments');
@@ -73,13 +73,13 @@ export async function prepareLocalPush(repository, contract, context, workspace,
   return { record };
 }
 
-export async function deliverLocalPush(repository, contract, context, workspace, head, push, id) {
+export async function deliverLocalPush(repository, flow, context, workspace, head, push, id) {
   if (!workspace.push) throw new Error('delivery_context_required');
   const { git } = context;
-  const { url, record } = await localPushTarget(repository, contract, context, workspace.push, id);
+  const { url, record } = await localPushTarget(repository, flow, context, workspace.push, id);
   const ref = 'refs/heads/' + record.branch;
   if (push) {
-    await git(repository, contract.git?.push_url ? pushToUrl(url, ['--no-force'], head + ':' + ref)
+    await git(repository, flow.git?.push_url ? pushToUrl(url, ['--no-force'], head + ':' + ref)
       : ['push', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no',
       '--no-force', '--', record.name, head + ':' + ref]);
     return { pushed_branch: record.branch, pushed_commit: head };
@@ -87,8 +87,8 @@ export async function deliverLocalPush(repository, contract, context, workspace,
   // Query the push URL even when the fetch endpoint is a different repository.
   const undelivered = () => Object.assign(new Error('delivery_remote_not_delivered'), {
     details: { branch: record.branch, commit: head, hint: resolveLanguage() === 'en'
-      ? 'Check the remote receiving branch. Follow the contract authorization to run gidd ' + id + '.push, then retry cleanup.'
-      : '请核对远端接收分支，按合同授权执行 gidd ' + id + '.push 后重试清理。' },
+      ? 'Check the remote receiving branch. Follow the flow authorization to run gidd ' + id + '.push, then retry cleanup.'
+      : '请核对远端接收分支，按任务流授权执行 gidd ' + id + '.push 后重试清理。' },
   });
   const remote = await git(repository, ['ls-remote', '--refs', '--', url, ref]);
   const [tip, name] = remote.split('\t');

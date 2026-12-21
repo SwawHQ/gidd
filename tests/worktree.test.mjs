@@ -1,4 +1,4 @@
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { test } from 'node:test';
 import { realpathSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -370,7 +370,7 @@ test('reuse retains a released workspace while a task still references it', asyn
     const first = await s.command('acquire', ['codex/first']);
     const storage = { path: s.state, initialized: true };
     const task = { schema: 'gidd.task/v1', issue: 1, target_branch: 'main',
-      delivery: acquireOptions('codex/first').delivery, contract: fixtureContract(s.target, 'github-issue.merge-push'),
+      delivery: acquireOptions('codex/first').delivery, flow: fixtureFlow(s.target, 'github-issue.merge-push'),
       github_account: 'fixture', workspace: first.id };
     saveTask(storage, task);
     await s.command('cleanup', ['codex/first']);
@@ -1097,10 +1097,10 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     ok(cli(['lang.set', 'en']));
     const first = json(ok(cli(['task.new'])));
     assert.equal(first.hint, undefined);
-    const bodyFile = first.contract_path, body = '需求与验收\r\n"quoted" $literal `code`\n';
+    const bodyFile = first.flow_path, body = '需求与验收\r\n"quoted" $literal `code`\n';
     const title = '[gidd] 创建测试', publishedBody = body.replaceAll('\r\n', '\n');
     define(7, title, publishedBody);
-    const contents = stringify(fixtureContract(s.target, 'github-issue.merge-push'));
+    const contents = stringify(fixtureFlow(s.target, 'github-issue.merge-push'));
     write(bodyFile, contents);
     write(first.issue_path, '# ' + title + '\n\n' + body);
     assert.equal(json(cli(['issue'])).details.code, 'unknown_command');
@@ -1179,7 +1179,7 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     assert.equal(json(ok(cli(['worktree.remove', relative(s.target, acquired.workspace.path)]))).removed, true);
     define(8, '[gidd] Test', 'Requirements and acceptance');
     const second = json(ok(cli(['task.new'])));
-    write(second.contract_path, stringify(fixtureContract(s.target, 'github-issue.commit-push', {number: 8})));
+    write(second.flow_path, stringify(fixtureFlow(s.target, 'github-issue.commit-push', {number: 8})));
     ok(cli(['002.workspace.prepare']));
     const contextPath = join(s.state, 'tasks/002/state.json'), beforeDuplicate = readFileSync(contextPath, 'utf8');
     assert.equal(json(ok(cli(['002.workspace.prepare']))).workspace.path, s.target);

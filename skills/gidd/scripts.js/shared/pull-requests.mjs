@@ -40,7 +40,7 @@ export async function prConnection(repository, execute, signal, record) {
   const [owner, name] = source.split('/');
   const endpoint = `repos/${repo}/pulls`;
   const branchesMatch = (pr, record) => Number.isSafeInteger(pr?.number) && pr.number > 0 &&
-    pr.head?.ref === (record.contract?.git?.push_branch ?? record.branch) && pr.base?.ref === record.target_branch &&
+    pr.head?.ref === (record.flow?.git?.push_branch ?? record.branch) && pr.base?.ref === record.target_branch &&
     pr.head?.repo?.full_name?.toLowerCase() === source && pr.base?.repo?.full_name?.toLowerCase() === repo;
   const delivered = (pr, record, head) => branchesMatch(pr, record) && pr.state === 'closed' &&
     !!pr.merged_at && pr.head.sha === head && oid(pr.merge_commit_sha);
@@ -48,7 +48,7 @@ export async function prConnection(repository, execute, signal, record) {
     const candidates = [];
     for (let page = 1; ; page++) {
       if (page > 20) fail('worktree_pr_discovery_incomplete');
-      const query = new URLSearchParams({ state, head: owner + ':' + (record.contract?.git?.push_branch ?? record.branch),
+      const query = new URLSearchParams({ state, head: owner + ':' + (record.flow?.git?.push_branch ?? record.branch),
         base: record.target_branch, per_page: '100', page: String(page) });
       const list = await api(endpoint + '?' + query);
       if (!Array.isArray(list)) fail('worktree_pr_response_invalid');
@@ -81,7 +81,7 @@ export async function prConnection(repository, execute, signal, record) {
     if (pr.head.sha !== published) fail('pr_head_changed');
   }
   async function create(record, head, readyNumber, directory, { pending, beforeCreate } = {}) {
-    const branch = record.contract.git?.push_branch ?? record.branch;
+    const branch = record.flow.git?.push_branch ?? record.branch;
     const contribution = record.delivery.mode === 'github-issue.pr-create';
     // A retry after a lost POST must first recover and register the draft.
     if (contribution && readyNumber && readyNumber !== record.pr) fail('pr_changed');

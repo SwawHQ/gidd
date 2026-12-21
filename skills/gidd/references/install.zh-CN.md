@@ -40,7 +40,7 @@ GIDD 优先复用已有的 Git、gh 和运行时。运行时只需 Bun 或 Node.
 
 指南中的 `gidd` 代表 `& "$skill\gidd.cmd"`。用 `gidd lang.set en` 或 `gidd lang.set zh` 设置命令输出语言。运行 `gidd lang.set` 可恢复跟随系统语言。
 
-纯本地任务无需 GitHub 账号。处理 GitHub 任务时，先填写合同，再用实际任务编号代替 `001`，运行 `& "$skill\gidd.cmd" 001.gh.auth` 在线核对账号。登录可能改变该主机的 gh 活动账号。
+纯本地任务无需 GitHub 账号。处理 GitHub 任务时，先填写任务流，再用实际任务编号代替 `001`，运行 `& "$skill\gidd.cmd" 001.gh.auth` 在线核对账号。登录可能改变该主机的 gh 活动账号。
 
 ## 核对版本
 

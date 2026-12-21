@@ -7,7 +7,7 @@ import { documentHash } from '../skills/gidd/scripts.js/shared/issue-sync.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { assert, existsSync, join, mkdirSync, readFileSync, write } from './support/helpers.mjs';
 import { installation, taskCli } from './support/issue-task.mjs';
-import { fixtureContract } from './support/task-contract.mjs';
+import { fixtureFlow } from './support/task-flow.mjs';
 
 const mode = 'github-issue.publish';
 const original = '# Request\n\nRequirements\nAcceptance';
@@ -15,10 +15,10 @@ const edited = original + '\nLater edit';
 const journal = s => readCreatePending({ path: s.target + '.gidd' });
 const writes = s => s.control.calls.flatMap(args => args.filter(arg => ['POST', 'PATCH'].includes(arg)));
 const publication = async (s, name = 'publish') => {
-  const file = s.contractFile(name, {}, mode);
-  const draft = await s.loadContract(file);
+  const file = s.flowFile(name, {}, mode);
+  const draft = await s.loadFlow(file);
   const run = (action, ...args) => s.invoke(action, [draft.task, ...args]);
-  const number = n => write(draft.contract_path, readFileSync(file, 'utf8') + '\n[github.issue]\nnumber = ' + n + '\n');
+  const number = n => write(draft.flow_path, readFileSync(file, 'utf8') + '\n[github.issue]\nnumber = ' + n + '\n');
   return { ...draft, file, run, number, publish: () => run('issue.push') };
 };
 
@@ -41,7 +41,7 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     write(d.issue_path, original);
     d.number(1);
     for (const action of ['steps', 'issue.push']) await assert.rejects(d.run(action), /issue_publication_number_invalid/);
-    write(d.contract_path, readFileSync(d.file));
+    write(d.flow_path, readFileSync(d.file));
     assert.deepEqual(writes(s), []);
     const report = await d.publish();
     assert.equal(report.issue_created, true);
@@ -82,7 +82,7 @@ test('publish-only leaves an occupied dirty checkout intact and never updates or
     assert.equal(taskState(archived).issue, 11);
     assert.equal(readFileSync(join(archived, 'issue.md'), 'utf8'), edited + '!');
     assert.ok(existsSync(join(archived, 'notes.json')));
-    assert.ok(taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task && row.source === 'archive'));
+    assert.ok(taskCli(s.target)('task.flow.recent', 'github-issue.publish').recent.some(row => row.task === d.task && row.source === 'archive'));
     assert.equal(s.control.issues.get(11).state, 'open');
     assert.deepEqual(writes(s), ['POST']);
     assert.deepEqual(checkout(), before);
@@ -136,13 +136,13 @@ test('a confirmed POST reserves the Issue against another task before registrati
     rmdirSync(path);
     const pending = journal(s);
     assert.equal(pending.phase, 'created');
-    const other = await s.loadContract(s.contractFile('other', { number: 11 }));
+    const other = await s.loadFlow(s.flowFile('other', { number: 11 }));
     write(other.issue_path, original);
     await s.invoke('issue.compare', [other.task, '--sync']);
     write(other.issue_path, edited);
     const before = { ...s.control.issues.get(11) };
     const push = (...args) => s.invoke('issue.push', [other.task, ...args]);
-    await assert.rejects(push(), error => error.message === 'issue_registered' && error.details.source === owner.contract_path);
+    await assert.rejects(push(), error => error.message === 'issue_registered' && error.details.source === owner.flow_path);
     await assert.rejects(push('--confirm', 'a'.repeat(64)), /issue_registered/);
     await assert.rejects(s.invoke('workspace.prepare', [other.task]), /issue_registered/);
     assert.deepEqual(s.control.issues.get(11), before);
@@ -164,10 +164,10 @@ test('an interrupted publication reserves its Issue only in the original reposit
     s.control.intercept = null;
     rmdirSync(blocked);
     const pending = journal(s), remote = s.control.issues.get(11);
-    const other = await s.loadContract(s.contractFile('other', { number: 11 }));
-    const contract = fixtureContract(s.target, 'github-issue.commit-push', { number: 11 });
-    contract.git.push_url = 'https://github.com/test/other.git';
-    write(other.contract_path, stringify(contract));
+    const other = await s.loadFlow(s.flowFile('other', { number: 11 }));
+    const flow = fixtureFlow(s.target, 'github-issue.commit-push', { number: 11 });
+    flow.git.push_url = 'https://github.com/test/other.git';
+    write(other.flow_path, stringify(flow));
     write(other.issue_path, original);
     const url = 'https://github.com/test/other/issues/11';
     s.control.issues.set(11, { ...remote, html_url: url });
@@ -207,7 +207,7 @@ test('publish-only verifies a lost POST against the original request before manu
     assert.match((await d.run('steps')).hint, /github.issue.number/);
     write(d.issue_path, edited);
     await assert.rejects(d.publish(), /issue_creation_unconfirmed/);
-    write(d.contract_path, readFileSync(s.contractFile('wrong', { number: 11 })));
+    write(d.flow_path, readFileSync(s.flowFile('wrong', { number: 11 })));
     await assert.rejects(d.publish(), /issue_binding_mismatch/);
     d.number(11);
     s.control.account = 'different';
@@ -252,7 +252,7 @@ test('publish-only resumes a confirmed POST and replays after the journal has mo
     write(d.issue_path, edited);
     d.number(10);
     await assert.rejects(d.publish(), /issue_binding_mismatch/);
-    write(d.contract_path, readFileSync(d.file));
+    write(d.flow_path, readFileSync(d.file));
     assert.equal((await d.publish()).issue_sync.status, 'local_changed');
     assert.equal(taskState(d.directory).issue_sync.sha256, documentHash(original));
     assert.equal(readFileSync(d.issue_path, 'utf8'), edited);
@@ -336,7 +336,7 @@ test('a recreated task directory cannot republish an Issue during interrupted ar
     await other.publish();
     const pending = journal(s);
     assert.equal(pending.task.issue, 12);
-    write(d.contract_path, readFileSync(d.file));
+    write(d.flow_path, readFileSync(d.file));
     write(d.issue_path, edited);
     const conflict = error => error.message === 'task_archive_conflict' &&
       error.details.directory === d.directory && error.details.staged_directory === staged;
@@ -346,7 +346,7 @@ test('a recreated task directory cannot republish an Issue during interrupted ar
     const list = cli('task').tasks;
     assert.equal(list.find(row => row.task === d.task).details.code, 'task_archive_conflict');
     assert.equal(list.find(row => row.task === other.task).issue, 12);
-    const diagnostic = cli(d.task + '.doctor', '--offline').checks.find(row => row.id === 'folder.gidd.contract');
+    const diagnostic = cli(d.task + '.doctor', '--offline').checks.find(row => row.id === 'folder.gidd.flow');
     assert.equal(diagnostic.details.code, 'task_archive_conflict');
     assert.equal(diagnostic.details.directory, d.directory);
     assert.equal(diagnostic.details.staged_directory, staged);
@@ -377,7 +377,7 @@ test('publish-only cleanup discards only its own interrupted summary writes', as
     assert.equal((await d.run('cleanup')).status, 'success');
     const archive = join(s.target + '.gidd', 'archive');
     const dir = join(archive, readdirSync(archive)[0]);
-    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'issue.md', 'state.json']);
+    assert.deepEqual(readdirSync(dir).sort(), ['flow.toml', 'issue.md', 'state.json']);
     assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), original);
     const expired = d.task + '-' + (Date.now() - 101 * 86400000) + '-01234567-89ab-4def-8012-3456789abcde';
     fs.renameSync(dir, join(archive, expired));
@@ -420,8 +420,8 @@ test('publish-only cleanup is retryable after a summary write or final archive r
     assert.equal(list.pending_replacements[0].task, replacement.task);
     assert.equal(cli('task', '--issue', '11').tasks[0].next, 'gidd ' + d.task + '.cleanup');
     assert.equal((await d.run('status')).next, 'gidd ' + d.task + '.cleanup');
-    const developer = await s.loadContract(s.contractFile('develop', { number: 11 }));
-    write(developer.contract_path, stringify(fixtureContract(s.target, 'github-issue.commit-push', { number: 11 }, 'pull')));
+    const developer = await s.loadFlow(s.flowFile('develop', { number: 11 }));
+    write(developer.flow_path, stringify(fixtureFlow(s.target, 'github-issue.commit-push', { number: 11 }, 'pull')));
     assert.equal((await s.invoke('issue.pull', [developer.task])).issue_sync.status, 'pulled');
     await assert.rejects(s.invoke('workspace.prepare', [developer.task]), /issue_registered/);
     const other = await publication(s, 'other');
@@ -438,7 +438,7 @@ test('publish-only cleanup is retryable after a summary write or final archive r
     assert.equal(archives.length, 1);
     const dir = join(archive, archives[0]);
     assert.equal(taskState(dir).issue_url, result.issue.url);
-    assert.deepEqual(readdirSync(dir).sort(), ['contract.toml', 'issue.md', 'state.json']);
+    assert.deepEqual(readdirSync(dir).sort(), ['flow.toml', 'issue.md', 'state.json']);
     assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), original);
     assert.deepEqual(writes(s), ['POST', 'POST']);
   } finally { fs.openSync = open; fs.renameSync = rename; syncBuiltinESMExports(); await s.dispose(); }
@@ -451,8 +451,8 @@ test('publish-only cleanup can retry and release the open Issue for an independe
     write(d.issue_path, original);
     await d.run('ref', 'exclude');
     await d.publish();
-    const developer = await s.loadContract(s.contractFile('develop', { number: 11 }));
-    write(developer.contract_path, stringify(fixtureContract(s.target, 'github-issue.commit-push', { number: 11 }, 'pull')));
+    const developer = await s.loadFlow(s.flowFile('develop', { number: 11 }));
+    write(developer.flow_path, stringify(fixtureFlow(s.target, 'github-issue.commit-push', { number: 11 }, 'pull')));
     assert.equal((await s.invoke('issue.pull', [developer.task])).issue_sync.status, 'pulled');
     const prepare = () => s.invoke('workspace.prepare', [developer.task]);
     await assert.rejects(prepare(), /issue_registered/);
@@ -468,7 +468,7 @@ test('publish-only cleanup can retry and release the open Issue for an independe
     assert.equal(saved.issue, 11);
     assert.equal(readFileSync(join(archive, readdirSync(archive)[0], 'issue.md'), 'utf8'), original);
     assert.deepEqual((await s.invoke('issue.helper', [developer.task, 'github-issue.publish'])).recent, []);
-    assert.ok(!taskCli(s.target)('task.contract.recent', 'github-issue.publish').recent.some(row => row.task === d.task));
+    assert.ok(!taskCli(s.target)('task.flow.recent', 'github-issue.publish').recent.some(row => row.task === d.task));
     assert.equal((await prepare()).issue.number, 11);
     assert.equal(taskState(developer.directory).workspace, 'target');
     assert.equal(readFileSync(developer.issue_path, 'utf8'), original);

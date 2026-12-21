@@ -5,7 +5,7 @@
 ```powershell
 .\dev.cmd .info                   #查看 Bun 和 Node 的路径与状态
 .\dev.cmd .setup                  #准备两个运行时，缺少时联网下载
-.\dev.cmd .test-node contract     #用 Node 运行合同测试
+.\dev.cmd .test-node flow         #用 Node 运行任务流测试
 .\dev.cmd .test-bun issue-task    #用 Bun 运行任务测试
 .\dev.cmd .test entry             #依次用 Bun 和 Node 运行入口测试
 .\dev.cmd .test                   #依次用 Bun 和 Node 运行全部离线测试
@@ -31,11 +31,11 @@
 | `setup` | setup | 工具安装、校验和中断恢复 |
 | `process` | process | 子进程、管道和取消 |
 | `dev` | dev | 开发命令和 PowerShell 脚本 |
-| `skill` | skill | 技能元数据、文档链接和合同模板 |
+| `skill` | skill | 技能元数据、文档链接和任务流模板 |
 | `config` | config、remotes | 语言、配置和 Git 远端 |
 | `github` | github、execution | GitHub 请求和工具执行 |
 | `entry` | entry、repository-entry | 命令入口和仓库定位 |
-| `contract` | task-contract、contract-local、contract-handoff、contract-registration、contract-pull | 合同约束、本地任务、交接、登记和拉取 Issue |
+| `flow` | task-flow、flow-local、flow-handoff、flow-registration、flow-pull | 任务流约束、本地任务、交接、登记和拉取 Issue |
 | `worktree` | worktree | 工作树准备、复用和清理 |
 | `gh` | gh | 任务账号登录 |
 | `issue` | issues、issue、issue-publish | Issue 创建、登记和仅发布流程 |

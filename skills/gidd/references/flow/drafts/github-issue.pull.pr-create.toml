@@ -2,7 +2,7 @@
 # 请按实际仓库修改示例值，并填写已有 Issue 编号。
 # 本例关联 team/project#123，从 contributor/project 的 fix-123 分支向 team/project 的 main 分支提交 PR。
 
-schema = "gidd.task-contract/v1"
+schema = "gidd.task-flow/v1"
 description = "从上游 Issue 拉取需求，创建 PR 供维护者审查。保留工作区和工作分支，便于按审查意见继续修改。"
 workspace = "worktree"
 push_from = "work"

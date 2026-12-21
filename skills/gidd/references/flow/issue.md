@@ -11,4 +11,4 @@ Describe the goal, the scope of the changes and what is out of scope.
 
 ## Completion
 
-- [ ] All acceptance criteria are met. Delivery is complete as specified in the task contract.
+- [ ] All acceptance criteria are met. Delivery is complete as specified in the task flow.

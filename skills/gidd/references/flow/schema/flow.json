@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GIDD task contract",
-  "description": "The contract specifies the target repository, Issue, workspace, push destination, step order and authorization for each step.",
+  "title": "GIDD task flow",
+  "description": "The flow specifies the target repository, Issue, workspace, push destination, step order and authorization for each step.",
   "type": "object",
   "required": [
     "schema",
@@ -12,7 +12,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "gidd.task-contract/v1"
+      "const": "gidd.task-flow/v1"
     },
     "workspace": {
       "type": "string",
@@ -34,7 +34,7 @@
     "description": {
       "type": "string",
       "pattern": "\\S",
-      "description": "Purpose of the contract."
+      "description": "Purpose of the flow."
     },
     "steps_prompt": {
       "type": "string",

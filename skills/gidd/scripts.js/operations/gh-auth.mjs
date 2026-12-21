@@ -17,10 +17,10 @@ export async function authorizeTaskGitHub(id, { storage, git, invoke, env }, { s
   } catch (error) {
     if (error.message === 'delivery_not_applicable') {
       error.taskAuthHint = english ? 'Local Issue tasks do not require GitHub sign-in.' : '此任务使用本地需求，无需登录 GitHub。';
-    } else if (['task_contract_invalid', 'task_contract_unreadable'].includes(error.message)) {
+    } else if (['task_flow_invalid', 'task_flow_unreadable'].includes(error.message)) {
       error.taskAuthHint = english
-        ? 'Run gidd ' + id + '.steps to complete or correct the task contract.'
-        : '请运行 gidd ' + id + '.steps，按提示填写或修正任务合同。';
+        ? 'Run gidd ' + id + '.steps to complete or correct the task flow.'
+        : '请运行 gidd ' + id + '.steps，按提示填写或修正任务流。';
     }
     throw error;
   }
@@ -29,7 +29,7 @@ export async function authorizeTaskGitHub(id, { storage, git, invoke, env }, { s
   const tools = boundTools(toolsRoot());
   const gh = tools.gh.path;
   const options = { cwd: storage.main, env, signal, execute: invoke };
-  const source = account ? 'contract' : 'gh_default';
+  const source = account ? 'flow' : 'gh_default';
   const diagnose = 'gidd ' + id + '.doctor';
   let signedIn = false;
   try {

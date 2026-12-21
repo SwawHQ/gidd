@@ -8,7 +8,7 @@ import { activeTaskIds, pendingPublicationIds, taskId } from './task-directory.m
 import { pendingReplacements, prepareReplacement, newReplacementResult } from './task-replacements.mjs';
 
 export function issueTemplate() {
-  return readFileSync(new URL('../../references/contract/issue.md', import.meta.url));
+  return readFileSync(new URL('../../references/flow/issue.md', import.meta.url));
 }
 
 const issueText = value => value.toString().replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
@@ -35,13 +35,13 @@ export function newLocalTask(storage, replaces) {
   const staging = join(root, '.' + randomUUID());
   mkdirSync(staging);
   try {
-    atomicWrite(join(staging, 'contract.toml'), '');
+    atomicWrite(join(staging, 'flow.toml'), '');
     atomicWrite(join(staging, 'issue.md'), issueTemplate());
     if (replacement) atomicWrite(join(staging, 'replacement.json'), JSON.stringify(replacement.metadata) + '\n');
     renameSync(staging, directory);
   } finally { if (existsSync(staging)) rmSync(staging, { recursive: true }); }
   if (replaces) return newReplacementResult(directory, id, replaces);
-  return { task: id, directory, next: 'gidd ' + id + '.steps', contract_path: join(directory, 'contract.toml'), issue_path: join(directory, 'issue.md') };
+  return { task: id, directory, next: 'gidd ' + id + '.steps', flow_path: join(directory, 'flow.toml'), issue_path: join(directory, 'issue.md') };
 }
 
 export function taskNotes(directory, text) {

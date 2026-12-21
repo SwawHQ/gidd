@@ -1,14 +1,14 @@
 import { readdirSync } from 'node:fs';
 import { posix } from 'node:path';
-import { readContractSchema, validateTaskContract } from '../skills/gidd/scripts.js/shared/task-contract.mjs';
+import { readFlowSchema, validateTaskFlow } from '../skills/gidd/scripts.js/shared/task-flow.mjs';
 import { test } from 'node:test';
 import { assert, fixture, join, repo, readFileSync, write } from './support/helpers.mjs';
-import { templateName } from './support/task-contract.mjs';
+import { templateName } from './support/task-flow.mjs';
 import { validateFrontmatter, validateLocalLinks, validateSkill } from '../dev/validate-skill.mjs';
 import { parse } from '../skills/gidd/scripts.js/vendor/toml.mjs';
 import { remoteAddress } from '../skills/gidd/scripts.js/shared/config.mjs';
 
-const directory = join(repo, 'skills/gidd/references/contract');
+const directory = join(repo, 'skills/gidd/references/flow');
 const deliveryActions = {
   'github-issue.publish': [],
   'github-issue.commit-push': ['push'],
@@ -37,10 +37,10 @@ test('the standalone skill includes both licenses and its Windows entry points',
     assert.ok(readFileSync(join(root, name), 'utf8').trim(), name);
 });
 
-test('built-in contracts, schemas and the Issue template use English independent of the command language', () => {
+test('built-in flows, schemas and the Issue template use English independent of the command language', () => {
   assert.match(readFileSync(join(directory, 'issue.md'), 'utf8'), /^## Acceptance criteria$/m);
   for (const name of readdirSync(directory, { recursive: true })) {
-    // Contract drafts can use the reviewers' language until they become built-in templates.
+    // Flow drafts can use the reviewers' language until they become built-in templates.
     if (/^drafts[\\/][^\\/]+\.toml$/.test(name)) continue;
     if (/\.(toml|json|md)$/.test(name))
       assert.doesNotMatch(readFileSync(join(directory, name), 'utf8'), /\p{Script=Han}/u, name);
@@ -69,8 +69,9 @@ test('GIDD modules keep shared capabilities independent of operations and comman
   }
 });
 
-test('task templates keep the fixed delivery plans and their authorization rules', () => {
-  const schema = readContractSchema();
+test('task flow templates keep the fixed delivery plans and their authorization rules', () => {
+  const schema = readFlowSchema();
+  assert.equal(schema.properties.schema.const, 'gidd.task-flow/v1');
   assert.equal(schema.additionalProperties, false);
   for (const key of ['mode', 'authorization']) {
     assert.equal(schema.properties[key], undefined);
@@ -108,38 +109,38 @@ test('task templates keep the fixed delivery plans and their authorization rules
       const file = templateName(mode, start[0] === 'issue_pull' ? 'pull' : 'publish') + '.toml';
       files.push(file);
       const text = readFileSync(join(directory, file), 'utf8');
-      const contract = parse(text);
-      assert.equal(contract.schema, schema.properties.schema.const);
-      assert.equal(contract.mode, undefined);
-      assert.equal(contract.authorization, undefined);
-      assert.equal(contract.workspace, only ? 'none' : mode.includes('.commit') ? 'target' : 'worktree');
+      const flow = parse(text);
+      assert.equal(flow.schema, schema.properties.schema.const);
+      assert.equal(flow.mode, undefined);
+      assert.equal(flow.authorization, undefined);
+      assert.equal(flow.workspace, only ? 'none' : mode.includes('.commit') ? 'target' : 'worktree');
       const pushFrom = delivery.includes('pr_create') ? 'work' : 'target';
-      assert.equal(contract.push_from, delivery.includes('push') ? pushFrom : undefined);
-      assert.equal(properties.workspace.const, contract.workspace);
-      assert.deepEqual(properties.push_from, contract.push_from ? { const: contract.push_from } : false);
+      assert.equal(flow.push_from, delivery.includes('push') ? pushFrom : undefined);
+      assert.equal(properties.workspace.const, flow.workspace);
+      assert.deepEqual(properties.push_from, flow.push_from ? { const: flow.push_from } : false);
       const order = only ? [...start, 'cleanup'] : [...start, 'workspace_prepare', 'development', 'internal_acceptance', 'add', 'commit', ...delivery];
       if (!only && !review) {
         if (github) order.push('close_issue');
         order.push('cleanup');
       }
-      assert.deepEqual(contract.steps.map(step => step.action), order, file);
+      assert.deepEqual(flow.steps.map(step => step.action), order, file);
       assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
       assert.equal(sequences[i].minItems, order.length);
       assert.equal(sequences[i].maxItems, order.length);
       for (const action of order) actions.add(action);
       for (const [key, field] of Object.entries(schema.properties.target.properties)) {
-        assert.match(contract.target[key], new RegExp(field.pattern));
+        assert.match(flow.target[key], new RegExp(field.pattern));
       }
       if (github) {
-        assert.deepEqual(contract.github, review ? { repository: 'team/project' } : {}, file);
-        assert.deepEqual(contract.git, review ? {
+        assert.deepEqual(flow.github, review ? { repository: 'team/project' } : {}, file);
+        assert.deepEqual(flow.git, review ? {
           fetch_url: 'https://github.com/team/project.git', push_url: 'git@github.com:contributor/project.git',
         } : only ? undefined : {}, file);
         const linked = parse(text.replace('# issue.number = 123', 'issue.number = 42'));
         assert.equal(linked.github.issue?.number, 42, file);
-        assert.equal(validateTaskContract(linked), mode, file);
-      } else assert.equal(contract.github, undefined);
-      for (const step of contract.steps) {
+        assert.equal(validateTaskFlow(linked), mode, file);
+      } else assert.equal(flow.github, undefined);
+      for (const step of flow.steps) {
         assert.match(step.description, /\S/);
         assert.equal(step.authorization, 'ask', file + ':' + step.action);
         const hasError = errorRule.if.properties.action.enum.includes(step.action);
@@ -158,8 +159,8 @@ test('task templates keep the fixed delivery plans and their authorization rules
   assert.deepEqual(readdirSync(directory).filter(file => file.endsWith('.toml')).sort(), files.sort());
 });
 
-test('optional contract Git examples preserve defaults and mode limits', () => {
-  const schema = readContractSchema();
+test('optional flow Git examples preserve defaults and mode limits', () => {
+  const schema = readFlowSchema();
   assert.equal(schema.required.includes('git'), false);
   assert.equal(schema.required.includes('github'), false);
   for (const rule of schema.oneOf) {
@@ -174,7 +175,7 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
       if (rule.properties.git?.properties[key] !== false) filled.git[key] = field.examples[0];
     }
     filled.github.account = schema.properties.github.properties.account.examples[0];
-    assert.equal(validateTaskContract(filled), mode);
+    assert.equal(validateTaskFlow(filled), mode);
     for (const [key, value] of Object.entries(filled.git)) {
       const field = schema.properties.git.properties[key];
       const limit = rule.properties.git?.properties[key];
@@ -208,8 +209,8 @@ test('optional contract Git examples preserve defaults and mode limits', () => {
   }
 });
 
-test('task contract patterns reject empty text and invalid target paths', () => {
-  const schema = readContractSchema();
+test('task flow patterns reject empty text and invalid target paths', () => {
+  const schema = readFlowSchema();
   const fields = [
     [schema.properties.target.properties.repository, ['D:/repo', '\\\\server\\share\\repo'], ['', 'repo', 'D:repo', 'D:/repo\nother', 'D:/repo\n', 'D:/repo\r']],
     [schema.properties.target.properties.branch, ['main', 'feature/task'], ['', 'refs/heads/main', '-main', 'two branches', 'main\n']],

@@ -1,5 +1,5 @@
-# See schema/contract.json for all fields.
-schema = "gidd.task-contract/v1"
+# See schema/flow.json for all fields.
+schema = "gidd.task-flow/v1"
 description = "Create a GitHub Issue and archive the local task. Leave the Issue open."
 workspace = "none"
 

@@ -8,32 +8,32 @@ import { assert, fixture, join, repo, readFileSync, write, run, ok, nodeExecutab
 import { installation, taskCli } from './support/issue-task.mjs';
 import { readTask, readTasks, taskPath } from '../skills/gidd/scripts.js/shared/task-records.mjs';
 
-function writeFixtureTask(storage, issue, { contract, ...state }) {
-  const text = stringify(contract);
-  write(join(dirname(taskPath(storage, issue)), 'contract.toml'), text);
-  state.contract_sha256 = createHash('sha256').update(text).digest('hex');
+function writeFixtureTask(storage, issue, { flow, ...state }) {
+  const text = stringify(flow);
+  write(join(dirname(taskPath(storage, issue)), 'flow.toml'), text);
+  state.flow_sha256 = createHash('sha256').update(text).digest('hex');
   write(taskPath(storage, issue), JSON.stringify(state));
 }
 
-for (const existing of [true, false]) test('contract registration and retry: ' + (existing ? 'existing' : 'new') + ' Issue', async t => {
+for (const existing of [true, false]) test('flow registration and retry: ' + (existing ? 'existing' : 'new') + ' Issue', async t => {
   const s = installation(t);
   try {
     const file = join(s.root, 'request.toml');
-    let source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.merge-push.toml'), 'utf8')
+    let source = readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.merge-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'));
     source = source.replace('[git]', '[git]\npush_branch = "delivery"');
     if (existing) source = source.replace('# issue.number = 123', 'issue.number = 2');
     write(file, source);
     write(join(s.root, 'issue.md'), '# Test issue\n\nAcceptance');
     s.control.fetchFailure = true;
-    await assert.rejects(s.prepareContract(file), /delivery_remote_failed/);
+    await assert.rejects(s.prepareFlow(file), /delivery_remote_failed/);
     s.control.fetchFailure = false;
-    const report = await s.prepareContract(file);
-    const repeated = await s.prepareContract(file);
+    const report = await s.prepareFlow(file);
+    const repeated = await s.prepareFlow(file);
     assert.equal(repeated.workspace.path, report.workspace.path);
     assert.equal(report.issue_created, false);
     assert.equal(s.control.calls.filter(a => a.includes('POST')).length, existing ? 0 : 1);
-    assert.equal(readTask({ path: s.target + '.gidd' }, report.issue.number).contract.target.branch, 'main');
+    assert.equal(readTask({ path: s.target + '.gidd' }, report.issue.number).flow.target.branch, 'main');
     s.change(report.workspace.path);
     await s.invoke('merge', [String(report.issue.number)]);
     await s.invoke('push', [String(report.issue.number)]);
@@ -46,15 +46,15 @@ test('PR verification and cleanup use the receiving branch', async t => {
   const s = installation(t);
   try {
     const file = join(s.root, 'pr.toml');
-    write(file, readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.pr-merge.toml'), 'utf8')
+    write(file, readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.pr-merge.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 7')
       .replace('[git]', '[git]\npush_branch = "review/task"')
       .replace('[git]', '[git]\nwork_branch = "task/example"'));
-    const { workspace } = await s.prepareContract(file);
+    const { workspace } = await s.prepareFlow(file);
     const second = join(s.root, 'second.toml');
     write(second, readFileSync(file, 'utf8').replace('number = 7', 'number = 6').replace('task/example', 'task/second'));
-    await assert.rejects(s.prepareContract(second), error => {
+    await assert.rejects(s.prepareFlow(second), error => {
       assert.equal(error.message, 'delivery_push_branch_in_use');
       assert.deepEqual(error.details, { push_branch: 'review/task', owner_issue: 7 });
       return true;
@@ -64,10 +64,10 @@ test('PR verification and cleanup use the receiving branch', async t => {
     write(join(s.root, 'issue.md'), '# New task\n\nAcceptance');
     for (const destination of ['review', 'review/task', 'review/task/sub']) {
       write(draft, request.replace('push_branch = "review/task"', 'push_branch = "' + destination + '"'));
-      await assert.rejects(s.prepareContract(draft), /delivery_push_branch_in_use/);
+      await assert.rejects(s.prepareFlow(draft), /delivery_push_branch_in_use/);
     }
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
-    assert.equal((await s.prepareContract(file)).workspace.path, workspace.path);
+    assert.equal((await s.prepareFlow(file)).workspace.path, workspace.path);
     const head = s.change(workspace.path);
     assert.ok((await s.invoke('steps', ['7'])).steps.some(step => step.command === 'gidd ' + s.taskId(7) + '.pr-create'));
     await assert.rejects(s.invoke('pr-create', ['7']), /pr_push_required/);
@@ -116,7 +116,7 @@ test('PR verification and cleanup use the receiving branch', async t => {
     assert.equal(s.native(['branch', '--list', 'review/task'], s.bare), '');
     assert.equal(s.native(['branch', '--list', 'task/example']), '');
     assert.equal(s.control.issues.get(7).state, 'closed');
-    assert.equal((await s.prepareContract(second)).workspace.branch, 'task/second');
+    assert.equal((await s.prepareFlow(second)).workspace.branch, 'task/second');
   } finally { await s.dispose(); }
 });
 
@@ -135,22 +135,22 @@ for (const length of [256, 257]) test('draft PR title for a commit subject of le
 test('PR cleanup protects another active PR target in the same remote repository', async t => {
   const s = installation(t);
   try {
-    const first = s.contractFile('first', { number: 7 }, 'github-issue.pr-merge');
+    const first = s.flowFile('first', { number: 7 }, 'github-issue.pr-merge');
     write(first, readFileSync(first, 'utf8').replace('[git]', '[git]\npush_branch = "review/first"'));
-    const { workspace } = await s.prepareContract(first);
+    const { workspace } = await s.prepareFlow(first);
     const head = s.change(workspace.path);
     await s.invoke('push', ['7']);
     await s.invoke('workspace', ['3', 'github-issue.pr-merge']);
     s.native(['switch', '-c', 'review/first', head]);
-    const next = s.contractFile('next', { title: 'Stacked PR', body: 'Acceptance' }, 'github-issue.pr-merge');
+    const next = s.flowFile('next', { title: 'Stacked PR', body: 'Acceptance' }, 'github-issue.pr-merge');
     write(next, readFileSync(next, 'utf8').replace(/branch\s*=\s*"main"/, 'branch = "review/first"'));
-    await assert.rejects(s.prepareContract(next), { message: 'delivery_push_branch_in_use',
+    await assert.rejects(s.prepareFlow(next), { message: 'delivery_push_branch_in_use',
       details: { push_branch: 'review/first', owner_issue: 7 } });
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     s.native(['switch', 'main']);
     const storage = { path: s.target + '.gidd' };
     const other = readTask(storage, 3);
-    other.target_branch = other.contract.target.branch = 'review/first';
+    other.target_branch = other.flow.target.branch = 'review/first';
     writeFixtureTask(storage, 3, other);
     await assert.rejects(s.invoke('cleanup', ['7']), { message: 'delivery_push_branch_in_use',
       details: { push_branch: 'review/first', owner_issue: 3 } });
@@ -161,10 +161,10 @@ test('PR cleanup protects another active PR target in the same remote repository
 test('gh HTTPS fetch host mismatch stops Issue registration before POST', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('hosts', { title: 'Host check', body: 'Acceptance' }, 'github-issue.commit-push');
+    const file = s.flowFile('hosts', { title: 'Host check', body: 'Acceptance' }, 'github-issue.commit-push');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
     s.native(['remote', 'set-url', '--push', 'origin', 'https://github.example.org/test/repo.git']);
-    await assert.rejects(s.prepareContract(file), /credential_host_mismatch/);
+    await assert.rejects(s.prepareFlow(file), /credential_host_mismatch/);
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
   } finally { await s.dispose(); }
@@ -173,13 +173,13 @@ test('gh HTTPS fetch host mismatch stops Issue registration before POST', async 
 test('invalid local work branch is rejected before remote Issue creation', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('invalid-branch', { title: 'Example', body: 'Example' }, 'github-issue.pr-merge');
+    const file = s.flowFile('invalid-branch', { title: 'Example', body: 'Example' }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     for (const branch of ['HEAD', 'feature/a|b', 'con', 'feature/Aux.txt', 'LPT1/topic', 'feature./topic',
       'a'.repeat(256) + '/topic', 'a'.repeat(251), '😀'.repeat(125) + 'a']) {
       write(file, source.replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
-      await assert.rejects(s.prepareContract(file), error => {
-        assert.equal(error.message, 'task_contract_invalid');
+      await assert.rejects(s.prepareFlow(file), error => {
+        assert.equal(error.message, 'task_flow_invalid');
         assert.equal(error.details.field, 'git.work_branch');
         return true;
       });
@@ -190,11 +190,11 @@ test('invalid local work branch is rejected before remote Issue creation', async
 });
 
 async function prepareLocalPushFixture(s, branch) {
-  const file = s.contractFile('local-push', { title: 'Local', body: 'Acceptance' }, 'local-issue.commit-push');
-  const contract = parse(readFileSync(file, 'utf8'));
-  contract.git.push_branch = branch;
-  write(file, stringify(contract));
-  const draft = await s.loadContract(file);
+  const file = s.flowFile('local-push', { title: 'Local', body: 'Acceptance' }, 'local-issue.commit-push');
+  const flow = parse(readFileSync(file, 'utf8'));
+  flow.git.push_branch = branch;
+  write(file, stringify(flow));
+  const draft = await s.loadFlow(file);
   write(draft.issue_path, '# Local\n\nAcceptance');
   await s.invoke('workspace.prepare', [draft.task]);
   return draft.task;
@@ -205,7 +205,7 @@ test('default PR branch is checked against local push after Issue creation', asy
   try {
     const owner = await prepareLocalPushFixture(s, 'gidd-issue-42');
     s.control.nextIssue = 42;
-    const draft = await s.loadContract(s.contractFile('pr', { title: 'PR', body: 'Acceptance' }, 'github-issue.pr-merge'));
+    const draft = await s.loadFlow(s.flowFile('pr', { title: 'PR', body: 'Acceptance' }, 'github-issue.pr-merge'));
     write(draft.issue_path, '# PR\n\nAcceptance');
     assert.equal((await s.invoke('issue.push', [draft.task])).issue.number, 42);
     await assert.rejects(s.invoke('workspace.prepare', [draft.task]), {
@@ -217,18 +217,18 @@ test('default PR branch is checked against local push after Issue creation', asy
 for (const localFirst of [true, false]) test('local push and direct merge reject overlapping paths, local first: ' + localFirst, async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('merge', { number: 2 }, 'github-issue.merge-push');
-    const contract = parse(readFileSync(file, 'utf8'));
-    contract.git.push_branch = 'review/item';
-    write(file, stringify(contract));
+    const file = s.flowFile('merge', { number: 2 }, 'github-issue.merge-push');
+    const flow = parse(readFileSync(file, 'utf8'));
+    flow.git.push_branch = 'review/item';
+    write(file, stringify(flow));
     if (localFirst) {
       await prepareLocalPushFixture(s, 'review');
-      await assert.rejects(s.prepareContract(file), /delivery_push_branch_in_use/);
-      contract.git.push_branch = 'review';
-      write(file, stringify(contract));
-      await s.prepareContract(file);
+      await assert.rejects(s.prepareFlow(file), /delivery_push_branch_in_use/);
+      flow.git.push_branch = 'review';
+      write(file, stringify(flow));
+      await s.prepareFlow(file);
     } else {
-      await s.prepareContract(file);
+      await s.prepareFlow(file);
       await assert.rejects(prepareLocalPushFixture(s, 'review'), /delivery_push_branch_in_use/);
       await prepareLocalPushFixture(s, 'review/item');
     }
@@ -240,10 +240,10 @@ for (const firstMode of ['github-issue.commit-push', 'github-issue.pr-merge']) t
   try {
     const otherMode = firstMode === 'github-issue.pr-merge' ? 'github-issue.merge-push' : 'github-issue.pr-merge';
     for (const [index, mode] of [firstMode, otherMode].entries()) {
-      const file = s.contractFile(mode, { number: index + 1 }, mode);
+      const file = s.flowFile(mode, { number: index + 1 }, mode);
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\npush_branch = "review/shared"'));
-      if (!index) await s.prepareContract(file);
-      else await assert.rejects(s.prepareContract(file), { message: 'delivery_push_branch_in_use',
+      if (!index) await s.prepareFlow(file);
+      else await assert.rejects(s.prepareFlow(file), { message: 'delivery_push_branch_in_use',
         details: { push_branch: 'review/shared', owner_issue: 1 } });
     }
   } finally { await s.dispose(); }
@@ -257,22 +257,22 @@ test('large local branch lists preserve conflict checks and permit workspace cre
       s.initial + ' refs/heads/archive/' + String(i).padStart(4, '0') + '-' + 'a'.repeat(170));
     refs.push(s.initial + ' refs/heads/Équipe/topic');
     write(join(s.target, '.git', 'packed-refs'), refs.join('\n') + '\n');
-    const file = s.contractFile('branches', { number: 7 }, 'github-issue.pr-merge');
+    const file = s.flowFile('branches', { number: 7 }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     for (const name of ['équipe', 'équipe/Topic', 'équipe/TOPIC/sub']) {
       write(file, source.replace('[git]', '[git]\nwork_branch = "' + name + '"'));
-      await assert.rejects(s.prepareContract(file), /worktree_branch_exists/);
+      await assert.rejects(s.prepareFlow(file), /worktree_branch_exists/);
     }
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     write(file, source.replace('[git]', '[git]\nwork_branch = "équipe/sibling"'));
-    assert.equal((await s.prepareContract(file)).workspace.branch, 'équipe/sibling');
+    assert.equal((await s.prepareFlow(file)).workspace.branch, 'équipe/sibling');
   } finally { await s.dispose(); }
 });
 
 test('workspace preparation rejects occupied explicit branches and permits a corrected request', async t => {
   const s = installation(t);
   try {
-    const file = s.contractFile('occupied', { number: 7 }, 'github-issue.pr-merge');
+    const file = s.flowFile('occupied', { number: 7 }, 'github-issue.pr-merge');
     const source = readFileSync(file, 'utf8');
     s.native(['branch', 'occupied']);
     s.native(['branch', 'feature/a']);
@@ -290,12 +290,12 @@ test('workspace preparation rejects occupied explicit branches and permits a cor
       ['push_branch', 'review', 'delivery_remote_branch_exists'],
       ['push_branch', 'review/occupied/sub', 'delivery_remote_branch_exists']]) {
       write(file, source.replace('[git]', '[git]\n' + field + ' = "' + name + '"'));
-      await assert.rejects(s.prepareContract(file), { message: reason });
+      await assert.rejects(s.prepareFlow(file), { message: reason });
     }
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
     write(file, source.replace('[git]', '[git]\nwork_branch = "feature/b"\npush_branch = "review/sibling"'));
-    assert.equal((await s.prepareContract(file)).workspace.branch, 'feature/b');
+    assert.equal((await s.prepareFlow(file)).workspace.branch, 'feature/b');
   } finally { await s.dispose(); }
 });
 
@@ -305,18 +305,18 @@ for (const mode of ['github-issue.commit-push', 'github-issue.merge-push']) test
     const existing = 'release/发布\u3000候选\u3000';
     s.native(['push', s.bare, 'main:refs/heads/' + existing]);
     {
-      const file = s.contractFile('direct', { number: 2 }, mode);
+      const file = s.flowFile('direct', { number: 2 }, mode);
       const source = readFileSync(file, 'utf8');
       for (const branch of ['main/release', 'release', existing + '/topic']) {
         write(file, source.replace('[git]', '[git]\npush_branch = "' + branch + '"'));
-        await assert.rejects(s.prepareContract(file), { message: 'delivery_remote_branch_exists' });
+        await assert.rejects(s.prepareFlow(file), { message: 'delivery_remote_branch_exists' });
         assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
       }
     }
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
-    const file = s.contractFile('direct', { number: 2 }, mode);
+    const file = s.flowFile('direct', { number: 2 }, mode);
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\npush_branch = "' + existing + '"'));
-    assert.equal((await s.prepareContract(file)).issue.number, 2);
+    assert.equal((await s.prepareFlow(file)).issue.number, 2);
   } finally { await s.dispose(); }
 });
 
@@ -324,9 +324,9 @@ test('deep receiving branch names fit the Windows command line during registrati
   const s = installation(t);
   try {
     const branch = Array(150).fill('ab').join('/');
-    const file = s.contractFile('deep', { number: 2 }, 'github-issue.merge-push');
+    const file = s.flowFile('deep', { number: 2 }, 'github-issue.merge-push');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\npush_branch = "' + branch + '"'));
-    assert.equal((await s.prepareContract(file)).issue.number, 2);
+    assert.equal((await s.prepareFlow(file)).issue.number, 2);
     const queries = s.control.calls.filter(args => args.includes('ls-remote') && args.includes('--heads'));
     assert.ok(queries.some(args => args.includes('refs/heads/' + branch + '/*')));
     assert.ok(queries.every(args => args.join(' ').length < 32767));
@@ -337,15 +337,15 @@ test('an existing Issue can retry with a corrected local work branch', async t =
   const s = installation(t);
   try {
     s.native(['branch', 'feature']);
-    const file = s.contractFile('existing', { number: 2 }, 'github-issue.merge-push');
+    const file = s.flowFile('existing', { number: 2 }, 'github-issue.merge-push');
     const source = readFileSync(file, 'utf8');
     for (const name of ['feature', 'feature/login']) {
       write(file, source.replace('[git]', '[git]\nwork_branch = "' + name + '"'));
-      await assert.rejects(s.prepareContract(file), /worktree_branch_exists/);
+      await assert.rejects(s.prepareFlow(file), /worktree_branch_exists/);
       assert.deepEqual(readTasks({ path: s.target + '.gidd' }), []);
     }
     write(file, source.replace('[git]', '[git]\nwork_branch = "login"'));
-    assert.equal((await s.prepareContract(file)).workspace.branch, 'login');
+    assert.equal((await s.prepareFlow(file)).workspace.branch, 'login');
   } finally { await s.dispose(); }
 });
 
@@ -355,10 +355,10 @@ test('interrupted local preparation blocks Issue branch conflicts before target 
     const before = s.native(['rev-parse', 'main']);
     s.advanceRemote();
     const local = taskCli(s.target)('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    contract.git.work_branch = 'feature/login';
-    write(local.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.merge.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    flow.git.work_branch = 'feature/login';
+    write(local.flow_path, stringify(flow));
     write(local.issue_path, '# Local task\n\nReserve a branch.');
     s.control.intercept = (_, args) => {
       if (args.includes('worktree') && args.includes('add')) throw new Error('interrupted_checkout');
@@ -367,9 +367,9 @@ test('interrupted local preparation blocks Issue branch conflicts before target 
     s.control.intercept = undefined;
     assert.equal(s.native(['branch', '--list', 'feature/login']), '');
     for (const branch of ['feature/login', 'FEATURE', 'Feature/Login/sub']) {
-      const file = s.contractFile('conflict', { number: 2 }, 'github-issue.merge-push');
+      const file = s.flowFile('conflict', { number: 2 }, 'github-issue.merge-push');
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
-      await assert.rejects(s.prepareContract(file), /worktree_branch_exists/);
+      await assert.rejects(s.prepareFlow(file), /worktree_branch_exists/);
       assert.equal(s.native(['rev-parse', 'main']), before);
       assert.ok(!readTasks({ path: s.target + '.gidd' }).some(task => task.preparation));
     }
@@ -382,9 +382,9 @@ test('an interrupted preparation reserves its local branch until the owner resum
   const s = installation(t);
   try {
     const request = (name, issue, branch) => {
-      const file = s.contractFile(name, issue, 'github-issue.merge-push');
+      const file = s.flowFile(name, issue, 'github-issue.merge-push');
       write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\nwork_branch = "' + branch + '"'));
-      return s.prepareContract(file);
+      return s.prepareFlow(file);
     };
     s.control.fetchFailure = true;
     await assert.rejects(request('owner', { number: 2 }, 'feature/login'), /delivery_remote_failed/);
@@ -394,15 +394,15 @@ test('an interrupted preparation reserves its local branch until the owner resum
     assert.equal(s.native(['branch', '--list', 'feature/login']), '');
     const cli = taskCli(s.target);
     const local = cli('task.new');
-    const contract = parse(readFileSync(join(repo, 'skills/gidd/references/contract/local-issue.merge.toml'), 'utf8'));
-    contract.target.repository = s.target;
-    contract.git.work_branch = 'FEATURE/Login/sub';
-    write(local.contract_path, stringify(contract));
+    const flow = parse(readFileSync(join(repo, 'skills/gidd/references/flow/local-issue.merge.toml'), 'utf8'));
+    flow.target.repository = s.target;
+    flow.git.work_branch = 'FEATURE/Login/sub';
+    write(local.flow_path, stringify(flow));
     write(local.issue_path, '# Local task\n\nCheck reserved branch.');
     assert.equal(cli(local.task + '.workspace.prepare').details.code, 'worktree_branch_exists');
-    const ownerPath = join(storage.path, 'tasks/001/contract.toml');
-    const ownerContract = readFileSync(ownerPath, 'utf8');
-    write(ownerPath, ownerContract.replace('feature/login', 'feature/logout'));
+    const ownerPath = join(storage.path, 'tasks/001/flow.toml');
+    const ownerFlow = readFileSync(ownerPath, 'utf8');
+    write(ownerPath, ownerFlow.replace('feature/login', 'feature/logout'));
     assert.throws(() => readTask(storage, 2), /task_invalid/);
     for (const branch of ['feature/login', 'FEATURE', 'Feature/Login/sub']) {
       await assert.rejects(request('another', { number: 4 }, branch),
@@ -413,12 +413,12 @@ test('an interrupted preparation reserves its local branch until the owner resum
     assert.ok(!s.control.calls.some(args => args.includes('POST')));
     const proposed = await request('existing', { number: 3 }, 'feature/logout');
     assert.equal(proposed.workspace.branch, 'feature/logout');
-    assert.deepEqual(proposed.contract_warnings, [{ code: 'edited_contract_branch_conflict', task: '001', path: ownerPath, work_branch: 'feature/logout' }]);
+    assert.deepEqual(proposed.flow_warnings, [{ code: 'edited_flow_branch_conflict', task: '001', path: ownerPath, work_branch: 'feature/logout' }]);
     write(ownerPath, 'invalid = [');
     const independent = await request('another', { number: 4 }, 'feature/independent');
     assert.equal(independent.workspace.branch, 'feature/independent');
-    assert.equal(independent.contract_warnings, undefined);
-    write(ownerPath, ownerContract);
+    assert.equal(independent.flow_warnings, undefined);
+    write(ownerPath, ownerFlow);
     assert.equal((await request('owner', { number: 2 }, 'feature/login')).workspace.branch, 'feature/login');
   } finally { await s.dispose(); }
 });
@@ -430,11 +430,11 @@ test('active direct deliveries may share a branch; an overlapping PR cannot push
     assert.equal(cli('lang.set', 'en').code, 0);
     await s.invoke('workspace', ['1', 'github-issue.commit-push']);
     assert.doesNotMatch(cli(s.taskId(1) + '.steps').hint, /Other tasks share/);
-    const child = s.contractFile('direct-child', { number: 2 }, 'github-issue.merge-push');
+    const child = s.flowFile('direct-child', { number: 2 }, 'github-issue.merge-push');
     write(child, readFileSync(child, 'utf8').replace('[git]', '[git]\npush_branch = "main/child"'));
-    const draft = await s.loadContract(child);
+    const draft = await s.loadFlow(child);
     assert.match(cli(draft.task + '.steps').hint, /Other tasks share the target branch main/);
-    await assert.rejects(s.prepareContract(child), { message: 'delivery_push_branch_in_use' });
+    await assert.rejects(s.prepareFlow(child), { message: 'delivery_push_branch_in_use' });
     await s.invoke('workspace', ['2', 'github-issue.merge-push']);
     const hint = cli(s.taskId(1) + '.steps').hint;
     assert.match(hint, /Other tasks share the target branch main.*may include their changes/);
@@ -446,7 +446,7 @@ test('active direct deliveries may share a branch; an overlapping PR cannot push
     const storage = { path: s.target + '.gidd' };
     const direct = readTask(storage, 2);
     // Reproduce an overlapping active pair accepted before the ownership check.
-    direct.contract.git.push_branch = 'gidd-issue-7';
+    direct.flow.git.push_branch = 'gidd-issue-7';
     writeFixtureTask(storage, 2, direct);
     for (const action of ['push', 'cleanup']) {
       await assert.rejects(s.invoke(action, ['7']), { message: 'delivery_push_branch_in_use',
@@ -459,9 +459,9 @@ test('SSH delivery verifies the Issue before push and implicit rebase rejects a 
   const s = installation(t);
   try {
     s.control.mergeMethod = 'rebase';
-    const file = s.contractFile('ssh', { number: 7 }, 'github-issue.pr-merge');
+    const file = s.flowFile('ssh', { number: 7 }, 'github-issue.pr-merge');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
-    await s.prepareContract(file);
+    await s.prepareFlow(file);
     s.native(['remote', 'set-url', '--push', 'origin', 'git@github.com:test/repo.git']);
     const bindings = JSON.parse(readFileSync(s.binding, 'utf8'));
     const original = JSON.stringify(bindings);
@@ -482,7 +482,7 @@ test('task HTTPS helper retrieves the verified gh login without exporting a stor
     s.control.gh = nodeExecutable();
     bindings.tools.gh.path = s.control.gh;
     write(s.binding, JSON.stringify(bindings));
-    const file = s.contractFile('credentials', { number: 7 }, 'github-issue.pr-merge');
+    const file = s.flowFile('credentials', { number: 7 }, 'github-issue.pr-merge');
     write(file, readFileSync(file, 'utf8').replace('[git]', '[git]\ncredential_provider = "gh"'));
     const url = 'https://github.com/test/repo.git';
     s.native(['config', 'http.extraHeader', 'Authorization: fixture-global']);
@@ -492,7 +492,7 @@ test('task HTTPS helper retrieves the verified gh login without exporting a stor
     s.native(['config', 'http.https://other.example/.extraHeader', 'X-Other: unrelated']);
     s.native(['config', 'http.' + url + '.extraHeader', 'Authorization: fixture-repository']);
     s.native(['config', '--add', 'http.' + url + '.extraHeader', 'X-Route: project']);
-    await s.prepareContract(file);
+    await s.prepareFlow(file);
     let checked = false;
     s.control.intercept = async (exe, args, options) => {
       if (exe !== s.git || !args.includes('push')) return;
@@ -519,21 +519,21 @@ test('task HTTPS helper retrieves the verified gh login without exporting a stor
   } finally { await s.dispose(); }
 });
 
-test('direct commit keeps the main checkout and reads the saved contract', async t => {
+test('direct commit keeps the main checkout and reads the saved flow', async t => {
   const s = installation(t);
   try {
     const path = join(s.root, 'direct.toml');
-    const source = readFileSync(join(repo, 'skills/gidd/references/contract/github-issue.publish.commit-push.toml'), 'utf8')
+    const source = readFileSync(join(repo, 'skills/gidd/references/flow/github-issue.publish.commit-push.toml'), 'utf8')
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 1');
     write(path, source);
-    const report = await s.prepareContract(path);
+    const report = await s.prepareFlow(path);
     assert.equal(report.workspace.path, s.target);
     await assert.rejects(s.invoke('pr-create', ['1']), /delivery_not_applicable/);
     write(path, source.replace('authorization = "ask"', 'authorization = "auto"'));
-    await assert.rejects(s.prepareContract(path), /task_invalid/);
-    write(s.draftFor(path).contract_path, source);
-    assert.equal((await s.invoke('status', ['1'])).contract.steps[0].authorization, 'ask');
+    await assert.rejects(s.prepareFlow(path), /task_invalid/);
+    write(s.draftFor(path).flow_path, source);
+    assert.equal((await s.invoke('status', ['1'])).flow.steps[0].authorization, 'ask');
   } finally { await s.dispose(); }
 });
 
@@ -545,22 +545,22 @@ test('task and numbered commands query local records through the CLI', async t =
     assert.deepEqual(cli('task').tasks, []);
     assert.equal(cli('task', 'extra').code, 2);
     assert.equal(cli('7.steps').code, 2);
-    const helper = cli('task.contract.helper');
+    const helper = cli('task.flow.helper');
     assert.equal(helper.recent, undefined);
-    const empty = cli('task.contract.recent', 'github-issue.publish.commit-push');
+    const empty = cli('task.flow.recent', 'github-issue.publish.commit-push');
     assert.deepEqual(empty.recent, []);
-    assert.equal(empty.hint, '如不希望后续任务参考本任务合同，运行 gidd <任务编号>.ref exclude。');
-    const all = cli('task.contract.recent');
+    assert.equal(empty.hint, '如不希望后续任务参考当前任务流，运行 gidd <任务编号>.ref exclude。');
+    const all = cli('task.flow.recent');
     assert.equal(all.total, 0);
     assert.deepEqual(all.recent, []);
-    assert.match(all.hint, /共 0 份.*最近 3 份.*gidd task\.contract\.recent <模板名>.*ref exclude/);
-    assert.equal(cli('task.contract.recent', 'a', 'b').code, 2);
-    assert.equal(cli('task.contract.recent', '../contract/github-issue.publish').code, 2);
-    assert.equal(helper.contract_template_directory, join(repo, 'skills/gidd/references/contract'));
+    assert.match(all.hint, /共 0 份.*最近 3 份.*gidd task\.flow\.recent <模板名>.*ref exclude/);
+    assert.equal(cli('task.flow.recent', 'a', 'b').code, 2);
+    assert.equal(cli('task.flow.recent', '../flow/github-issue.publish').code, 2);
+    assert.equal(helper.flow_template_directory, join(repo, 'skills/gidd/references/flow'));
     assert.ok(helper.templates.every(item => /[\u3400-\u9fff]/.test(item.description)));
     assert.ok(helper.templates.some(item => item.name === 'github-issue.pull.pr-create'));
     assert.ok(helper.templates.some(item => item.name === 'github-issue.publish'));
-    const template = join(helper.contract_template_directory, 'github-issue.publish.commit-push.toml');
+    const template = join(helper.flow_template_directory, 'github-issue.publish.commit-push.toml');
     const original = readFileSync(template, 'utf8');
     const custom = original.replace(/(action = "commit",\s+authorization = "ask")/, '$1, before = "Review the staged diff"');
     const file = join(s.root, 'task.toml');
@@ -568,128 +568,129 @@ test('task and numbered commands query local records through the CLI', async t =
       .replace('D:/path/to/repository', s.target.replaceAll('\\', '/'))
       .replace('# issue.number = 123', 'issue.number = 1');
     write(file, source);
-    await s.prepareContract(file);
+    await s.prepareFlow(file);
     assert.deepEqual(cli('task').tasks, [{ task: '001', issue: 1, issue_url: 'https://github.com/test/repo/issues/1', delivery_mode: 'github-issue.commit-push', target_branch: 'main' }]);
-    assert.equal(cli('001.steps').steps_prompt, cli('001').contract.steps_prompt);
+    assert.equal(cli('001.steps').steps_prompt, cli('001').flow.steps_prompt);
     assert.match(cli('001.steps').steps_prompt, /ask/);
     const steps = cli('001.steps').steps;
     assert.equal(steps.find(step => step.action === 'commit').description, 'Commit the changes');
     assert.equal(steps.find(step => step.action === 'commit').before, 'Review the staged diff');
-    assert.deepEqual(steps.map(({ command, helper, check, ...step }) => step), cli('001').contract.steps);
+    assert.deepEqual(steps.map(({ command, helper, check, ...step }) => step), cli('001').flow.steps);
     assert.deepEqual(steps.map(step => step.command), [undefined, undefined, 'gidd 001.issue.push', 'gidd 001.workspace.prepare', undefined, undefined, undefined, undefined,
       'gidd 001.push', 'gidd 001.close-issue', 'gidd 001.cleanup']);
     assert.equal(cli('001.commands').code, 2);
-    assert.equal(JSON.parse(readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8')).contract, undefined);
-    const active = cli('task.contract.recent', 'github-issue.publish.commit-push').recent[0];
+    assert.equal(JSON.parse(readFileSync(join(s.target + '.gidd', 'tasks/001/state.json'), 'utf8')).flow, undefined);
+    const active = cli('task.flow.recent', 'github-issue.publish.commit-push').recent[0];
     assert.equal(active.source, 'active');
-    assert.deepEqual(cli('task.contract.recent', 'github-issue.pull.commit-push').recent, []);
-    assert.deepEqual(cli('task.contract.recent', 'github-issue.publish.toml').recent, []);
+    assert.deepEqual(cli('task.flow.recent', 'github-issue.pull.commit-push').recent, []);
+    assert.deepEqual(cli('task.flow.recent', 'github-issue.publish.toml').recent, []);
     assert.equal(readFileSync(active.path, 'utf8'), source);
     write(active.path, source + '\n# changed after registration');
     assert.equal(cli('001.steps').code, 2);
     write(active.path, source);
     await s.invoke('cleanup', ['1']);
     assert.deepEqual(cli('task').tasks, []);
-    const [archive] = cli('task.contract.recent', 'github-issue.publish.commit-push').recent;
+    const [archive] = cli('task.flow.recent', 'github-issue.publish.commit-push').recent;
     assert.equal(archive.source, 'archive');
     assert.equal(archive.mode, undefined);
     assert.deepEqual(Object.keys(archive).sort(), ['path', 'source', 'task']);
     const snapshot = readFileSync(archive.path, 'utf8');
     assert.equal(snapshot, source);
-    assert.ok(archive.path.endsWith('contract.toml'));
+    assert.ok(archive.path.endsWith('flow.toml'));
     const expired = join(dirname(dirname(archive.path)), '002-' + (Date.now() - 101 * 86400000) +
-      '-01234567-89ab-4def-8012-3456789abcde', 'contract.toml');
+      '-01234567-89ab-4def-8012-3456789abcde', 'flow.toml');
     write(expired, snapshot);
-    assert.deepEqual(cli('task.contract.recent', 'github-issue.publish.commit-push').recent.map(row => row.path), [archive.path]);
+    assert.deepEqual(cli('task.flow.recent', 'github-issue.publish.commit-push').recent.map(row => row.path), [archive.path]);
     const archivedState = readFileSync(join(dirname(archive.path), 'state.json'));
     // Simulate a crash before the full registration state was compacted.
-    const largeContract = snapshot + '\n#' + '"'.repeat(600000);
-    write(expired, largeContract);
-    const fullState = JSON.stringify({ ...JSON.parse(archivedState), registered_contract_text: largeContract,
-      contract_sha256: createHash('sha256').update(largeContract).digest('hex') });
+    const largeFlow = snapshot + '\n#' + '"'.repeat(600000);
+    write(expired, largeFlow);
+    const fullState = JSON.stringify({ ...JSON.parse(archivedState), registered_flow_text: largeFlow,
+      flow_sha256: createHash('sha256').update(largeFlow).digest('hex') });
     assert.ok(Buffer.byteLength(fullState) > 1024 * 1024);
     write(join(dirname(expired), 'state.json'), fullState);
-    const two = cli('task.contract.recent', 'github-issue.publish.commit-push');
+    const two = cli('task.flow.recent', 'github-issue.publish.commit-push');
     assert.equal(two.recent.length, 2);
-    assert.equal(two.contract_template_directory, helper.contract_template_directory);
+    assert.equal(two.flow_template_directory, helper.flow_template_directory);
     for (const age of [102, 103]) {
       const directory = join(dirname(dirname(archive.path)), age + '-' + (Date.now() - age * 86400000) +
         '-01234567-89ab-4def-8012-3456789abcde');
-      write(join(directory, 'contract.toml'), snapshot);
+      write(join(directory, 'flow.toml'), snapshot);
       write(join(directory, 'state.json'), archivedState);
     }
-    const three = cli('task.contract.recent', 'github-issue.publish.commit-push');
+    const three = cli('task.flow.recent', 'github-issue.publish.commit-push');
     assert.equal(three.total, 4);
-    assert.equal(cli('task.contract.recent').total, 4);
+    assert.equal(cli('task.flow.recent').total, 4);
     assert.deepEqual(three.recent.map(item => item.task), ['001', '002', '102']);
     const edited = snapshot.replace(/(authorization\s*=\s*)"ask"/, '$1"auto"');
     assert.notEqual(edited, snapshot);
     write(archive.path, edited);
-    assert.deepEqual(cli('task.contract.recent', 'github-issue.publish.commit-push').recent.map(row => row.task), ['002', '102', '103']);
+    assert.deepEqual(cli('task.flow.recent', 'github-issue.publish.commit-push').recent.map(row => row.task), ['002', '102', '103']);
     write(archive.path, snapshot);
-    assert.equal(three.contract_template_directory, helper.contract_template_directory);
-    assert.ok(three.recent.every(item => !Object.hasOwn(item, 'contract_template')));
+    assert.equal(three.flow_template_directory, helper.flow_template_directory);
+    assert.ok(three.recent.every(item => !Object.hasOwn(item, 'flow_template')));
     assert.ok(existsSync(expired));
     const damaged = expired.replace('002-', '001-');
     write(damaged, 'steps = [');
-    const brokenContract = expired.replace('002-', '004-');
-    const brokenState = join(dirname(brokenContract), 'state.json');
-    const archivedNotes = join(dirname(brokenContract), 'notes.json');
-    write(brokenContract, snapshot);
+    const brokenFlow = expired.replace('002-', '004-');
+    const brokenState = join(dirname(brokenFlow), 'state.json');
+    const archivedNotes = join(dirname(brokenFlow), 'notes.json');
+    write(brokenFlow, snapshot);
     write(brokenState, '{');
     write(archivedNotes, '[]');
-    const retryContract = expired.replace('002-', '005-');
-    const retryNotes = join(dirname(retryContract), 'notes.json');
-    write(retryContract, snapshot);
+    const retryFlow = expired.replace('002-', '005-');
+    const retryNotes = join(dirname(retryFlow), 'notes.json');
+    write(retryFlow, snapshot);
     fs.mkdirSync(retryNotes); // unlink must fail on all platforms.
     const draft = cli('task.new');
     assert.equal(draft.code, 0);
     assert.equal(draft.archive_warnings.length, 3);
     assert.equal(draft.archive_warnings.find(w => w.path === retryNotes)?.code, 'archive_cleanup_failed');
-    assert.ok(existsSync(retryContract));
+    assert.ok(existsSync(retryFlow));
     fs.rmdirSync(retryNotes);
-    assert.deepEqual(draft.archive_warnings.find(w => w.path === damaged), { path: damaged, code: 'task_contract_unreadable' });
+    assert.deepEqual(draft.archive_warnings.find(w => w.path === damaged), { path: damaged, code: 'task_flow_unreadable' });
     const warning = draft.archive_warnings.find(w => w.path === brokenState);
     assert.equal(warning.code, 'data_record_invalid');
     assert.match(warning.hint, /恢复.*state\.json/);
     assert.equal(readFileSync(brokenState, 'utf8'), '{');
-    assert.equal(readFileSync(brokenContract, 'utf8'), snapshot);
+    assert.equal(readFileSync(brokenFlow, 'utf8'), snapshot);
     assert.equal(readFileSync(archivedNotes, 'utf8'), '[]');
-    assert.deepEqual(cli('task.contract.recent', 'github-issue.publish.commit-push').recent.map(row => row.path), [archive.path]);
+    assert.deepEqual(cli('task.flow.recent', 'github-issue.publish.commit-push').recent.map(row => row.path), [archive.path]);
     assert.equal(readFileSync(damaged, 'utf8'), 'steps = [');
     assert.equal(existsSync(dirname(expired)), false);
     assert.ok(existsSync(archive.path));
     assert.equal(draft.task, '002');
     assert.equal(draft.hint, undefined);
     assert.doesNotMatch(cli('002.steps').hint, /\.ref/);
-    assert.equal(readFileSync(draft.issue_path, 'utf8'), readFileSync(join(helper.contract_template_directory, 'issue.md'), 'utf8'));
+    assert.equal(readFileSync(draft.issue_path, 'utf8'), readFileSync(join(helper.flow_template_directory, 'issue.md'), 'utf8'));
     assert.equal(cli('002.workspace.prepare', 'extra').code, 2);
-    write(brokenState, JSON.stringify({ contract_sha256: createHash('sha256').update(snapshot).digest('hex') }));
+    write(brokenState, JSON.stringify({ flow_sha256: createHash('sha256').update(snapshot).digest('hex') }));
     assert.equal(cli('task.new').task, '003');
-    assert.equal(existsSync(dirname(brokenContract)), false);
-    assert.equal(existsSync(dirname(retryContract)), false);
+    assert.equal(existsSync(dirname(brokenFlow)), false);
+    assert.equal(existsSync(dirname(retryFlow)), false);
     assert.equal(cli('task').tasks.at(-1).task, '003');
-    assert.equal(readFileSync(draft.contract_path, 'utf8'), '');
+    assert.equal(draft.flow_path, join(draft.directory, 'flow.toml'));
+    assert.equal(readFileSync(draft.flow_path, 'utf8'), '');
     assert.equal(Object.hasOwn(helper, 'hint'), false);
     const blank = cli('002.steps');
-    assert.equal(blank.phase, 'configure_contract');
+    assert.equal(blank.phase, 'configure_flow');
     assert.equal(blank.issue_format, undefined);
-    assert.match(blank.hint, /gidd task\.contract\.helper.*gidd task\.contract\.recent <模板名>.*本次任务.*ask 或 auto.*contract_path.*保存后再次运行 gidd 002\.steps/);
-    assert.equal(blank.next, 'gidd task.contract.helper');
+    assert.match(blank.hint, /gidd task\.flow\.helper.*gidd task\.flow\.recent <模板名>.*本次任务.*ask 或 auto.*flow_path.*保存后再次运行 gidd 002\.steps/);
+    assert.equal(blank.next, 'gidd task.flow.helper');
     assert.equal(blank.helper, undefined);
-    write(draft.contract_path, 'invalid toml');
+    write(draft.flow_path, 'invalid toml');
     const broken = cli('002.steps');
-    assert.equal(broken.helper, 'gidd task.contract.helper');
+    assert.equal(broken.helper, 'gidd task.flow.helper');
     assert.equal(broken.next, undefined);
     assert.match(broken.hint, /TOML 语法.*gidd 002\.steps/);
-    write(draft.contract_path, custom.replace('authorization = "ask"', 'authorization = "invalid"'));
+    write(draft.flow_path, custom.replace('authorization = "ask"', 'authorization = "invalid"'));
     const invalid = cli('002.steps');
     assert.match(invalid.field, /authorization$/);
     assert.match(invalid.hint, /询问用户/);
-    write(draft.contract_path, custom.replace(/steps = \[\r?\n[\s\S]*?\r?\n\]/, 'steps = []'));
+    write(draft.flow_path, custom.replace(/steps = \[\r?\n[\s\S]*?\r?\n\]/, 'steps = []'));
     assert.equal(cli('002.steps').field, 'steps');
-    write(draft.contract_path, custom.replace('D:/path/to/repository', s.target.replaceAll('\\','/')));
-    assert.ok(cli('task.contract.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
+    write(draft.flow_path, custom.replace('D:/path/to/repository', s.target.replaceAll('\\','/')));
+    assert.ok(cli('task.flow.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
     const initial = cli('002.steps');
     assert.equal(initial.hint, 'issue.md 仍是初始模板，应优先完善。');
     assert.doesNotMatch(initial.hint, /\.note/);
@@ -708,17 +709,17 @@ test('task and numbered commands query local records through the CLI', async t =
     assert.deepEqual(checked.format, { valid: true, template: false, title: 'Changed title' });
     assert.match(filled.hint, /issue_confirm/);
     assert.equal(filled.next, undefined);
-    assert.equal(cli('002').contract.github.issue, undefined);
+    assert.equal(cli('002').flow.github.issue, undefined);
     assert.ok(cli('002.steps').steps.some(step => step.command === 'gidd 002.workspace.prepare'));
     write(draft.issue_path, '# Changed title\n\nUpdated criteria');
     assert.ok(cli('002.steps').steps.every(step => !Object.hasOwn(step, 'status')));
     assert.equal(cli('002.note', 'Special case').notes[0].text, 'Special case');
-    assert.ok(cli('task.contract.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
+    assert.ok(cli('task.flow.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
     assert.equal(cli('002.ref', 'exclude').code, 0);
-    assert.ok(!cli('task.contract.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
+    assert.ok(!cli('task.flow.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
     assert.equal(cli('002.state', 'step', 'unknown', 'done').code, 2);
-    const existing = readFileSync(draft.contract_path, 'utf8').replace('# issue.number = 123', 'issue.number = 2');
-    write(draft.contract_path, existing);
+    const existing = readFileSync(draft.flow_path, 'utf8').replace('# issue.number = 123', 'issue.number = 2');
+    write(draft.flow_path, existing);
     await s.invoke('workspace.prepare', ['002']);
     assert.deepEqual(cli('002').notes, { count: 1, hint: '运行 gidd 002.note 查看笔记内容。' });
     assert.equal(cli('002.ref').reference, 'exclude');
@@ -729,9 +730,9 @@ test('task and numbered commands query local records through the CLI', async t =
     const retire = await s.invoke('cleanup', ['2']);
     assert.equal(retire.status, 'confirmation_required');
     await s.invoke('cleanup', ['2', '--confirm', retire.next.split(' ').at(-1)]);
-    assert.ok(!cli('task.contract.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
+    assert.ok(!cli('task.flow.recent', 'github-issue.publish.commit-push').recent.some(item => item.task === '002'));
     const next = cli('task.new');
-    write(next.contract_path, custom.replace('D:/path/to/repository', s.target.replaceAll('\\','/')));
+    write(next.flow_path, custom.replace('D:/path/to/repository', s.target.replaceAll('\\','/')));
     write(next.issue_path, '# From Markdown\n\n    code block  \n');
     s.control.nextIssue = 1001;
     assert.equal(cli(next.task + '.workspace.prepare').details.code, 'issue_binding_required');

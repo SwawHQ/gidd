@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { changedLocalContract } from './task-directory.mjs';
+import { changedLocalFlow } from './task-directory.mjs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { remoteAddress } from './config.mjs';
 import { gitTransport } from './git-transport.mjs';
@@ -12,13 +12,13 @@ import { resolveRemoteBinding, checkCredentialHost } from './remote-binding.mjs'
 
 let schema;
 
-export function readContractSchema() {
-  const entry = new URL('../../references/contract/schema/contract.json', import.meta.url);
+export function readFlowSchema() {
+  const entry = new URL('../../references/flow/schema/flow.json', import.meta.url);
   const root = JSON.parse(readFileSync(entry, 'utf8'));
   // Only the shipped top-level tables and delivery plans use relative file references.
   const load = rule => {
     if (!rule.$ref) return rule;
-    if (!/^(?:(?:local|github)-issue\.)?[a-z-]+\.json$/.test(rule.$ref)) throw new Error('task_contract_schema_invalid');
+    if (!/^(?:(?:local|github)-issue\.)?[a-z-]+\.json$/.test(rule.$ref)) throw new Error('task_flow_schema_invalid');
     return JSON.parse(readFileSync(new URL(rule.$ref, entry), 'utf8'));
   };
   for (const key of Object.keys(root.properties)) root.properties[key] = load(root.properties[key]);
@@ -26,7 +26,7 @@ export function readContractSchema() {
   return root;
 }
 function invalid(field) {
-  throw Object.assign(new Error('task_contract_invalid'), { details: { field } });
+  throw Object.assign(new Error('task_flow_invalid'), { details: { field } });
 }
 
 // Use the field constraints and the fixed plans directly from the shipped schema.
@@ -47,7 +47,7 @@ function check(value, rule, path) {
   if (rule.$ref) check(value, schema.$defs[rule.$ref.split('/').pop()], path);
 }
 
-export function readTaskContract(file, localWorkspace) {
+export function readTaskFlow(file, localWorkspace) {
   const path = resolve(file);
   plainPath(path);
   let bytes;
@@ -57,23 +57,23 @@ export function readTaskContract(file, localWorkspace) {
     bytes = readFileSync(path);
     if (bytes.length > 1024 * 1024) throw new Error();
   } catch (error) {
-    if (localWorkspace && error.code === 'ENOENT') throw changedLocalContract(dirname(path));
-    throw Object.assign(new Error('task_contract_unreadable'), { details: { path, problem: error.code === 'ENOENT' ? 'missing' : 'unreadable' } });
+    if (localWorkspace && error.code === 'ENOENT') throw changedLocalFlow(dirname(path));
+    throw Object.assign(new Error('task_flow_unreadable'), { details: { path, problem: error.code === 'ENOENT' ? 'missing' : 'unreadable' } });
   }
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (localWorkspace && sha256 !== localWorkspace.contract_sha256) throw changedLocalContract(dirname(path));
-  return parseContractSnapshot(bytes, path, sha256);
+  if (localWorkspace && sha256 !== localWorkspace.flow_sha256) throw changedLocalFlow(dirname(path));
+  return parseFlowSnapshot(bytes, path, sha256);
 }
 
-export function parseContractSnapshot(bytes, path, sha256 = createHash('sha256').update(bytes).digest('hex')) {
-  let contract;
+export function parseFlowSnapshot(bytes, path, sha256 = createHash('sha256').update(bytes).digest('hex')) {
+  let flow;
   try {
-    contract = parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch { throw Object.assign(new Error('task_contract_unreadable'), { details: { path, problem: 'toml' } }); }
-  if (Object.keys(contract).length === 0)
-    throw Object.assign(new Error('task_contract_invalid'), { details: { path, problem: 'empty' } });
-  const mode = validateTaskContract(contract);
-  return { contract, mode, path, text: bytes.toString('utf8'), sha256 };
+    flow = parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch { throw Object.assign(new Error('task_flow_unreadable'), { details: { path, problem: 'toml' } }); }
+  if (Object.keys(flow).length === 0)
+    throw Object.assign(new Error('task_flow_invalid'), { details: { path, problem: 'empty' } });
+  const mode = validateTaskFlow(flow);
+  return { flow, mode, path, text: bytes.toString('utf8'), sha256 };
 }
 
 // Adding or omitting one action can produce the length of a different sequence.
@@ -83,11 +83,11 @@ function hasExtraAction(longer, shorter) {
   return gap === -1 || shorter.every((action, i) => i < gap || action === longer[i + 1]);
 }
 
-// Registration and recovery must validate the same contract, including saved snapshots.
-export function validateTaskContract(contract) {
-  schema ??= readContractSchema();
-  check(contract, schema, 'contract');
-  const { git = {}, steps, workspace, push_from } = contract;
+// Registration and recovery must validate the same flow, including saved snapshots.
+export function validateTaskFlow(flow) {
+  schema ??= readFlowSchema();
+  check(flow, schema, 'flow');
+  const { git = {}, steps, workspace, push_from } = flow;
   const plans = schema.oneOf.filter(({ properties: p }) => workspace === p.workspace.const);
   const sequences = plans.flatMap(plan => (plan.properties.steps.oneOf ?? [plan.properties.steps])
     .map(sequence => ({ plan, sequence, order: sequence.prefixItems.map(item => item.properties.action.const) })));
@@ -97,14 +97,14 @@ export function validateTaskContract(contract) {
   const sameOrder = ({ order }) => order.length === actions.length && order.every((action, i) => action === actions[i]);
   const sameLength = candidates.filter(({ sequence }) => sequence.minItems === steps.length);
   const matches = sameLength.filter(sameOrder);
-  if (matches.length > 1) throw new Error('task_contract_schema_invalid');
+  if (matches.length > 1) throw new Error('task_flow_schema_invalid');
   // Use a near match only to report the offending field or step index below.
   if (!matches.length && candidates.some(({ order }) => hasExtraAction(order, actions) || hasExtraAction(actions, order)))
     invalid('steps');
   if (!matches.length && sequences.some(sameOrder)) invalid('push_from');
   const { plan, sequence } = matches[0] ?? sameLength[0] ?? candidates[0];
   for (const [key, rule] of Object.entries(plan.properties)) {
-    if (rule === false && Object.hasOwn(contract, key)) invalid(key);
+    if (rule === false && Object.hasOwn(flow, key)) invalid(key);
   }
   const { prefixItems: rules, minItems, maxItems } = sequence;
   if (steps.length < minItems || steps.length > maxItems) invalid('steps');
@@ -116,10 +116,10 @@ export function validateTaskContract(contract) {
     const needsGrant = stepRule.allOf[0].if.properties.action.enum.includes(step.action);
     if (needsGrant !== Object.hasOwn(step, 'error_authorization')) invalid(field + '.error_authorization');
   }
-  if (actions[0] === 'issue_pull' && !contract.github?.issue) invalid('contract.github.issue.number');
-  for (const key of plan.required ?? []) if (!Object.hasOwn(contract, key)) invalid(key);
+  if (actions[0] === 'issue_pull' && !flow.github?.issue) invalid('flow.github.issue.number');
+  for (const key of plan.required ?? []) if (!Object.hasOwn(flow, key)) invalid(key);
   for (const table of ['git', 'github']) {
-    const fields = contract[table];
+    const fields = flow[table];
     if (!fields) continue;
     const limits = plan.properties[table];
     for (const key of limits?.required ?? []) if (!Object.hasOwn(fields, key)) invalid(table + '.' + key);
@@ -133,15 +133,15 @@ export function validateTaskContract(contract) {
     const transport = plan.title.startsWith('local-issue.') && gitTransport(url);
     if (!transport || (transport === 'path' && !isAbsolute(url))) invalid('git.' + key);
   }
-  const workBranch = git.work_branch ?? (contract.github?.issue?.number ? 'gidd-issue-' + contract.github.issue.number : undefined);
-  if (workspace === 'worktree' && workBranch === contract.target.branch) invalid('git.work_branch');
-  if (push_from === 'work' && (git.push_branch ?? workBranch) === contract.target.branch) invalid('git.push_branch');
+  const workBranch = git.work_branch ?? (flow.github?.issue?.number ? 'gidd-issue-' + flow.github.issue.number : undefined);
+  if (workspace === 'worktree' && workBranch === flow.target.branch) invalid('git.work_branch');
+  if (push_from === 'work' && (git.push_branch ?? workBranch) === flow.target.branch) invalid('git.push_branch');
   if (!matches.length) invalid('steps');
   return plan.title;
 }
 
-export async function inspectContractRepository(contract, git, mode = validateTaskContract(contract)) {
-  const { repository, branch } = contract.target;
+export async function inspectFlowRepository(flow, git, mode = validateTaskFlow(flow)) {
+  const { repository, branch } = flow.target;
   const [main] = parseList(await git(repository, ['worktree', 'list', '--porcelain', '-z']));
   if (!main?.path || main.bare || !samePath(main.path, repository)) invalid('target.repository');
   if (mode === 'github-issue.pr-create') {
@@ -149,7 +149,7 @@ export async function inspectContractRepository(contract, git, mode = validateTa
     try { await git(repository, ['check-ref-format', 'refs/heads/' + branch]); }
     catch { invalid('target.branch'); }
   } else if (main.branch !== branch) invalid('target.branch');
-  const options = contract.git ?? {};
+  const options = flow.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
   const deviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
   const parts = options.work_branch?.split('/') ?? [];
@@ -170,7 +170,7 @@ export async function inspectContractRepository(contract, git, mode = validateTa
   }
   // Local Issue tasks resolve their optional Git destination in local-push.mjs.
   if (mode.startsWith('local-issue.')) return;
-  const remote = await resolveRemoteBinding(git, repository, branch, options, contract.github?.repository);
+  const remote = await resolveRemoteBinding(git, repository, branch, options, flow.github?.repository);
   checkCredentialHost(remote, options.credential_provider);
   return remote;
 }

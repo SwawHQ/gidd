@@ -40,7 +40,7 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
     case 'pr_creation_unconfirmed':
       return english
         ? 'Check GitHub for the original PR. If it is open and still matches the task, rerun the same .pr-create command to register it.'
-        : '请在 GitHub 核对原 PR。若原 PR 仍开放且符合合同约定，请重试同一条 .pr-create 命令补登记。';
+        : '请在 GitHub 核对原 PR。若原 PR 仍开放且符合任务流约定，请重试同一条 .pr-create 命令补登记。';
     case 'pr_binding_mismatch':
       return english
         ? 'Check the registered PR and the matching open PR before continuing.'
@@ -106,8 +106,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
     case 'unexpected_account':
       if (numbered) {
         return english
-          ? `The GitHub login differs from the contract or task registration. Run gidd ${id}.doctor.`
-          : `当前 GitHub 账号与合同或任务登记不符。请运行 gidd ${id}.doctor 核对。`;
+          ? `The GitHub login differs from the flow or task registration. Run gidd ${id}.doctor.`
+          : `当前 GitHub 账号与任务流或任务登记不符。请运行 gidd ${id}.doctor 核对。`;
       }
       return english
         ? 'Check the GitHub account with gidd gh auth status.'
@@ -127,8 +127,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
     case 'issue_creation_unconfirmed': {
       const recovery = error.workspace?.delivery?.mode === 'github-issue.publish' ? 'issue.push' : 'workspace.prepare';
       return english
-        ? `Check GitHub for the original Issue. Only after confirming it, set github.issue.number in the same contract and run gidd ${id}.${recovery}.`
-        : `请先在 GitHub 核对原请求创建的 Issue。确认后，在原合同中填写 github.issue.number，再运行 gidd ${id}.${recovery}。`;
+        ? `Check GitHub for the original Issue. Only after confirming it, set github.issue.number in the same flow and run gidd ${id}.${recovery}.`
+        : `请先在 GitHub 核对原请求创建的 Issue。确认后，在原任务流中填写 github.issue.number，再运行 gidd ${id}.${recovery}。`;
     }
     case 'issue_publication_number_invalid':
       return english
@@ -160,8 +160,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
         : `本地 Issue 副本缺失。请再次运行 gidd ${id}.workspace.prepare 完成登记。`;
     case 'issue_binding_mismatch':
       return english
-        ? 'Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original contract and verify the result on GitHub before retrying.'
-        : '请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端。若创建 Issue 时中断，请恢复原合同并在 GitHub 核对结果后再重试。';
+        ? 'Check github.issue.number and the remote against state.json or create-pending.json. If Issue creation was interrupted, restore the original flow and verify the result on GitHub before retrying.'
+        : '请对照 state.json 或 create-pending.json 核对 github.issue.number 和远端。若创建 Issue 时中断，请恢复原任务流并在 GitHub 核对结果后再重试。';
     case 'worktree_preparation_pending':
       return english
         ? `Preparation is incomplete. Repeat gidd ${id}.workspace.prepare, or run gidd ${id}.cleanup to abort preparation.`
@@ -177,8 +177,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
     case 'issue_registered':
       if (error.details?.source) {
         return english
-          ? 'Another task created this Issue. Complete registration using the original contract at the reported source path.'
-          : '另一任务已创建此 Issue。请用所列 source 路径中的原合同完成登记。';
+          ? 'Another task created this Issue. Complete registration using the original flow at the reported source path.'
+          : '另一任务已创建此 Issue。请用所列 source 路径中的原任务流完成登记。';
       }
       return english
         ? 'This Issue number already has a local task record. Run gidd task to find the owner.'
@@ -278,8 +278,8 @@ export function commandHint(reason, route, error = {}, language = resolveLanguag
         : '生成的工作分支已存在。请核对该分支和工作树，继续已登记的任务，或处理已有分支后再为此 Issue 准备工作区。';
     case 'delivery_remote_branch_exists':
       return english
-        ? 'The receiving branch name conflicts with an existing branch on the push remote. Check git.push_branch in the contract.'
-        : '接收分支名称与推送远端的已有分支冲突。请检查合同中的 git.push_branch。';
+        ? 'The receiving branch name conflicts with an existing branch on the push remote. Check git.push_branch in the flow.'
+        : '接收分支名称与推送远端的已有分支冲突。请检查任务流中的 git.push_branch。';
     case 'delivery_push_branch_changed':
       return english
         ? 'Inspect the remote PR source branch. Its state differs from the last push confirmed by this task.'

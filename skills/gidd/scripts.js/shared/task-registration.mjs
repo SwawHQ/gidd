@@ -1,7 +1,7 @@
 import { activeTaskIds, taskState } from './task-directory.mjs';
 import { issueKey, sameIssue } from './issue-identity.mjs';
 import { recordIssueCopy } from './issue-sync.mjs';
-import { isPrDelivery, usesIssuePull } from './contract/steps.mjs';
+import { isPrDelivery, usesIssuePull } from './flow/steps.mjs';
 import { dirname, join } from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -10,26 +10,26 @@ import { parseList } from './git-worktrees.mjs';
 import { readRecords } from './workspace/records.mjs';
 import { registryLocation, samePath } from './managed-storage.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { inspectContractRepository } from './task-contract.mjs';
+import { inspectFlowRepository } from './task-flow.mjs';
 import { apiRepository, remoteIdentity, sameRemoteBinding } from './remote-binding.mjs';
 import { newTask, readTasks, readTask, saveTask, taskPath, issuePath, saveIssue } from './task-records.mjs';
 
-export function checkRequestedContract(task, contract) {
-  const requested = JSON.parse(JSON.stringify(contract));
-  if (requested.github?.issue?.number === task.issue && !task.contract.github?.issue) {
+export function checkRequestedFlow(task, flow) {
+  const requested = JSON.parse(JSON.stringify(flow));
+  if (requested.github?.issue?.number === task.issue && !task.flow.github?.issue) {
     delete requested.github.issue;
-    if (!task.contract.github && !Object.keys(requested.github).length) delete requested.github;
+    if (!task.flow.github && !Object.keys(requested.github).length) delete requested.github;
   }
-  if (!isDeepStrictEqual(requested, task.contract)) throw new Error('issue_registered');
+  if (!isDeepStrictEqual(requested, task.flow)) throw new Error('issue_registered');
 }
 
 export function sameRegistration(task, planned) {
   return sameIssue(task, planned) && task.target_branch === planned.target_branch &&
-    task.github_account === planned.github_account && isDeepStrictEqual(task.contract, planned.contract) &&
+    task.github_account === planned.github_account && isDeepStrictEqual(task.flow, planned.flow) &&
     sameRemoteBinding(task.delivery.remote, planned.delivery.remote);
 }
 
-export function completeTaskRegistration(storage, planned, text, contractText) {
+export function completeTaskRegistration(storage, planned, text, flowText) {
   let task = planned;
   if (taskState(dirname(taskPath(storage, planned))).issue) {
     task = readTask(storage, planned);
@@ -41,9 +41,9 @@ export function completeTaskRegistration(storage, planned, text, contractText) {
   if (task.registration?.complete && existsSync(copy)) return task;
   if (task.registration?.complete) task = { ...task, registration: { ...task.registration, complete: false } };
   if (!task.registration) task = { ...task, registration: { id: randomUUID(), complete: false } };
-  saveTask(storage, task, contractText);
+  saveTask(storage, task, flowText);
   if (!existsSync(copy)) {
-    if (usesIssuePull(task.contract)) throw new Error('issue_pull_required');
+    if (usesIssuePull(task.flow)) throw new Error('issue_pull_required');
     if (typeof text !== 'string') throw new Error('issue_copy_required');
     saveIssue(storage, task, text);
     recordIssueCopy(dirname(copy), task, text);
@@ -54,14 +54,14 @@ export function completeTaskRegistration(storage, planned, text, contractText) {
 }
 
 function workBranch(task) {
-  if (task.contract.workspace === 'worktree')
-    return task.contract.git?.work_branch ?? (task.issue ? 'gidd-issue-' + task.issue : undefined);
+  if (task.flow.workspace === 'worktree')
+    return task.flow.git?.work_branch ?? (task.issue ? 'gidd-issue-' + task.issue : undefined);
 }
 
 function receivingBranch(task) {
-  if (!task.contract.push_from) return;
-  if (task.contract.push_from === 'target') return task.contract.git?.push_branch ?? task.target_branch;
-  return task.contract.git?.push_branch ?? workBranch(task);
+  if (!task.flow.push_from) return;
+  if (task.flow.push_from === 'target') return task.flow.git?.push_branch ?? task.target_branch;
+  return task.flow.git?.push_branch ?? workBranch(task);
 }
 
 function conflictingNames(a, b) {
@@ -87,18 +87,18 @@ function receivingConflict(task, other) {
 
 export function editedBranchWarning(task, id, owner, edited) {
   if (sameIssue(task, owner)) return;
-  const proposal = { ...owner, contract: edited.contract, target_branch: edited.contract.target.branch,
+  const proposal = { ...owner, flow: edited.flow, target_branch: edited.flow.target.branch,
     delivery: { ...owner.delivery, mode: edited.mode } };
   const branch = workBranch(task), proposed = workBranch(proposal);
   const local = branch && proposed && conflictingNames(branch.toLowerCase(), proposed.toLowerCase());
   const remote = receivingConflict(task, proposal);
-  if (local || remote) return { code: 'edited_contract_branch_conflict', task: id, path: edited.path,
+  if (local || remote) return { code: 'edited_flow_branch_conflict', task: id, path: edited.path,
     ...(local ? { work_branch: proposed } : {}), ...(remote ? { push_branch: remote } : {}) };
 }
 
 // Called under the repository lease. A saved preparation reserves the branch through retries.
 export function checkPushBranchOwner(task, tasks, storage, digest) {
-  if (!task.contract.push_from) return;
+  if (!task.flow.push_from) return;
   const branch = receivingBranch(task);
   if (storage && branch) {
     for (const id of activeTaskIds(storage)) {
@@ -206,13 +206,13 @@ async function checkDevelopmentBase(repository, branch, git) {
 // the local target branch need it checked out in the main workspace.
 export async function prepareTaskRegistration(repository, options, { storage, git }) {
   const tasks = readTasks(storage);
-  const { contract, mode } = options;
-  const remote = await inspectContractRepository(contract, git, mode);
-  const branch = contract.target.branch;
-  if (contract.workspace !== 'none' && mode !== 'github-issue.pr-create') await checkDevelopmentBase(repository, branch, git);
+  const { flow, mode } = options;
+  const remote = await inspectFlowRepository(flow, git, mode);
+  const branch = flow.target.branch;
+  if (flow.workspace !== 'none' && mode !== 'github-issue.pr-create') await checkDevelopmentBase(repository, branch, git);
   const delivery = { mode, remote: remoteIdentity(remote) };
   const task = newTask(options.issue, delivery, branch);
-  task.contract = JSON.parse(JSON.stringify(contract));
+  task.flow = JSON.parse(JSON.stringify(flow));
   checkPushBranchOwner(task, tasks, storage);
   return { task, tasks };
 }

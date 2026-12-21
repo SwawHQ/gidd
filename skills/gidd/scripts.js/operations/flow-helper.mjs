@@ -5,7 +5,7 @@ import { parse } from '../vendor/toml.mjs';
 import { resolveLanguage } from '../shared/language.mjs';
 import { taskReferences } from '../shared/task-records.mjs';
 
-const directory = resolve(fileURLToPath(new URL('../../references/contract/', import.meta.url)));
+const directory = resolve(fileURLToPath(new URL('../../references/flow/', import.meta.url)));
 const descriptions = {
   'local-issue.commit': '本地需求，在主工作区提交，不推送。',
   'local-issue.commit-push': '本地需求，在主工作区提交并推送。',
@@ -32,35 +32,35 @@ function readTemplate(name) {
   return parse(readFileSync(join(directory, name + '.toml'), 'utf8'));
 }
 
-export function contractHelper() {
+export function flowHelper() {
   const english = resolveLanguage() === 'en';
   const templates = names().map(name => ({
     name, description: (!english && descriptions[name]) || readTemplate(name).description,
   }));
-  return { contract_template_directory: directory, templates };
+  return { flow_template_directory: directory, templates };
 }
 
 // Publish and pull can share a delivery mode. Their ordered steps distinguish them.
-const actions = contract => contract.steps.map(step => step.action).join(',');
+const actions = flow => flow.steps.map(step => step.action).join(',');
 
 export function templateLookup(filter) {
   const name = filter?.replace(/\.toml$/, '');
   const available = names();
   if (name !== undefined && !available.includes(name)) throw new Error('invalid_arguments');
   const templates = new Map(available.map(key => [actions(readTemplate(key)), key]));
-  return { name, identify: contract => templates.get(actions(contract)) };
+  return { name, identify: flow => templates.get(actions(flow)) };
 }
 
-export function recentContracts(storage, template) {
+export function recentFlows(storage, template) {
   const { name, identify } = templateLookup(template);
   const result = taskReferences(storage, identify, name);
   const english = resolveLanguage() === 'en';
   const exclude = english
-    ? 'To exclude this contract from future task references, run gidd <task-id>.ref exclude.'
-    : '如不希望后续任务参考本任务合同，运行 gidd <任务编号>.ref exclude。';
+    ? 'To exclude this flow from future task references, run gidd <task-id>.ref exclude.'
+    : '如不希望后续任务参考当前任务流，运行 gidd <任务编号>.ref exclude。';
   const summary = english
-    ? `Available contracts: ${result.total}. Showing up to 3 most recent contracts. Filter by template with gidd task.contract.recent <name>. `
-    : `共 ${result.total} 份可参考合同，最多显示最近 3 份。按模板筛选请运行 gidd task.contract.recent <模板名>。`;
-  return { ...(name && { template: name }), contract_template_directory: directory, ...result,
+    ? `Available flows: ${result.total}. Showing up to 3 most recent flows. Filter by template with gidd task.flow.recent <name>. `
+    : `共 ${result.total} 份可供参考的任务流，最多显示最近 3 份。按模板筛选请运行 gidd task.flow.recent <模板名>。`;
+  return { ...(name && { template: name }), flow_template_directory: directory, ...result,
     hint: name ? exclude : summary + exclude };
 }

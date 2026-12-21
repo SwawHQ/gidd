@@ -1,24 +1,18 @@
-# See schema/contract.json for all fields.
-schema = "gidd.task-contract/v1"
-description = "Publish local requirements to a GitHub Issue. Work in a dedicated workspace, push the working branch and merge via a PR."
+# See schema/flow.json for all fields.
+schema = "gidd.task-flow/v1"
+description = "Keep requirements local. Work in a dedicated workspace and merge into the target branch without pushing."
 workspace = "worktree" # Use target for the main workspace or worktree for a dedicated workspace.
-push_from = "work"     # Use target to push the target branch or work to push the working branch.
 
 steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
   { action = "issue_write",         authorization = "ask", description = "Write the requirements and acceptance criteria in issue.md" },
   { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the contents of issue.md" },
-  { action = "issue_push",          authorization = "ask", description = "Create or update the GitHub Issue from issue.md" },
-  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the contract" },
+  { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the flow" },
   { action = "development",         authorization = "ask", description = "Implement the changes" },
   { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },
   { action = "add",                 authorization = "ask", description = "Stage the changes" },
   { action = "commit",              authorization = "ask", description = "Commit the changes" },
-  { action = "push",                authorization = "ask", error_authorization = "ask", description = "Push the working branch" },
-  { action = "pr_create",           authorization = "ask", description = "Create a draft PR or reuse an open PR" },
-  { action = "pr_merge",            authorization = "ask", error_authorization = "ask", description = "Merge the PR" },
-  { action = "target_sync",         authorization = "ask", error_authorization = "ask", description = "Sync the target branch" },
-  { action = "close_issue",         authorization = "ask", description = "Close the Issue" },
+  { action = "direct_merge",        authorization = "ask", error_authorization = "ask", description = "Merge the working branch into the local target branch" },
   { action = "cleanup",             authorization = "ask", description = "Clean up the task" },
 ]
 
@@ -27,6 +21,4 @@ repository = "D:/path/to/repository" # Absolute path to the main workspace of th
 branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [git]
-
-[github]
-# issue.number = 123        # Set the number to update an existing Issue. Omit it to create an Issue.
+# The default working branch is gidd-task-<task-id>.

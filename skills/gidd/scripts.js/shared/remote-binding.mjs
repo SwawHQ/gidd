@@ -87,7 +87,7 @@ export async function resolveGitRemote(git, path, selection, options = {}) {
     fail('remote_upstream_branch_unsupported');
   const fetch = options.fetch_url ? { url: options.fetch_url } : await endpoint(git, path, fetchName, false, remotes);
   const push = options.push_url ? { url: options.push_url } : await endpoint(git, path, pushName, true, remotes);
-  return { selection: options.fetch_url || options.push_url ? 'contract' : dedicated ? 'dedicated' : 'branch',
+  return { selection: options.fetch_url || options.push_url ? 'flow' : dedicated ? 'dedicated' : 'branch',
     fetch: { ...fetch, branch: options.fetch_branch || merges[0]?.slice('refs/heads/'.length) || branch }, push };
 }
 
@@ -144,8 +144,8 @@ export function sameRemoteBinding(left, right) {
 }
 
 export async function verifyRemoteBinding(git, path, record) {
-  const constraints = record.contract?.git;
-  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints, record.contract?.github?.repository);
+  const constraints = record.flow?.git;
+  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints, record.flow?.github?.repository);
   if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
   });

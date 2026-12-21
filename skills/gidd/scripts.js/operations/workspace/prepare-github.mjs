@@ -32,7 +32,7 @@ async function prepareLocalBase(context, task, connection) {
     const incoming = await connection.branchHead(delivery.remote.fetch.branch, 'fetch');
     const pr = delivery.mode === 'github-issue.pr-merge';
     if (pr && !await connection.branchHead(base)) fail('delivery_remote_target_missing');
-    if (!incoming && (task.contract.git?.fetch_branch || pr)) fail('delivery_remote_target_missing');
+    if (!incoming && (task.flow.git?.fetch_branch || pr)) fail('delivery_remote_target_missing');
     const previous = await entryHead();
     task.preparation = { start_commit: incoming ?? previous, previous_commit: previous,
       ...(incoming ? { reference: 'refs/gidd/delivery/' + randomUUID() } : {}) };

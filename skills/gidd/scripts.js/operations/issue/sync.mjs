@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { atomicWrite } from '../../shared/managed-storage.mjs';
-import { usesIssuePull } from '../../shared/contract/steps.mjs';
+import { usesIssuePull } from '../../shared/flow/steps.mjs';
 import { issueParts, isIssueTemplate } from '../../shared/local-tasks.mjs';
 import { resolveLanguage } from '../../shared/language.mjs';
 import { taskState, updateState } from '../../shared/task-directory.mjs';
@@ -10,7 +10,7 @@ import { readIssue, patchIssue } from '../../shared/issues.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { taskDirectory } from '../../shared/task-records.mjs';
 import { checkCreatedIssueOwner, checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
-import { inspectContractRepository } from '../../shared/task-contract.mjs';
+import { inspectFlowRepository } from '../../shared/task-flow.mjs';
 import { issueKey } from '../../shared/issue-identity.mjs';
 import { remoteAddress } from '../../shared/config.mjs';
 import { contributionRepository, remoteIdentity } from '../../shared/remote-binding.mjs';
@@ -19,7 +19,7 @@ const reviewHint = () => resolveLanguage() === 'en'
   ? 'Review the changed requirements and acceptance criteria. Decide whether to update the plan or repeat any checks.'
   : '请复核变更后的需求和验收清单，判断是否需要调整开发计划或补做自验。';
 
-// A publish contract can also establish a common hash before registration.
+// A publish flow can also establish a common hash before registration.
 // Only a successful issue_pull, including an equal copy, starts the pull workflow.
 const hasPulledIssue = saved => saved?.pulled === true && !!saved.sha256;
 
@@ -28,30 +28,30 @@ function saveIssueSync(directory, number, url, sha256, pulled) {
 }
 
 // Read only saved binding information. Neither steps nor issue.check contacts GitHub.
-export function localIssueState(directory, contract, record) {
+export function localIssueState(directory, flow, record) {
   const state = taskState(directory);
-  if (contract.workspace === 'none') {
+  if (flow.workspace === 'none') {
     const pending = creationForTask(directory);
-    checkPublicationBinding(contract, state, pending);
+    checkPublicationBinding(flow, state, pending);
     if (['creating', 'created'].includes(pending?.phase))
-      return { recovery: pending.phase === 'creating' && !contract.github?.issue ? 'number' : 'register' };
+      return { recovery: pending.phase === 'creating' && !flow.github?.issue ? 'number' : 'register' };
   }
   const saved = state.issue_sync;
-  const number = contract.github?.issue?.number ?? record?.issue;
-  const repository = contract.github?.repository
-    ? contributionRepository(contract.git, contract.github.repository)
-    : remoteAddress(contract.git?.push_url)?.identity;
+  const number = flow.github?.issue?.number ?? record?.issue;
+  const repository = flow.github?.repository
+    ? contributionRepository(flow.git, flow.github.repository)
+    : remoteAddress(flow.git?.push_url)?.identity;
   verifyIssueBinding(saved, number, record ? issueKey(record) : repository && repository + '/issues/' + number);
   if (!number) return {};
-  const cached = usesIssuePull(contract) ? hasPulledIssue(saved) : saved?.sha256;
+  const cached = usesIssuePull(flow) ? hasPulledIssue(saved) : saved?.sha256;
   if (!cached) return { issue_sync: { status: 'unverified', number } };
   return { issue_sync: { status: 'cached', number, url: saved.url }, baseline: saved.sha256 };
 }
 
-export async function compareTaskIssue(directory, contract, record, options, { git, execute, signal, storage }) {
-  if (contract.workspace === 'none') throw new Error('delivery_not_applicable');
-  if (!record) checkPublicationBinding(contract, taskState(directory), creationForTask(directory));
-  const issue_sync = await checkTaskIssue(directory, contract, { record, git, execute, signal, storage,
+export async function compareTaskIssue(directory, flow, record, options, { git, execute, signal, storage }) {
+  if (flow.workspace === 'none') throw new Error('delivery_not_applicable');
+  if (!record) checkPublicationBinding(flow, taskState(directory), creationForTask(directory));
+  const issue_sync = await checkTaskIssue(directory, flow, { record, git, execute, signal, storage,
     transfer: options.transfer, confirm: options.confirm, sync: options.sync });
   return options.transfer && issue_sync.status === 'confirmation_required'
     ? { status: issue_sync.status, issue_sync } : { issue_sync };
@@ -105,7 +105,7 @@ export async function checkDeliveryIssue(directory, record, { localOnly, execute
     if (localHash === saved.sha256) return;
     result = { status: 'local_changed', path, hint: check };
   } else {
-    result = await checkTaskIssue(directory, record.contract, { record, execute, signal });
+    result = await checkTaskIssue(directory, record.flow, { record, execute, signal });
     if (result.status === 'equal') {
       if (!saved?.sha256 || saved.sha256 === localHash) return;
       result = { ...result, status: 'baseline_changed', hint: check + ' --sync' };
@@ -114,21 +114,21 @@ export async function checkDeliveryIssue(directory, record, { localOnly, execute
   throw Object.assign(new Error('delivery_issue_changed'), { details: result });
 }
 
-async function checkTaskIssue(directory, contract, { record, git, execute, signal, storage, sync, transfer, confirm }) {
+async function checkTaskIssue(directory, flow, { record, git, execute, signal, storage, sync, transfer, confirm }) {
   const state = taskState(directory), saved = state.issue_sync;
-  const number = contract.github?.issue?.number ?? state.issue;
+  const number = flow.github?.issue?.number ?? state.issue;
   verifyIssueBinding(saved, number);
   if (state.issue && state.issue !== number) throw new Error('issue_binding_mismatch');
   if (!number && transfer) throw new Error('issue_binding_required');
   if (!number) return { status: 'unbound' };
-  const pullOnly = usesIssuePull(contract);
+  const pullOnly = usesIssuePull(flow);
   if (pullOnly && transfer === 'push') throw new Error('delivery_not_applicable');
   if (pullOnly && sync && !hasPulledIssue(saved)) pullRequired(directory);
-  const repository = contract.target.repository;
+  const repository = flow.target.repository;
   if (!record) {
-    const remote = remoteIdentity(await inspectContractRepository(contract, git));
+    const remote = remoteIdentity(await inspectFlowRepository(flow, git));
     const account = pendingIssueAccount(directory, { issue: number, remote });
-    record = { issue: number, target_branch: contract.target.branch, contract, github_account: account, delivery: { remote } };
+    record = { issue: number, target_branch: flow.target.branch, flow, github_account: account, delivery: { remote } };
   }
   if (transfer === 'push') {
     checkCreatedIssueOwner(storage, record);
@@ -161,7 +161,7 @@ function equalCopyHint(prefix, saved, remoteHash, pullOnly) {
     return reason + 'Follow the checks and authorization for ' + (pullOnly ? 'issue_pull' : 'this task') + ' before running ' + command + '.';
   }
   const reason = firstPull ? '两端内容一致，但尚未完成首次拉取。' : '两端内容一致，但同步基准已过期。';
-  return reason + '请按' + (pullOnly ? ' issue_pull 步骤' : '任务合同') + '的检查和授权约定运行 ' + command + '。';
+  return reason + '请按' + (pullOnly ? ' issue_pull 步骤' : '任务流') + '的检查和授权约定运行 ' + command + '。';
 }
 
 export function checkIssueCopy(directory, issue, url, { sync, pullOnly = false, local = readLocalIssue(join(directory, 'issue.md')) } = {}) {

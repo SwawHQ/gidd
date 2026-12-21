@@ -6,10 +6,10 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd doctor [--offline]                                   #Check local setup, remote access and the default gh account
 
   gidd task.new [--replace <old-task-id>]                   #Create a task or get the pending replacement directory
-  gidd task.contract.helper                                 #List contract templates and their uses
-  gidd task.contract.recent [name]                          #Show up to three recent contracts, optionally by template
+  gidd task.flow.helper                                     #List task flow templates and their uses
+  gidd task.flow.recent [name]                              #Show up to three recent task flows, optionally by template
   gidd task [--issue <number> | --pr <number>]              #List active tasks or filter by registered Issue or PR
-  gidd <task-id>.doctor [--offline]                         #Check the task contract, remote settings and GitHub account
+  gidd <task-id>.doctor [--offline]                         #Check the task flow, remote settings and GitHub account
   gidd <task-id>.note ["<text>"]                            #Show notes or append a note
   gidd <task-id>.ref [include|exclude]                      #Show or set eligibility as a reference
   gidd <task-id>                                            #Show local task and workspace state
@@ -18,12 +18,12 @@ GIDD (Windows x64 / PowerShell 5.1)  by Swaw (https://swaw.com)
   gidd <task-id>.issue.helper [name]                        #Show writing guidance and recent issues by template
   gidd <task-id>.issue.check                                #Check local issue.md and saved sync information offline
   gidd <task-id>.issue.compare [--sync]                     #Compare with GitHub and use --sync for safe local updates
-  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task contract
+  gidd <task-id>.workspace.prepare                           #Prepare the workspace specified by the task flow
   gidd <task-id>.issue.pull                                 #Copy the linked Issue title and body to the task
   gidd <task-id>.issue.push                                 #Publish a new Issue or update the linked Issue
   gidd <task-id>.push                                       #Push the working branch or task target branch by delivery mode
   gidd <task-id>.pr-create [--ready <pr-number>]            #Create a draft PR or mark the specified PR ready for review
-  gidd <task-id>.merge [--message <title>]                  #Merge using the contract method
+  gidd <task-id>.merge [--message <title>]                  #Merge using the method specified in the flow
   gidd <task-id>.target-sync                                #Sync the task target branch after the PR merges
   gidd <task-id>.close-issue [--reason <reason>]            #Verify delivery and close as completed (default) or not_planned
   gidd <task-id>.cleanup                                    #Clean up a local task or release a registered task’s workspace
