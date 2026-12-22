@@ -2,20 +2,22 @@
 
 [GitHub](https://github.com/SwawHQ) · [English](README.md)
 
-一个 Git Issue-Driven Development (GIDD) 技能。自带 Git、GitHub CLI 与 Node.js/Bun 准备。
+一个面向 AI Agent 的 Git Issue-Driven Development (GIDD) 技能，旨在让 Agent 的开发过程更加规范、可控、可追溯，并支持并行开发与多 Agent 协作。
 
-可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务流，例如：
+它以 Issue 为核心，通过分支、专用工作区、PR 等机制，组织从需求澄清到开发、验证、审查、交付的完整流程。
 
-- 先厘清需求和验收条件，建立明确的 GitHub Issue 的
-- 建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的
-- 要求使用分支和专用工作区，并行开发后，走明确合并流程的
-- 要求走线上 PR 合并流程的
-- 基于 Fork，为开源项目创建 PR 的
-- ……
+## 主要能力
 
-多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否让 Agent 自动执行，均可单独授权。
+- **环境配置**：能自动准备 Git、GitHub CLI、Node.js/Bun。
+- **基础操作**：支持 clone、push、Issue、PR、Release 等日常操作。
+- **任务流**：内置 12 种组合任务流，覆盖需求澄清、任务认领、并行开发、PR 合并、开源项目贡献等场景。
+- **可控自动化**：大多数步骤均提供自动化命令，可针对每个步骤独立授权 Agent 自动执行，包括合并冲突等异常处理。
 
-除了协助 Agent 完成具体的 Git/GitHub 任务，更有价值的是：过程留痕/事后可核查（例如建立 Issue、走 PR 合并）、任务并行，以及让多 Agent 交叉协作/互相评审（例如一个 Agent 提 PR，另一个负责审查）……也能直接实现。
+## 由此自然实现
+
+- **流程追溯与事后核验**：通过 Issue、PR 等记录开发过程和交付结果。
+- **并行开发**：通过工作分支和专用工作区（worktree）隔离不同任务。
+- **多 Agent 协作与互相评审**：例如由一个 Agent 完成开发并提交 PR，另一个 Agent 负责代码审查。
 
 
 ## 如何使用
@@ -77,7 +79,7 @@ npx skills add SwawHQ/gidd --skill gidd
 
 配置、任务登记、worktree 等仓库关联资源会保存在`<目标仓库>.gidd/`，因此 Agent 也需要可修改此目录。
 
-git、gh、bun/node、全局配置等关联资源会保存在`~/.agents/skills.tools/gidd/`
+`tools.ensure.cmd`会优先发现系统已有的 git、gh、bun/node，必要时下载，并做便携化设置到`~/.agents/skills.tools/gidd/`
 
 ## 已提供的任务流模板
 

@@ -2,20 +2,22 @@
 
 [GitHub](https://github.com/SwawHQ) · [中文](README.zh-CN.md)
 
-A Git Issue-Driven Development (GIDD) skill. Includes Git, GitHub CLI, and Node.js/Bun setup.
+A Git Issue-Driven Development (GIDD) skill for AI agents, designed to make agent development more structured, controllable, and traceable, while supporting parallel development and multi-agent collaboration.
 
-Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 task flows completed by combining them, for example:
+Centered on Issues, it uses branches, dedicated workspaces, PRs, and related mechanisms to organize the full process from clarifying requirements through development, verification, review, and delivery.
 
-- Clarifying requirements and acceptance criteria to create a clear GitHub Issue
-- Creating a local Issue or claiming a GitHub Issue, then developing, verifying, and delivering against its contents
-- Enforcing a branch and dedicated workspace for parallel development, followed by an explicit merge process
-- Enforcing an online PR merge workflow
-- Creating a PR for an open-source project from a fork
-- ...
+## Key capabilities
 
-Most steps provide automated commands; whether the agent runs each step automatically (including error handling such as merge conflicts) can be authorized individually.
+- **Environment setup**: Automatically prepares Git, GitHub CLI, and Node.js/Bun.
+- **Basic operations**: Supports everyday operations such as clone, push, Issue, PR, and Release.
+- **Task flows**: Includes 12 built-in composed task flows covering scenarios such as clarifying requirements, claiming tasks, parallel development, PR merges, and open-source contributions.
+- **Controlled automation**: Most steps provide automated commands, and you can individually authorize whether the agent runs each step automatically, including exception handling such as merge conflicts.
 
-Beyond assisting agents with specific Git/GitHub tasks, even more valuably, process traceability/post-hoc verification (for example, creating Issues, merging via PRs), parallel tasks, cross-agent collaboration/peer review (for example, one agent opens a PR; another reviews it), and more can also be achieved directly.
+## What this naturally enables
+
+- **Process traceability and post-hoc verification**: Records the development process and delivery results through Issues, PRs, and related artifacts.
+- **Parallel development**: Isolates different tasks using working branches and dedicated workspaces (worktrees).
+- **Multi-agent collaboration and peer review**: For example, one agent completes development and opens a PR while another handles code review.
 
 ## How to use
 
@@ -78,7 +80,7 @@ Git can track GIDD files installed in a project repository. Ignore or commit the
 
 GIDD stores repository settings, task records, and Git worktrees in `<target-repository>.gidd/`. The agent needs write access to this directory.
 
-GIDD stores Git, GitHub CLI, Bun, Node.js, and global settings in `~/.agents/skills.tools/gidd/`.
+`tools.ensure.cmd` first looks for existing git, gh, and bun/node on the system, downloads them if needed, and sets them up portably in `~/.agents/skills.tools/gidd/`.
 
 ## Built-in task flow templates
 
