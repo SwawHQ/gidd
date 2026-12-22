@@ -65,7 +65,7 @@ export function checkPublicationBinding(flow, state, pending) {
 export function assertNoIssueBinding(directory, state) {
   if (state.issue || state.issue_sync || creationForTask(directory)) throw new Error('issue_binding_mismatch');
 }
-function pendingIssueTask(directory, issue, sha256) {
+export function pendingIssueTask(directory, issue, sha256) {
   const pending = creationForTask(directory);
   if (!pending) return;
   // A lost response permits manual numbering. A confirmed response fixes the number.

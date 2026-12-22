@@ -80,6 +80,8 @@ export function report(context, results) {
   if (offline) hints.push(catalog.report['offline.' + lang]);
   if (context.taskId === undefined || checks.some(item => item.details?.push_branch || item.details?.push_protocol))
     hints.push(catalog.report['push.' + lang]);
+  if (checks.some(item => item.details?.mode === 'github-issue.publish'))
+    hints.push(catalog.report['publish.' + lang]);
   return { schema: 'gidd.doctor/v1', mode: offline ? 'offline' : 'online', status,
     hint: hints.join(' '), folder: target, checks: checks.map(item => {
       // Only normalized repository URLs are safe to include in a public report.

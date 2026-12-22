@@ -10,9 +10,10 @@ import { toolEnvironment } from '../shared/tools.mjs';
 // not evidence of missing credentials and must not change the active account.
 export async function authorizeTaskGitHub(id, { storage, git, invoke, env }, { signal }) {
   const english = resolveLanguage(undefined, undefined, storage.main) === 'en';
-  let target;
+  let target, publication;
   try {
     const task = readTaskTarget(storage, id);
+    publication = task.flow.workspace === 'none';
     ({ target } = await taskGitHubTarget(task, git));
   } catch (error) {
     if (error.message === 'delivery_not_applicable') {
@@ -53,7 +54,8 @@ export async function authorizeTaskGitHub(id, { storage, git, invoke, env }, { s
         { ...options, env: loginEnv });
     }
     verifyRecordedAccount(selected.identity, recorded);
-    return { hostname, account: selected.identity.details.actual, source, login_performed: signedIn };
+    return { hostname, ...(publication && { repository: target.repository }),
+      account: selected.identity.details.actual, source, login_performed: signedIn };
   } catch (error) {
     const required = error.identity?.details?.recorded ?? expected;
     error.details = { task: id, hostname, source, ...error.identity?.details, expected: required };

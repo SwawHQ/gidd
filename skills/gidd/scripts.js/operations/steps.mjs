@@ -122,18 +122,21 @@ function stepsHint({ format, changed }, first, { id, sync, english }) {
     '若内容已齐但尚未确认，按 issue_confirm 核对。按任务流中的步骤顺序和各步的检查、授权约定继续。';
 }
 
-function credentialSummary(flow, { mode, recordedAccount }, id, english) {
+export function credentialSummary(flow, { mode, recordedAccount, publication }, id, english = resolveLanguage() === 'en') {
   if (!mode.startsWith('github-issue.')) return {};
   const account = flow.github?.account;
   return {
     github: {
       source: account ? 'flow' : 'gh_default',
-      ...(flow.workspace === 'none' && flow.github?.repository && { repository: configuredIssueRepository(flow) }),
+      ...publication,
       ...(account && { account }),
       ...(recordedAccount && { recorded_account: recordedAccount }),
-      hint: english
-        ? `Run gidd ${id}.doctor to verify the GitHub account. If you need to sign in, run gidd ${id}.gh.auth.`
-        : `运行 gidd ${id}.doctor 核验 GitHub 账号。需登录时，运行 gidd ${id}.gh.auth。`,
+      hint: publication?.repository_error
+        ? (english ? 'Cannot determine the Issue destination. Set github.repository to owner/project in flow.toml or check the Git push repository.'
+          : '无法确定 Issue 发布仓库。请在 flow.toml 中设置 github.repository 为 owner/project，或核对 Git 推送仓库。')
+        : english
+          ? `Run gidd ${id}.doctor to verify the repository and GitHub account. If you need to sign in, run gidd ${id}.gh.auth.`
+          : `运行 gidd ${id}.doctor 核验仓库和 GitHub 账号。需登录时，运行 gidd ${id}.gh.auth。`,
     },
     ...(flow.push_from && { git: { credential_provider: flow.git?.credential_provider ?? 'native' } }),
   };

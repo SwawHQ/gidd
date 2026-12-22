@@ -39,6 +39,8 @@ offline.en = "Online checks were not run."
 offline.zh-CN = "未执行联网检查。"
 push.en = "Push permission is not checked."
 push.zh-CN = "未检查推送权限。"
+publish.en = "Permission to create Issues was not checked."
+publish.zh-CN = "未检查创建 Issue 的权限。"
 
 [reasons."offline"]
 hint.en = "Not checked in offline mode. Repeat the same command without --offline to run this check."

@@ -33,7 +33,9 @@ For an Issue-only task, set `target.repository` to the local repository that sto
 
 For development tasks linked to a GitHub Issue, use `gidd 001.issue.compare` to compare the local copy with GitHub. Sync is manual. When authorized, run `gidd 001.issue.compare --sync` to apply nonconflicting remote changes or refresh the sync baseline. If the flow includes `issue_pull`, complete the initial pull before syncing. Save any edits you need before overwriting them. Recheck acceptance criteria when requirements change.
 
-Different repositories can have active tasks with the same Issue number. Run `gidd task --issue 7` and check the push repository in each registered task's `issue_url`. SSH and HTTPS URLs for the same repository identify the same Issue.
+Different repositories can have active tasks with the same Issue number. Run `gidd task --issue 7` and check the Issue repository in each registered task's `issue_url`. SSH and HTTPS URLs for the same repository identify the same Issue.
+
+For Issue-only tasks, `.steps` and `.issue.helper` show the destination and account source offline. With `gh_default`, gh selects the account. Run `.doctor` online to check the actual account and repository read access. This check does not verify permission to create Issues.
 
 ## Accounts and credentials
 

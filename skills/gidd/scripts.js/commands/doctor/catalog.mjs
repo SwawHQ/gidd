@@ -2,7 +2,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { skillPath } from '../../shared/paths.mjs';
 
 export const catalogPath = skillPath('references/doctor.toml');
-const reportKeys = ['needs_attention', 'local_ready', 'checks_passed', 'checks_incomplete', 'online_incomplete', 'warning', 'offline', 'push'];
+const reportKeys = ['needs_attention', 'local_ready', 'checks_passed', 'checks_incomplete', 'online_incomplete', 'warning', 'offline', 'push', 'publish'];
 const languages = ['en', 'zh-CN'];
 const translatedKeys = key => languages.map(lang => key + '.' + lang);
 const placeholders = new Set(['id', 'reason', 'blocked_by', 'config_key', 'configured', 'repository',

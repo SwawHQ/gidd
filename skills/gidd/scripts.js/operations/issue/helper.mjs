@@ -44,8 +44,8 @@ function guidance(flow, english) {
     ? 'Follow issue_pull to obtain the GitHub Issue. At issue_confirm, review the scope and acceptance criteria. Ask about missing details before development.'
     : '按 issue_pull 的约定拉取 GitHub Issue。在 issue_confirm 中核对范围和验收条件。需求不明确时，先向用户澄清。';
   const scope = flow.workspace === 'none'
-    ? (english ? 'Describe the requested change for the maintainer. This task ends after publication and cleanup. '
-      : '向维护者说明期望的变更。本任务只发布 Issue 并清理本地任务。')
+    ? (english ? 'Describe the requested change for the maintainer. Check the destination and remove sensitive information before publishing. '
+      : '向维护者说明期望的变更。发布前核对目标仓库，移除敏感信息。')
     : '';
   return scope + (english
     ? 'Use a level-one heading for the title. Describe the goal, scope and exclusions. For each acceptance criterion, give a check and its expected result. Resolve open questions with the user at issue_confirm.'

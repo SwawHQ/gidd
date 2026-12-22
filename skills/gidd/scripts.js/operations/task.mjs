@@ -4,9 +4,9 @@ import { authorizeTaskGitHub } from './gh-auth.mjs';
 import { pushMergedTarget, pushPrSource, pushTarget } from './push.mjs';
 import { prepareGitHubBase } from './workspace/prepare-github.mjs';
 import { deliveryOperations, isPrDelivery, usesIssuePull } from '../shared/flow/steps.mjs';
-import { readTaskTarget } from '../shared/task-target.mjs';
+import { publicationPreview, readTaskTarget } from '../shared/task-target.mjs';
 import { issueHelper } from './issue/helper.mjs';
-import { configureFlow, taskSteps, checkLocalIssue } from './steps.mjs';
+import { configureFlow, taskSteps, checkLocalIssue, credentialSummary } from './steps.mjs';
 import { checkCleanTarget, checkTargetOwner } from '../shared/workspace/target.mjs';
 import { resolveLanguage } from '../shared/language.mjs';
 import { deliverLocalPush } from '../shared/local-push.mjs';
@@ -140,8 +140,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
       ? 'Run gidd ' + localId + '.note to read the notes.'
       : '运行 gidd ' + localId + '.note 查看笔记内容。' } } : {}), ...fields });
   if (options.action === 'issue.check' || options.action === 'issue.helper') {
-    const { directory, flow, record } = readTaskTarget(storage, localId);
-    if (options.action === 'issue.helper') return report(issueHelper(storage, directory, flow, options.template));
+    const selected = readTaskTarget(storage, localId);
+    const { directory, flow, record, mode } = selected;
+    if (options.action === 'issue.helper') {
+      const publication = await publicationPreview(directory, selected, git);
+      return report({ ...issueHelper(storage, directory, flow, options.template),
+        ...(publication && credentialSummary(flow, { mode, publication }, localId)) });
+    }
     return report(checkLocalIssue(directory, flow, localIssueState(directory, flow, record), !!record));
   }
   if (options.action === 'new') {
@@ -256,9 +261,9 @@ export async function executeTaskOperation(repository, options, { execute, signa
     }
     if (!['steps', 'status', 'issue.compare'].includes(options.action)) fail('delivery_context_required');
     const file = join(directory, 'flow.toml');
-    let flow, mode;
+    let flow, mode, sha256;
     try {
-      ({ flow, mode } = readTaskFlow(file, localState?.local_workspace));
+      ({ flow, mode, sha256 } = readTaskFlow(file, localState?.local_workspace));
       if (!same(flow.target.repository, repository)) throw new Error('repository_root_mismatch');
     } catch (error) {
       if (options.action === 'issue.compare') throw error;
@@ -288,7 +293,8 @@ export async function executeTaskOperation(repository, options, { execute, signa
       const local = mode.startsWith('local-issue.');
       const checked = local ? {} : localIssueState(directory, flow);
       return report({ ...(record && { path: record.path, branch: record.branch, delivery: record.delivery }),
-        ...taskSteps(directory, flow, checked, { storage, mode, showDelivery: local, showCleanup: local }) });
+        ...taskSteps(directory, flow, checked, { storage, mode, showDelivery: local, showCleanup: local,
+          publication: await publicationPreview(directory, { flow, sha256 }, git) }) });
     }
     if (dedicated) return report({ directory, flow, path: record?.path, branch: dedicated, target_branch: localState.local_workspace.branch, delivery: record?.delivery });
     return report({ directory, flow, ...(localState?.local_workspace && { workspace: repository, target_branch: localState.local_workspace.branch }) });
@@ -367,6 +373,7 @@ export async function executeTaskOperation(repository, options, { execute, signa
     const showDelivery = await showDeliverySteps(task, { repository, storage, rows });
     return report(taskSteps(directory, task.flow, checked,
       { storage, mode: task.delivery.mode, recordedAccount: task.github_account, prNumber: task.pr,
+        publication: await publicationPreview(directory, { flow: task.flow, record: task }, git),
         showDelivery, showCleanup: true }));
   }
   const matchRemote = record => verifyRemoteBinding(git, repository, record);

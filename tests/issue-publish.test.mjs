@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import fs, { readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { readCreatePending } from '../skills/gidd/scripts.js/shared/create-pending.mjs';
+import { newCreatePending, readCreatePending, saveCreatePending } from '../skills/gidd/scripts.js/shared/create-pending.mjs';
+import { readTaskFlow } from '../skills/gidd/scripts.js/shared/task-flow.mjs';
+import { issueDocument } from '../skills/gidd/scripts.js/shared/local-tasks.mjs';
 import { taskState } from '../skills/gidd/scripts.js/shared/task-directory.mjs';
 import { documentHash } from '../skills/gidd/scripts.js/shared/issue-sync.mjs';
 import { stringify } from '../skills/gidd/scripts.js/vendor/toml.mjs';
@@ -28,23 +30,72 @@ test('publish-only targets a community repository without a Git remote or checke
     s.native(['remote', 'remove', 'origin']);
     s.native(['checkout', '--detach']);
     const d = await publication(s);
+    const missing = await d.run('steps');
+    assert.equal(missing.github.repository_error, 'remote_name_unavailable');
+    assert.match(missing.github.hint, /github\.repository/);
+    assert.deepEqual((await d.run('issue.helper')).github, missing.github);
     const flow = fixtureFlow(s.target, mode);
     flow.github.repository = 'Community/Project';
     write(d.flow_path, stringify(flow));
     write(d.issue_path, original);
     const repository = 'https://github.com/community/project';
-    assert.equal((await d.run('steps')).github.repository, repository);
+    const preview = (await d.run('steps')).github;
+    assert.equal(preview.repository, repository);
+    assert.equal(preview.repository_source, 'flow');
+    assert.equal(preview.source, 'gh_default');
+    assert.deepEqual((await d.run('issue.helper')).github, preview);
     const result = await d.publish();
     assert.equal(result.issue.url, repository + '/issues/11');
     const state = taskState(d.directory);
     assert.deepEqual(state.delivery.remote, { github: repository });
     assert.equal(state.target_branch, undefined);
     s.native(['remote', 'add', 'origin', 'https://github.com/me/fork.git']);
+    const saved = (await d.run('steps')).github;
+    assert.equal(saved.repository, repository);
+    assert.equal(saved.repository_source, 'record');
+    assert.equal(saved.recorded_account, 'tester');
     assert.deepEqual((await d.publish()).issue, result.issue);
     assert.deepEqual(writes(s), ['POST']);
     assert.equal((await d.run('cleanup')).status, 'success');
     const root = join(s.target + '.gidd', 'archive');
     assert.equal(taskState(join(root, readdirSync(root)[0])).issue_url, result.issue.url);
+  } finally { await s.dispose(); }
+});
+
+test('publication previews follow an unchanged plan until the flow or document changes', async t => {
+  const s = installation(t);
+  try {
+    const d = await publication(s);
+    write(d.issue_path, original);
+    const { flow, sha256, text } = readTaskFlow(d.flow_path);
+    const github = 'https://github.com/test/repo';
+    const task = { schema: 'gidd.task/v1', flow, github_account: 'tester', delivery: { mode, remote: { github } } };
+    const plan = newCreatePending(d.flow_path, sha256, task, text, issueDocument(d.directory));
+    saveCreatePending({ path: s.target + '.gidd' }, plan);
+    const other = 'https://github.com/test/other';
+    s.native(['remote', 'set-url', 'origin', other + '.git']);
+    async function checkPreview(saved) {
+      for (const action of ['steps', 'issue.helper']) {
+        const preview = (await d.run(action)).github;
+        assert.equal(preview.repository, saved ? github : other);
+        assert.equal(preview.repository_source, saved ? 'record' : 'git_push');
+        assert.equal(preview.recorded_account, saved ? 'tester' : undefined);
+      }
+      assert.equal(journal(s).request, plan.request);
+    }
+    await checkPreview(true);
+    await assert.rejects(d.publish(), /delivery_remote_changed/);
+    write(d.issue_path, '# Incomplete');
+    await checkPreview(false);
+    write(d.issue_path, edited);
+    await checkPreview(false);
+    write(d.issue_path, original);
+    await checkPreview(true);
+    write(d.flow_path, text + '\n# revised\n');
+    await checkPreview(false);
+    assert.deepEqual(writes(s), []);
+    assert.equal((await d.publish()).issue.url, other + '/issues/11');
+    assert.deepEqual(writes(s), ['POST']);
   } finally { await s.dispose(); }
 });
 
@@ -270,6 +321,9 @@ test('publish-only verifies a lost POST against the original request before manu
     await assert.rejects(d.publish(), /unexpected_account/);
     s.control.account = 'tester';
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/other.git']);
+    const recovery = (await d.run('steps')).github;
+    assert.equal(recovery.repository, 'https://github.com/test/repo');
+    assert.equal(recovery.repository_source, 'record');
     await assert.rejects(d.publish(), /delivery_remote_changed/);
     s.native(['remote', 'set-url', 'origin', 'https://github.com/test/repo.git']);
     await assert.rejects(d.publish(), /issue_publication_mismatch/);

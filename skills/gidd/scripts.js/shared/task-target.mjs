@@ -7,8 +7,32 @@ import { readTaskFlow, inspectFlowRepository } from './task-flow.mjs';
 import { registeredTask } from './task-records.mjs';
 import { verifyIssueBinding } from './issue-sync.mjs';
 import { issueUrl } from './issue-identity.mjs';
-import { assertNoIssueBinding, checkPublicationBinding, creationForTask, pendingIssueAccount } from './create-pending.mjs';
-import { apiRepository, remoteTarget, verifyRemoteBinding } from './remote-binding.mjs';
+import { assertNoIssueBinding, checkPublicationBinding, creationForTask, pendingIssueAccount, pendingIssueTask } from './create-pending.mjs';
+import { apiRepository, remoteTarget, resolveTaskRemote, verifyRemoteBinding } from './remote-binding.mjs';
+
+// Use the same request snapshot as authentication, including an unchanged pre-POST plan.
+export async function publicationPreview(directory, { flow, record, sha256 }, git) {
+  if (flow.workspace !== 'none') return;
+  let saved = record;
+  if (!saved) {
+    try { saved = pendingIssueTask(directory, flow.github?.issue?.number, sha256); }
+    catch (error) {
+      // An incomplete edit must not prevent the user from getting writing guidance.
+      if (!['draft_issue_invalid', 'issue_document_unreadable', 'reparse_path'].includes(error.message)) throw error;
+    }
+  }
+  if (saved) return { repository: apiRepository(saved.delivery.remote), repository_source: 'record',
+    recorded_account: saved.github_account };
+  try {
+    const remote = await resolveTaskRemote(git, flow.target.repository, undefined, flow);
+    return { repository: apiRepository(remote), repository_source: flow.github?.repository ? 'flow' : 'git_push' };
+  } catch (error) {
+    // Keep the writing tools usable before a remote is configured.
+    if (!['remote_name_unavailable', 'remote_multiple_push_urls', 'remote_dedicated_urls_invalid',
+      'remote_address_unsupported'].includes(error.message)) throw error;
+    return { repository_source: 'git_push', repository_error: error.message };
+  }
+}
 
 // Read the selected task only. Neither a diagnostic nor a login registers it.
 export function readTaskTarget(storage, id) {

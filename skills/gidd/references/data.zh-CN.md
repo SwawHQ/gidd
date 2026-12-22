@@ -33,9 +33,11 @@
 
 仅在开发任务关联 GitHub Issue 后，用 `gidd 001.issue.compare` 比较本地副本与 GitHub Issue。按任务流运行 `gidd 001.issue.compare --sync` 可同步无冲突的远端修改或更新同步基准。若任务流包含 `issue_pull`，同步前须先完成首次拉取。覆盖前保存需要的修改。需求变化后重新核对验收条件。
 
-不同仓库的同号 Issue 可以同时登记。用 `gidd task --issue 7` 查看匹配任务，按已登记任务的 `issue_url` 核对推送仓库。同一仓库的 SSH 和 HTTPS 地址指向同一条 Issue。
+不同仓库的同号 Issue 可以同时登记。用 `gidd task --issue 7` 查看匹配任务，按已登记任务的 `issue_url` 核对 Issue 所属仓库。同一仓库的 SSH 和 HTTPS 地址指向同一条 Issue。
 
 ## 账号与凭据
+
+仅发布任务的 `.steps` 和 `.issue.helper` 离线显示发布仓库和账号来源。`gh_default` 表示由 gh 选择账号。运行 `.doctor` 联网核对实际账号和仓库读取权限。此检查不验证创建 Issue 的权限。
 
 - 在 `[github]` 下用 `account` 指定登录名。省略时使用该主机的 gh 默认账号，环境令牌可能优先。登记后若账号不符，核对当前终端的令牌和 gh 登录状态。
 - `gidd 001.doctor` 核对任务账号和仓库访问权限。加 `--offline` 跳过联网检查。缺少凭据时，运行 `gidd 001.gh.auth` 按提示登录。登录可能改变 gh 的活动账号。
