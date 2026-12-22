@@ -11,7 +11,7 @@ const descriptions = {
   'local-issue.commit-push': '本地需求，在主工作区提交并推送。',
   'local-issue.merge': '本地需求，在专用工作区开发，合并到任务目标分支，不推送。',
   'local-issue.merge-push': '本地需求，在专用工作区开发，合并到任务目标分支并推送。',
-  'github-issue.publish': '仅新建 GitHub Issue，归档本地任务，保留开放的 Issue。',
+  'github-issue.publish': '仅在指定的 GitHub 项目或默认推送仓库新建 Issue，归档本地任务，保留开放的 Issue。',
   'github-issue.publish.commit-push': '发布或更新 GitHub Issue，在主工作区提交并推送。',
   'github-issue.publish.merge-push': '发布或更新 GitHub Issue，在专用工作区开发，合并后推送。',
   'github-issue.publish.pr-merge': '发布或更新 GitHub Issue，推送工作分支，创建并合并 PR。',

@@ -25,6 +25,8 @@
 | `github-issue.publish.<交付方式>.toml` | 发布本地需求后开发。新建时省略编号。更新已有 Issue 时，在 `[github]` 下填 `issue.number`。 |
 | `github-issue.pull.*` | 填写已有编号。即使副本相同，也要先运行 `gidd 001.issue.pull`，再确认需求。此任务流不提供 `.issue.push`。 |
 
+仅发布 Issue 时，`target.repository` 填保存任务的本地仓库路径，省略 `target.branch`。向社区项目发布时，在 `[github]` 下填 `repository = "owner/project"`。GIDD 会向 GitHub.com 上的指定仓库发布，无需克隆或 Fork 该项目。省略此字段时，GIDD 使用本地 Git 配置选出的推送仓库。发布前用 `gidd 001.doctor` 核对仓库和账号。
+
 `gidd 001.issue.helper` 按当前任务流模板提供编写或核对提示。`recent` 从其他同模板任务中列出最近 3 份可参考的 `issue.md`，包含任务编号、来源、标题和路径。`source` 为 `local` 或 `active` 时按文件修改时间排序，为 `archive` 时按归档时间排序。三种来源合并排序。跳过初始模板、缺失或格式无效的文件以及设置了 `ref exclude` 的任务。用 `gidd 001.issue.helper local-issue.merge` 可改查其他模板的参考文件，编写提示仍按当前任务流生成。
 
 `gidd 001.issue.check` 离线检查 `issue_path` 指向的本地文件。`format` 报告标题、基本格式和是否仍为初始模板。有同步基准时，`issue_sync.local_changed` 表示有效的本地内容是否已变更。格式有效仍需在 `issue_confirm` 步骤核对需求和验收条件。

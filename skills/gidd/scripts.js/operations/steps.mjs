@@ -128,6 +128,7 @@ function credentialSummary(flow, { mode, recordedAccount }, id, english) {
   return {
     github: {
       source: account ? 'flow' : 'gh_default',
+      ...(flow.workspace === 'none' && flow.github?.repository && { repository: configuredIssueRepository(flow) }),
       ...(account && { account }),
       ...(recordedAccount && { recorded_account: recordedAccount }),
       hint: english

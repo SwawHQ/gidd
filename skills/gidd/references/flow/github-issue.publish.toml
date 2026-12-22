@@ -1,6 +1,6 @@
 # See schema/flow.json for all fields.
 schema = "gidd.task-flow/v1"
-description = "Create a GitHub Issue and archive the local task. Leave the Issue open."
+description = "Create a GitHub Issue in the specified project or the Git push repository. Archive the local task and leave the Issue open."
 workspace = "none"
 
 steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
@@ -13,7 +13,8 @@ steps = [
 
 [target]
 repository = "D:/path/to/repository" # Absolute path to the main workspace of the target repository.
-branch     = "main" # Use the branch checked out in the main workspace at registration.
 
 [github]
+# repository = "owner/project" # GitHub.com Issue destination. Omit to use the Git push repository.
+# account = "username" # Omit to use the default gh account.
 # issue.number = 123  # Use only if the creation result is unknown. Verify the original Issue on GitHub before entering its number.

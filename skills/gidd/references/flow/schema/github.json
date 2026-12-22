@@ -6,7 +6,7 @@
     "repository": {
       "type": "string",
       "pattern": "^(?!\\.{1,2}/)[A-Za-z0-9_.-]+/(?!\\.{1,2}$)(?!.*\\.[Gg][Ii][Tt]$)[A-Za-z0-9_.-]+(?![\\s\\S])",
-      "description": "Required only for github-issue.pr-create. Use owner/repo for the upstream Issue and PR. The host comes from git.fetch_url.",
+      "description": "Use owner/repo. Optional GitHub.com destination for github-issue.publish. Required upstream for github-issue.pr-create, where git.fetch_url supplies the host.",
       "examples": [
         "team/repo"
       ]

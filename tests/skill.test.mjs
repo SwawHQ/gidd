@@ -129,6 +129,7 @@ test('task flow templates keep the fixed delivery plans and their authorization 
       assert.equal(sequences[i].maxItems, order.length);
       for (const action of order) actions.add(action);
       for (const [key, field] of Object.entries(schema.properties.target.properties)) {
+        if (only && key === 'branch') { assert.equal(flow.target.branch, undefined); continue; }
         assert.match(flow.target[key], new RegExp(field.pattern));
       }
       if (github) {

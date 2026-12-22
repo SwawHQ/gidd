@@ -74,6 +74,7 @@ function receivingBranchesConflict(branch, reserved, exclusive) {
 }
 
 function receivingConflict(task, other) {
+  if (!task.delivery.remote.push || !other.delivery.remote.push) return;
   const destination = task.delivery.remote.push.repository, otherDestination = other.delivery.remote.push.repository;
   const branch = receivingBranch(task), reserved = receivingBranch(other);
   const pr = isPrDelivery(task.delivery.mode), otherPr = isPrDelivery(other.delivery.mode);

@@ -47,6 +47,8 @@ export async function remoteSelection(git, path, branch, options = {}) {
 
 // Offline commands can only use destinations explicitly named in the flow.
 export function configuredIssueRepository(flow) {
+  if (flow.workspace === 'none')
+    return flow.github?.repository ? 'https://github.com/' + flow.github.repository.toLowerCase() : undefined;
   return flow.github?.repository
     ? contributionRepository(flow.git, flow.github.repository)
     : remoteAddress(flow.git?.push_url)?.identity;
@@ -107,11 +109,14 @@ export function pushToUrl(url, flags, refspec) {
 
 // Persist repository identity, not a local alias or a transport choice.
 export function remoteIdentity(value) {
+  if (!value.push && value.github) return { github: value.github };
   return { fetch: { repository: value.fetch.repository, branch: value.fetch.branch },
     push: { repository: value.push.repository }, ...(value.github && { github: value.github }) };
 }
 
 export function validRemoteBinding(value, mode) {
+  if (mode === 'github-issue.publish')
+    return fields(value, ['github']) && typeof value.github === 'string' && remoteAddress(value.github)?.identity === value.github;
   const contribution = value?.github !== undefined;
   if (mode !== undefined && contribution !== (mode === 'github-issue.pr-create')) return false;
   if (!fields(value, contribution ? ['fetch', 'push', 'github'] : ['fetch', 'push'])) return false;
@@ -133,7 +138,7 @@ export function apiRepository(binding) {
 export function remoteTarget(binding, account) {
   const repository = apiRepository(binding), endpoint = binding.github ? binding.fetch : binding.push;
   return { hostname: new URL(repository).hostname,
-    repository, address: endpoint.url, remote: endpoint.name, account };
+    repository, address: endpoint?.url, remote: endpoint?.name, account };
 }
 
 function checkCredentialHost(binding, provider) {
@@ -144,14 +149,27 @@ function checkCredentialHost(binding, provider) {
 }
 
 export function sameRemoteBinding(left, right) {
+  if (!left.push || !right.push) return !left.push && !right.push && !!left.github && left.github === right.github;
   return left.github === right.github && ['fetch', 'push'].every(direction =>
     ['repository', ...(direction === 'fetch' ? ['branch'] : [])]
       .every(field => left[direction][field] === right[direction][field]));
 }
 
+// Publication needs an API repository only. Never use a fetch URL or a PR fork as a substitute.
+async function publicationRemote(git, path, flow) {
+  const github = configuredIssueRepository(flow);
+  if (github) return { github };
+  const { pushName, remotes } = await remoteSelection(git, path);
+  const { url } = await endpoint(git, path, pushName, true, remotes);
+  const address = remoteAddress(url);
+  if (!address) fail('remote_address_unsupported');
+  return { github: address.identity };
+}
+
 // Registration and retries must use the same rules to select the API and Git destinations.
 export async function resolveTaskRemote(git, path, branch, flow, expected) {
-  const actual = await resolveRemoteBinding(git, path, branch, flow?.git, flow?.github?.repository);
+  const actual = flow?.workspace === 'none' ? await publicationRemote(git, path, flow)
+    : await resolveRemoteBinding(git, path, branch, flow?.git, flow?.github?.repository);
   if (expected !== undefined && !sameRemoteBinding(actual, expected)) throw Object.assign(new Error('delivery_remote_changed'), {
     details: { expected, actual: remoteIdentity(actual) },
   });

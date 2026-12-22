@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { issueDocument } from './local-tasks.mjs';
-import { sameRemoteBinding } from './remote-binding.mjs';
+import { configuredIssueRepository, sameRemoteBinding } from './remote-binding.mjs';
 import { atomicWrite, readJson, samePath } from './managed-storage.mjs';
 import { sameIssue } from './issue-identity.mjs';
 import { validTask } from './task-records.mjs';
@@ -54,6 +54,8 @@ export function checkPublicationBinding(flow, state, pending) {
   if (interrupted && only !== (pending.task.flow.workspace === 'none'))
     throw new Error('issue_binding_mismatch');
   if (!only || state.issue) return;
+  if (interrupted && configuredIssueRepository(flow) !== configuredIssueRepository(pending.task.flow))
+    throw new Error('issue_binding_mismatch');
   if (state.issue_sync || state.local_workspace) throw new Error('issue_binding_mismatch');
   const number = flow.github?.issue?.number;
   if (!number) return;

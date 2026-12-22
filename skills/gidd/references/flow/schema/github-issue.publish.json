@@ -5,7 +5,7 @@
     "workspace": { "const": "none" },
     "push_from": false,
     "git": false,
-    "github": { "properties": { "repository": false } },
+    "target": { "properties": { "branch": false } },
     "steps": {
       "minItems": 4,
       "maxItems": 4,

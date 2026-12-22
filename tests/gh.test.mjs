@@ -102,14 +102,15 @@ test('GitHub identity checks work without a development workspace or Git push', 
     const { prepareTaskRegistration } = await import(pathToFileURL(join(skill, 'scripts.js/shared/task-registration.mjs')).href);
     const git = async (cwd, args) => {
       assert.equal(cwd, target.repository);
-      assert.ok(['worktree', 'config', 'remote'].includes(args[0]), args.join(' '));
+      if (args[0] === 'branch') assert.deepEqual(args, ['branch', '--show-current']);
+      else assert.ok(['worktree', 'config', 'remote'].includes(args[0]), args.join(' '));
       return gitRun(args).stdout.trimEnd();
     };
     const { task, tasks } = await prepareTaskRegistration(target.repository,
       { mode: 'github-issue.publish', flow }, { storage, git });
     assert.equal(tasks[0].workspace, 'target');
-    assert.equal(task.delivery.remote.push.repository, endpoint);
-    assert.equal(task.delivery.remote.fetch.repository, 'https://github.com/test/other');
+    assert.deepEqual(task.delivery.remote, { github: endpoint });
+    assert.equal(task.target_branch, undefined);
     assert.equal(task.workspace, undefined);
     assert.deepEqual(snapshot(path), data);
     const steps = invoke('001', '', {}, 'steps').report;

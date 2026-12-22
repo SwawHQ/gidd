@@ -6,7 +6,7 @@ import { atomicWrite, initializeStorage } from './managed-storage.mjs';
 import { plainPath } from './storage.mjs';
 import { resolveLanguage } from './language.mjs';
 import { isPrDelivery } from './flow/steps.mjs';
-import { validRemoteBinding } from './remote-binding.mjs';
+import { configuredIssueRepository, validRemoteBinding } from './remote-binding.mjs';
 import { issueKey } from './issue-identity.mjs';
 import { stringify } from '../vendor/toml.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -80,12 +80,11 @@ export function validTask(record) {
       (record.preparation.reference === undefined || typeof record.preparation.reference === 'string' && record.preparation.reference.startsWith('refs/gidd/delivery/') &&
         uuid(record.preparation.reference.slice('refs/gidd/delivery/'.length)))) &&
     typeof record.github_account === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/i.test(record.github_account) &&
-    typeof record.target_branch === 'string' && !!record.target_branch &&
-    !/^[-/.]|[\x00-\x20\x7f\\:]/.test(record.target_branch) && !record.target_branch.startsWith('refs/') &&
     record.delivery && Object.keys(record.delivery).length === 2 &&
     (pr || ['github-issue.publish', 'github-issue.commit-push', 'github-issue.merge-push'].includes(record.delivery.mode)) &&
     validRemoteBinding(record.delivery.remote, record.delivery.mode) &&
-    (record.delivery.mode !== 'github-issue.publish' || record.workspace === undefined && record.preparation === undefined) &&
+    (record.delivery.mode !== 'github-issue.publish' || record.workspace === undefined && record.preparation === undefined &&
+      (!record.flow.github?.repository || configuredIssueRepository(record.flow) === record.delivery.remote.github)) &&
     Number.isSafeInteger(record.issue) && record.issue > 0 &&
     (record.workspace === undefined ? record.start_commit === undefined :
       record.delivery.mode === 'github-issue.commit-push' ? record.workspace === 'target' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(record.start_commit) :

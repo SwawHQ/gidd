@@ -82,6 +82,9 @@ test('publish-only fixes four steps and accepts an account without Git delivery 
   const mode = 'github-issue.publish';
   const { flow } = readTaskFlow(templatePath(mode));
   flow.github.account = 'example';
+  flow.github.repository = 'team/project';
+  assert.equal(validateTaskFlow(flow), mode);
+  assert.throws(() => validateTaskFlow({ ...flow, target: { ...flow.target, branch: 'main' } }), /task_flow_invalid/);
   Object.assign(flow.steps[2], { authorization: 'auto', before: 'Review the Issue' });
   checkStepOrder(mode, flow);
   assert.deepEqual(deliveryOperations(flow), { merge: undefined, push: undefined });
@@ -114,7 +117,7 @@ test('github-issue.pr-create pulls an Issue and ends with review of the pushed w
   assert.throws(() => validateTaskFlow(flow), { message: 'task_flow_invalid', details: { field: 'steps[11].error_authorization' } });
 });
 
-test('only github-issue.pr-create binds an explicit upstream GitHub repository and requires both Git URLs', () => {
+test('only github-issue.pr-create binds an explicit upstream GitHub repository for development', () => {
   const mode = 'github-issue.pr-create';
   const flow = fixtureFlow('D:/repo', mode, { number: 42 });
   const invalid = (change, field) => assert.throws(() => validateTaskFlow({ ...flow, ...change }),
@@ -133,7 +136,7 @@ test('only github-issue.pr-create binds an explicit upstream GitHub repository a
   for (const [key, value] of [['merge_method', 'merge'], ['work_branch', 'main'], ['push_branch', 'main']])
     invalid({ git: { ...flow.git, [key]: value } }, 'git.' + key);
   invalid({ push_from: 'target' }, 'push_from');
-  for (const other of ['github-issue.publish', ...Object.keys(cases)]) {
+  for (const other of Object.keys(cases)) {
     const task = fixtureFlow('D:/repo', other);
     task.github = { repository: flow.github.repository };
     assert.throws(() => validateTaskFlow(task), /task_flow_invalid/, other);

@@ -115,7 +115,7 @@ export async function repositoryConnection(repository, { execute, signal, github
   };
   if (github) await verifyRemote();
   async function verifyContribution() {
-    if (!remote.github) return;
+    if (!remote.github || !remote.push) return;
     await verifyRemote();
     await verifyContributionRepositories(remote, call, record.flow.git.credential_provider);
   }

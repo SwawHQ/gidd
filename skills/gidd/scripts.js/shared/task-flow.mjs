@@ -118,7 +118,8 @@ export function validateTaskFlow(flow) {
   }
   if (actions[0] === 'issue_pull' && !flow.github?.issue) invalid('flow.github.issue.number');
   for (const key of plan.required ?? []) if (!Object.hasOwn(flow, key)) invalid(key);
-  for (const table of ['git', 'github']) {
+  if (workspace !== 'none' && !flow.target.branch) invalid('flow.target.branch');
+  for (const table of ['target', 'git', 'github']) {
     const fields = flow[table];
     if (!fields) continue;
     const limits = plan.properties[table];
@@ -148,7 +149,7 @@ export async function inspectFlowRepository(flow, git, mode = validateTaskFlow(f
     // The upstream PR base may have no local ref.
     try { await git(repository, ['check-ref-format', 'refs/heads/' + branch]); }
     catch { invalid('target.branch'); }
-  } else if (main.branch !== branch) invalid('target.branch');
+  } else if (flow.workspace !== 'none' && main.branch !== branch) invalid('target.branch');
   const options = flow.git ?? {};
   // Git's ref grammar also permits names that Windows cannot store as loose refs.
   const deviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;

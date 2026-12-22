@@ -10,6 +10,8 @@
     "target"
   ],
   "additionalProperties": false,
+  "if": { "properties": { "workspace": { "const": "none" } } },
+  "else": { "properties": { "target": { "required": ["branch"] } } },
   "properties": {
     "schema": {
       "const": "gidd.task-flow/v1"

@@ -77,6 +77,12 @@ test('task doctor checks only the selected flow and never asks gh about a local 
     assert.equal(local.hint, 'No local errors found.');
     assert.deepEqual(local.checks.map(item => item.id), [flowId]);
     assert.deepEqual(calls, []);
+    const publication = fixtureFlow(target, 'github-issue.publish');
+    publication.github.repository = 'community/project';
+    put('004', publication);
+    const result = await diagnose('004', { offline: true });
+    assert.equal(result.checks[0].details.repository, 'https://github.com/community/project', JSON.stringify(result));
+    assert.equal(result.checks[0].details.target_branch, undefined);
     put('003', fixtureFlow(target, 'local-issue.merge-push'));
     assert.equal((await diagnose('003')).status, 'needs_attention');
     gitRun(['remote', 'add', 'origin', endpoint]);

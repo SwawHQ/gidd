@@ -22,6 +22,61 @@ const publication = async (s, name = 'publish') => {
   return { ...draft, file, run, number, publish: () => run('issue.push') };
 };
 
+test('publish-only targets a community repository without a Git remote or checked out branch', async t => {
+  const s = installation(t);
+  try {
+    s.native(['remote', 'remove', 'origin']);
+    s.native(['checkout', '--detach']);
+    const d = await publication(s);
+    const flow = fixtureFlow(s.target, mode);
+    flow.github.repository = 'Community/Project';
+    write(d.flow_path, stringify(flow));
+    write(d.issue_path, original);
+    const repository = 'https://github.com/community/project';
+    assert.equal((await d.run('steps')).github.repository, repository);
+    const result = await d.publish();
+    assert.equal(result.issue.url, repository + '/issues/11');
+    const state = taskState(d.directory);
+    assert.deepEqual(state.delivery.remote, { github: repository });
+    assert.equal(state.target_branch, undefined);
+    s.native(['remote', 'add', 'origin', 'https://github.com/me/fork.git']);
+    assert.deepEqual((await d.publish()).issue, result.issue);
+    assert.deepEqual(writes(s), ['POST']);
+    assert.equal((await d.run('cleanup')).status, 'success');
+    const root = join(s.target + '.gidd', 'archive');
+    assert.equal(taskState(join(root, readdirSync(root)[0])).issue_url, result.issue.url);
+  } finally { await s.dispose(); }
+});
+
+test('community publication recovers only the original repository after a lost POST', async t => {
+  const s = installation(t);
+  try {
+    const d = await publication(s);
+    const flow = fixtureFlow(s.target, mode);
+    flow.github.repository = 'community/project';
+    write(d.flow_path, stringify(flow));
+    write(d.issue_path, original);
+    s.control.intercept = (_, args) => {
+      if (!args.includes('POST')) return;
+      assert.equal(args.at(-1), 'repos/community/project/issues');
+      s.control.issues.set(11, { number: 11, title: 'Request', body: 'Requirements\nAcceptance',
+        state: 'open', user: { login: 'tester' }, html_url: 'https://github.com/community/project/issues/11' });
+      return { ok: false, reason: 'process_timeout' };
+    };
+    await assert.rejects(d.publish(), /issue_creation_unconfirmed/);
+    s.control.intercept = null;
+    flow.github.issue = { number: 11 };
+    flow.github.repository = 'test/repo';
+    write(d.flow_path, stringify(flow));
+    await assert.rejects(d.run('steps'), /issue_binding_mismatch/);
+    await assert.rejects(d.publish(), /issue_binding_mismatch/);
+    flow.github.repository = 'community/project';
+    write(d.flow_path, stringify(flow));
+    assert.equal((await d.publish()).issue.url, 'https://github.com/community/project/issues/11');
+    assert.deepEqual(writes(s), ['POST']);
+  } finally { await s.dispose(); }
+});
+
 test('publish-only leaves an occupied dirty checkout intact and never updates or closes the Issue', async t => {
   const s = installation(t);
   try {

@@ -35,7 +35,8 @@ export async function run(context) {
     details.mode = mode;
     details.target_branch = flow.target.branch;
     const local = mode.startsWith('local-issue.');
-    if ((!local || flow.push_from) && context.skipped('folder.git.remote')) return blocked('folder.git.remote');
+    const explicitPublication = flow.workspace === 'none' && flow.github?.repository;
+    if (!explicitPublication && (!local || flow.push_from) && context.skipped('folder.git.remote')) return blocked('folder.git.remote');
     if (local) {
       await inspectFlowRepository(flow, git, mode);
       if (flow.push_from) {
@@ -50,7 +51,7 @@ export async function run(context) {
         details.push_protocol = remoteAddress(remote.push.url).protocol;
       }
       details.repository = target.repository;
-      if (remote.github) {
+      if (mode === 'github-issue.pr-create') {
         details.issue = flow.github.issue.number;
         details.fetch_branch = remote.fetch.branch;
         details.push_repository = remote.push.repository;
