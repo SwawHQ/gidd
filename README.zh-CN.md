@@ -4,7 +4,7 @@
 
 一个 Git Issue-Driven Development (GIDD) 技能。自带 Git、GitHub CLI 与 Node.js/Bun 准备。
 
-可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种内置任务流，例如：
+可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务流，例如：
 
 - 先厘清需求和验收条件，建立明确的 GitHub Issue 的
 - 建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的
@@ -15,12 +15,14 @@
 
 多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否让 Agent 自动执行，均可单独授权。
 
-除了用来规范 Agent 完成具体的 Git/GitHub 任务，当需要过程留痕/可审计（记录 Issue、使用 PR 合并可满足）、任务并行，或需要多 Agent 交叉协作、能互相评审时，本技能一样适用（甚至更有价值）。
+除了协助 Agent 完成具体的 Git/GitHub 任务，更有价值的是：过程留痕/事后可核查（例如建立 Issue、走 PR 合并）、任务并行，以及让多 Agent 交叉协作/互相评审（例如一个 Agent 提 PR，另一个负责审查）……也能直接实现。
+
 
 ## 如何使用
 
 与 AI Agent 对话，例如：
 
+> 用 GIDD 克隆 XXX 仓库<br>
 > 请并行处理 XXX 开发需求<br>
 > 对 XXX 需求，建立 GitHub Issue，然后着手推进<br>
 > 检查当前仓库，提交 GitHub Issue<br>
@@ -29,7 +31,7 @@
 GIDD 会引导 Agent：
 
 1. **检查环境** 运行 `gidd doctor --offline` 检查本地环境，按需与用户确认 Git 提交署名。涉及 GitHub 时，另行核对账号和权限
-2. **查询或新建任务** 用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
+2. **直接执行或新建任务** 工具借用或可自行处理的 Git/GitHub 操作会直接执行，否则用 `gidd task` 查询已有任务，或用 `gidd task.new` 新建空白任务（假设最终使用的任务编号为 `001`）
 3. **约定交付方式** 运行 `gidd 001.steps`，若**任务流与步骤授权**尚未配置，会引导你配置任务流并按需征询用户；任务流中可按任务配置 GitHub 账号、凭据方式、分支名、remote url 等（未配置则沿用 git、gh 自身机制，不改写全局配置）
 4. **确认需求** 运行 `gidd 001.steps` 可能提醒完善任务的 `issue.md`，或从已有 GitHub Issue 拉取需求……必要时征询人类用户
 5. **建立工作区** 运行 `gidd 001.workspace.prepare` 会按任务流配置，使用主工作区，或建立专用工作区并使用专用工作分支

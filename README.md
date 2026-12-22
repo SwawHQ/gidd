@@ -2,25 +2,26 @@
 
 [GitHub](https://github.com/SwawHQ) · [中文](README.zh-CN.md)
 
-A Git Issue-Driven Development (GIDD) skill. Sets up Git, GitHub CLI, and Node.js/Bun automatically.
+A Git Issue-Driven Development (GIDD) skill. Sets up Git, GitHub CLI, and Node.js or Bun automatically.
 
-Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 built-in task flows completed by combining them, for example:
+GIDD handles everyday tasks like cloning repositories, pushing changes, and managing Issues, PRs, and Releases. Here are some of the ways its 12 built-in task flows combine these operations.
 
-- Clarifying requirements and acceptance criteria to file a GitHub Issue
-- Creating a local Issue or claiming a GitHub Issue to develop and deliver against its criteria
-- Using branches and dedicated worktrees for parallel development with an explicit merge workflow
-- Merging through an online PR workflow
-- Opening a PR for an open-source project from a fork
+- Clarifying requirements and acceptance criteria before filing a GitHub Issue
+- Creating a local Issue or picking up a GitHub Issue, then developing and delivering changes that meet its acceptance criteria
+- Developing in parallel on separate branches in dedicated worktrees, then merging the changes as agreed
+- Merging changes through a PR on GitHub
+- Opening a PR from a fork of an open-source project
 - ...
 
-Most steps provide automated commands; users can separately authorize whether the agent runs each step automatically, including error handling (such as merge conflicts).
+GIDD provides commands to automate most steps. You decide which steps the agent can run automatically. You can also authorize error handling separately, such as letting the agent resolve merge conflicts.
 
-Beyond guiding agents through specific Git/GitHub tasks, this skill also applies when you need traceable, auditable workflows (via Issues and PR merges), parallel task execution, or cross-agent collaboration and peer review (and is even more valuable there).
+The real value of GIDD goes beyond individual Git/GitHub tasks. Issues and PR merges leave a record you can check later. The same task flows let you run tasks in parallel and have agents collaborate and review each other’s work. For example, one agent can open a PR and another can review it.
 
 ## How to use
 
 Try asking your AI agent to do any of the following:
 
+> Use GIDD to clone repository X.<br>
 > Work on features X and Y in parallel.<br>
 > Open a GitHub issue for feature X, then start work on it.<br>
 > Review this repository and file a GitHub issue.<br>
@@ -29,7 +30,7 @@ Try asking your AI agent to do any of the following:
 GIDD guides the agent through these steps:
 
 1. **Check the environment.** Run `gidd doctor --offline` to check the local setup. Confirm the Git commit identity with the user as needed. For GitHub tasks, check the account and permissions separately.
-2. **Find or create a task.** Run `gidd task` to list existing tasks or `gidd task.new` to create a blank task (the examples below use task `001`).
+2. **Run the operation directly or start a task.** The agent can use the prepared tools and perform everyday Git/GitHub operations directly. For a task flow, run `gidd task` to find an existing task or `gidd task.new` to create a blank one (the examples below use task `001`).
 3. **Agree on delivery.** Run `gidd 001.steps`. If the **task flow and step permissions** are missing, GIDD guides you through setting up the flow and asks the user as needed. Each task flow can specify its own GitHub account, credential provider, branch names, and remote URL (falling back to your existing git and gh settings without altering global config).
 4. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
 5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the flow, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.

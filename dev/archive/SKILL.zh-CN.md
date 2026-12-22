@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: 自带 Git、GitHub CLI 与 Node.js/Bun 准备。可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务流，例如：1-先厘清需求和验收条件，建立明确的 GitHub Issue 的；2-建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的；3-要求使用分支和专用工作区，并行开发后，走明确合并流程的；4-要求走线上 PR 合并流程的；5-基于 Fork，为开源项目创建 PR 的……多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否自动执行，用户均可单独授权；除了具体的 Git/GitHub 任务，当用户要求规范/留痕/可审计（记录 Issue、使用 PR 合并可满足），或要求与别的 Agent 交叉协作、能互相评审时（例如只提 PR 让别的 Agent 审查），本技能一样适用（甚至更有价值）。
+description: 自带 Git、GitHub CLI 与 Node.js/Bun 准备。可处理 clone、push、Issue、PR、Release 等日常操作，以及需要组合这些操作来完成的 12 种任务流，例如：1）先厘清需求和验收条件，建立明确的 GitHub Issue 的；2）建立本地 Issue 或领取 GitHub Issue，按其内容进行开发和验收交付的；3）要求使用分支和专用工作区，并行开发后，走明确合并流程的；4）要求走线上 PR 合并流程的；5）基于 Fork，为开源项目创建 PR 的……多数步骤已提供自动化操作命令；每个步骤（包括 merge 冲突等错误处理）是否自动执行，用户均可单独授权；除了协助具体的 Git/GitHub 任务，过程留痕/事后可核查（例如建立 Issue、走 PR 合并）、任务并行，以及让多 Agent 交叉协作/互相评审（例如只提 PR 让别的 Agent 审查）……也能直接实现。
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -29,7 +29,7 @@ gidd node [参数...]  #运行已准备的 Node.js
 
 ## 任务流模式使用方法
 
-> 命令工具借用、Git/GitHub 日常的分步操作，可以无需建立任务
+> 命令工具借用、自行处理的 Git/GitHub 操作，可以无需建立任务
 
 检查环境：在目标仓库中调用`gidd doctor --offline`，如有问题，按提示修缮。
 
