@@ -755,6 +755,7 @@ test('a replacement stays pending until confirmed cleanup promotes the reviewed 
     assert.equal(existsSync(replacement.directory), false);
     assert.equal(readFileSync(join(tasks, '002/issue.md'), 'utf8'), acceptance);
     const archived = cli('task.flow.recent').recent.find(item => item.source === 'archive' && item.task === first.task);
+    assert.equal(done.archive_directory, dirname(archived.path));
     assert.equal(readFileSync(join(dirname(archived.path), 'issue.md'), 'utf8'), '# Report\n\nExport CSV. Add JSON export with Unicode column names.');
     assert.ok(cli('task').tasks.some(row => row.task === replacement.task));
     assert.equal(cli('002.steps').code, 0);

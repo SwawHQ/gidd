@@ -77,11 +77,10 @@ export function cleanupLocalTask(storage, task, confirm, checkout, preview = fal
     if (archiveHash) {
       for (const [name] of files) if (!archiveFiles.includes(name)) unlinkSync(join(retired, name));
       atomicWrite(join(retired, 'state.json'), JSON.stringify({ reference: state.reference ?? 'include', flow_sha256: archiveHash }) + '\n');
-      moveToTaskArchive(storage, retired, task);
-    } else {
-      for (const [name] of files) unlinkSync(join(retired, name));
-      rmdirSync(retired);
+      return { task, status: 'ready', registration_removed: true, archive_directory: moveToTaskArchive(storage, retired, task) };
     }
+    for (const [name] of files) unlinkSync(join(retired, name));
+    rmdirSync(retired);
   } catch (error) {
     if (!['EBUSY', 'EACCES', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error;
     return { task, status: 'cleanup_interrupted', code: error.code, next: command,

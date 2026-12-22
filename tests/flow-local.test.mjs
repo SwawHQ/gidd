@@ -526,11 +526,14 @@ test('local workspace cleanup archives issue.md and notes even when excluded fro
       const preview = cli(id + '.cleanup');
       assert.equal(preview.status, 'confirmation_required');
       assert.match(preview.hint, /archive.*issue\.md|归档.*issue\.md/);
-      assert.equal(cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1)).status, 'success');
+      assert.equal(preview.archive_directory, undefined);
+      const cleaned = cli(id + '.cleanup', '--confirm', preview.next.split(' ').at(-1));
+      assert.equal(cleaned.status, 'success');
       assert.equal(existsSync(task.directory), false);
       const entries = fs.readdirSync(archive).filter(name => name.startsWith(id + '-'));
       assert.equal(entries.length, 1);
       const archived = join(archive, entries[0]);
+      assert.equal(cleaned.archive_directory, archived);
       assert.deepEqual(fs.readdirSync(archived).sort(), ['flow.toml', 'issue.md', 'notes.json', 'state.json']);
       const path = join(archived, 'issue.md');
       assert.equal(readFileSync(path, 'utf8'), issue);
@@ -553,7 +556,9 @@ test('cleanup removes only reviewed local task files', async t => {
   const s = installation(t);
   try {
     const cli = taskCli(s.target), blank = cli('task.new');
-    assert.equal(cli(blank.task + '.cleanup').status, 'success');
+    const removed = cli(blank.task + '.cleanup');
+    assert.equal(removed.status, 'success');
+    assert.equal(removed.archive_directory, undefined);
     assert.equal(existsSync(blank.directory), false);
     const draft = cli('task.new'), cleanup = (...args) => cli(draft.task + '.cleanup', ...args);
     const head = s.change(s.target, 'local development');

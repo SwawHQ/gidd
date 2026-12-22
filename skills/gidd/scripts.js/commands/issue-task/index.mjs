@@ -61,5 +61,6 @@ export const runIssueTask = (repository, options) => withSignals(async signal =>
   if (options.action !== 'cleanup' || result.status !== 'ready' ||
       result.registration_removed === false || result.state === 'needs_check') return result;
   return { schema: result.schema, task: options.taskId, status: result.status,
+    ...(result.archive_directory && { archive_directory: result.archive_directory }),
     ...(result.replacement ? { replacement: result.replacement, next: result.next } : {}) };
 });

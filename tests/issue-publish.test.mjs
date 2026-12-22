@@ -62,9 +62,11 @@ test('publish-only targets a community repository without a Git remote or checke
     assert.equal(saved.recorded_account, 'tester');
     assert.deepEqual((await d.publish()).issue, result.issue);
     assert.deepEqual(writes(s), ['POST']);
-    assert.equal((await d.run('cleanup')).status, 'success');
+    const cleaned = taskCli(s.target)(d.task + '.cleanup');
+    assert.equal(cleaned.status, 'success');
     const root = join(s.target + '.gidd', 'archive');
-    assert.equal(taskState(join(root, readdirSync(root)[0])).issue_url, result.issue.url);
+    assert.equal(cleaned.archive_directory, join(root, readdirSync(root)[0]));
+    assert.equal(taskState(cleaned.archive_directory).issue_url, result.issue.url);
   } finally { await s.dispose(); }
 });
 
@@ -553,6 +555,7 @@ test('publish-only cleanup is retryable after a summary write or final archive r
     const archives = readdirSync(archive).filter(name => name.startsWith(d.task + '-'));
     assert.equal(archives.length, 1);
     const dir = join(archive, archives[0]);
+    assert.equal(retry.archive_directory, dir);
     assert.equal(taskState(dir).issue_url, result.issue.url);
     assert.deepEqual(readdirSync(dir).sort(), ['flow.toml', 'issue.md', 'state.json']);
     assert.equal(readFileSync(join(dir, 'issue.md'), 'utf8'), original);

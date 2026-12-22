@@ -404,8 +404,7 @@ export function recoverPublicationArchive(storage, id) {
       !Number.isSafeInteger(state.issue) || state.issue < 1 || typeof state.issue_url !== 'string' ||
       !state.issue_url.endsWith('/issues/' + state.issue)) fail();
   checkPublicationFiles(staged);
-  moveToTaskArchive(storage, staged, id);
-  return true;
+  return moveToTaskArchive(storage, staged, id);
 }
 
 function archivePublication(storage, directory, task, cleanupCheck) {
@@ -437,7 +436,7 @@ function archivePublication(storage, directory, task, cleanupCheck) {
   } finally {
     if (!compacted && !existsSync(directory)) renameSync(staged, directory);
   }
-  moveToTaskArchive(storage, staged, id);
+  return { archive_directory: moveToTaskArchive(storage, staged, id) };
 }
 
 export function removeTask(storage, issue, { archive = false, cleanupCheck } = {}) {
@@ -455,7 +454,7 @@ export function removeTask(storage, issue, { archive = false, cleanupCheck } = {
     const destination = moveToTaskArchive(storage, directory, basename(directory));
     const { reference, flow_sha256 } = taskState(destination);
     atomicWrite(join(destination, 'state.json'), JSON.stringify({ reference, flow_sha256 }) + '\n');
-    return;
+    return { archive_directory: destination };
   }
   const destination = directory + '-removing';
   plainPath(destination);

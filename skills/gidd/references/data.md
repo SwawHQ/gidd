@@ -91,7 +91,7 @@ For remaining work on a registered GitHub Issue, get user approval and run `gidd
 
 If `gidd 001.cleanup` requests confirmation, review the files and changes, then run the full command in `next`. If the contents change, review them again and use the new confirmation value.
 
-After delivery, cleanup moves the flow, the current local `issue.md`, a reduced registration record and any notes into `archive/`. Archiving does not update the GitHub Issue. `gidd 001.ref exclude` excludes the task from future references and keeps the archive. When creating a task, GIDD attempts to delete archives older than 100 days. Save files you need to keep longer elsewhere.
+After delivery, cleanup moves the flow, the current local `issue.md`, a reduced registration record and any notes into `archive/`. The `archive_directory` field gives the full path to the archived task. Archiving does not update the GitHub Issue. `gidd 001.ref exclude` excludes the task from future references and keeps the archive. When creating a task, GIDD attempts to delete archives older than 100 days. Save files you need to keep longer elsewhere.
 
 If you abandon a development task before workspace preparation, cleanup deletes its local files. If a replacement is pending, cleanup archives the original task first. A publish-only task can also be archived after publication.
 

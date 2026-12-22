@@ -89,13 +89,13 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const common = suppliedContext ? await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir']) : storage.common;
   const localId = options.taskId;
   if (localId || options.replaces) checkTaskArchive(storage, localId ?? options.replaces);
-  const archived = options.action === 'cleanup' && localId && recoverPublicationArchive(storage, localId);
+  const archiveDirectory = options.action === 'cleanup' && localId && recoverPublicationArchive(storage, localId);
   const recovered = storage.initialized && ['list', 'new', 'cleanup', 'discard'].includes(options.action) ? recoverReplacements(storage) : [];
   if (options.action === 'discard') return { schema, ...discardReplacement(storage, localId, options.confirm) };
   const resumed = options.action === 'cleanup' && recovered.find(row => row.replaces === localId);
-  if (resumed) return { schema, status: 'ready', task: localId, replacement: resumed, next: 'gidd ' + resumed.task + '.steps' };
-  if (archived)
-    return { schema, task: localId, status: 'ready', registration_removed: true };
+  if (resumed || archiveDirectory) return { schema, task: localId, status: 'ready',
+    ...(archiveDirectory && { registration_removed: true, archive_directory: archiveDirectory }),
+    ...(resumed && { replacement: resumed, next: 'gidd ' + resumed.task + '.steps' }) };
   if (options.action === 'cleanup' && localId && existsSync(join(storage.path, 'tasks', localId + '-local-removing')))
     return { schema, ...cleanupLocalTask(storage, localId, options.confirm) };
   if (options.action === 'cleanup' && localId && pendingRemovals(storage).includes(localId)) {
@@ -402,12 +402,11 @@ export async function executeTaskOperation(repository, options, { execute, signa
   const cleanupCheck = source => cleanupIssueConfirmation(cleanupDirectory(), task, options.confirm, { archive: true, replacement }, source);
   function retireTask(archive = true) {
     if (replacement) authorizeReplacement(storage, replacement.replaces);
-    const changed = removeTask(storage, task, { archive, cleanupCheck });
-    if (changed) return changed;
-    if (!replacement) return {};
+    const result = removeTask(storage, task, { archive, cleanupCheck }) ?? {};
+    if (result.status || !replacement) return result;
     const promoted = recoverReplacements(storage).find(row => row.task === replacement.task);
     if (!promoted) fail('replacement_promotion_pending');
-    return { replacement: promoted, next: 'gidd ' + promoted.task + '.steps' };
+    return { ...result, replacement: promoted, next: 'gidd ' + promoted.task + '.steps' };
   }
   if (task.delivery.mode === 'github-issue.publish') {
     if (!['status', 'cleanup'].includes(options.action)) fail('delivery_not_applicable');

@@ -1175,7 +1175,10 @@ test('repository entry selects tasks by local ID and inspects worktrees by direc
     assert.equal(released.workspace.state, 'available'); assert.equal(released.workspace.release_commit, acquired.workspace.start_commit);
     assert.equal(json(cli(['001'])).details.code, 'workspace_released');
     assert.equal(json(cli(['worktree.remove', relative(s.target, acquired.workspace.path)])).details.code, 'task_cleanup_pending');
-    assert.deepEqual(json(ok(cli(['001.cleanup']))), { schema: 'gidd.task-command/v1', task: '001', status: 'success' });
+    const { archive_directory, ...cleanup } = json(ok(cli(['001.cleanup'])));
+    assert.deepEqual(cleanup, { schema: 'gidd.task-command/v1', task: '001', status: 'success' });
+    assert.equal(dirname(archive_directory), join(s.state, 'archive'));
+    assert.ok(existsSync(join(archive_directory, 'flow.toml')));
     assert.equal(json(ok(cli(['worktree.remove', relative(s.target, acquired.workspace.path)]))).removed, true);
     define(8, '[gidd] Test', 'Requirements and acceptance');
     const second = json(ok(cli(['task.new'])));
