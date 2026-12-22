@@ -2,20 +2,20 @@
 
 [GitHub](https://github.com/SwawHQ) · [中文](README.zh-CN.md)
 
-A Git Issue-Driven Development (GIDD) skill. Sets up Git, GitHub CLI, and Node.js or Bun automatically.
+A Git Issue-Driven Development (GIDD) skill. Includes Git, GitHub CLI, and Node.js/Bun setup.
 
-GIDD handles everyday tasks like cloning repositories, pushing changes, and managing Issues, PRs, and Releases. Here are some of the ways its 12 built-in task flows combine these operations.
+Handles everyday operations such as clone, push, Issue, PR, and Release, as well as 12 task flows completed by combining them, for example:
 
-- Clarifying requirements and acceptance criteria before filing a GitHub Issue
-- Creating a local Issue or picking up a GitHub Issue, then developing and delivering changes that meet its acceptance criteria
-- Developing in parallel on separate branches in dedicated worktrees, then merging the changes as agreed
-- Merging changes through a PR on GitHub
-- Opening a PR from a fork of an open-source project
+- Clarifying requirements and acceptance criteria to create a clear GitHub Issue
+- Creating a local Issue or claiming a GitHub Issue, then developing, verifying, and delivering against its contents
+- Enforcing a branch and dedicated workspace for parallel development, followed by an explicit merge process
+- Enforcing an online PR merge workflow
+- Creating a PR for an open-source project from a fork
 - ...
 
-GIDD provides commands to automate most steps. You decide which steps the agent can run automatically. You can also authorize error handling separately, such as letting the agent resolve merge conflicts.
+Most steps provide automated commands; whether the agent runs each step automatically (including error handling such as merge conflicts) can be authorized individually.
 
-The real value of GIDD goes beyond individual Git/GitHub tasks. Issues and PR merges leave a record you can check later. The same task flows let you run tasks in parallel and have agents collaborate and review each other’s work. For example, one agent can open a PR and another can review it.
+Beyond assisting agents with specific Git/GitHub tasks, even more valuably, process traceability/post-hoc verification (for example, creating Issues, merging via PRs), parallel tasks, cross-agent collaboration/peer review (for example, one agent opens a PR; another reviews it), and more can also be achieved directly.
 
 ## How to use
 
@@ -30,7 +30,7 @@ Try asking your AI agent to do any of the following:
 GIDD guides the agent through these steps:
 
 1. **Check the environment.** Run `gidd doctor --offline` to check the local setup. Confirm the Git commit identity with the user as needed. For GitHub tasks, check the account and permissions separately.
-2. **Run the operation directly or start a task.** The agent can use the prepared tools and perform everyday Git/GitHub operations directly. For a task flow, run `gidd task` to find an existing task or `gidd task.new` to create a blank one (the examples below use task `001`).
+2. **Run directly or create a task.** When simply using the tools or handling Git/GitHub operations on its own, the agent runs them directly; otherwise, it runs `gidd task` to list existing tasks or `gidd task.new` to create a blank task (assuming the final task ID is `001`).
 3. **Agree on delivery.** Run `gidd 001.steps`. If the **task flow and step permissions** are missing, GIDD guides you through setting up the flow and asks the user as needed. Each task flow can specify its own GitHub account, credential provider, branch names, and remote URL (falling back to your existing git and gh settings without altering global config).
 4. **Confirm the requirements.** Run `gidd 001.steps` again. GIDD may prompt the agent to complete `issue.md` or pull requirements from an existing GitHub issue, asking the user when needed.
 5. **Prepare the workspace.** Run `gidd 001.workspace.prepare`. Depending on the flow, it uses the primary workspace or creates a dedicated Git worktree on its own working branch.

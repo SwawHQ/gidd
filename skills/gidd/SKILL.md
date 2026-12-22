@@ -1,6 +1,6 @@
 ---
 name: gidd
-description: "Sets up Git, GitHub CLI (gh), and Node.js or Bun automatically. Handles everyday tasks like cloning repositories, pushing changes, and managing Issues, PRs, and Releases. Combines these operations into 12 built-in task flows, including 1) clarifying requirements and acceptance criteria before filing a GitHub Issue, 2) creating a local Issue or picking up a GitHub Issue and delivering changes that meet its acceptance criteria, 3) developing in parallel on separate branches in dedicated worktrees, then merging as agreed, 4) merging through a PR on GitHub, and 5) opening a PR from a fork of an open-source project. Commands automate most steps. Users can authorize agents to run each step automatically and separately authorize error handling (such as resolving merge conflicts). GIDD also supports traceable work through Issues and PR merges, parallel tasks, and collaboration between agents. For example, one agent can open a PR and leave the review to another."
+description: "Includes Git, GitHub CLI, and Node.js/Bun setup. Handles everyday operations such as clone, push, Issue, PR, and Release, and 12 task flows completed by combining them, e.g.: 1) clarifying requirements and acceptance criteria to create a clear GitHub Issue; 2) creating a local Issue or claiming a GitHub Issue to develop, verify, and deliver against it; 3) enforcing a branch and dedicated workspace for parallel development, followed by an explicit merge process; 4) enforcing an online PR merge workflow; 5) creating a PR for an open-source project from a fork, and more. Most steps provide automated commands; users can separately authorize whether each step (including error handling such as merge conflicts) runs automatically. Beyond assisting with specific Git/GitHub tasks, process traceability/post-hoc verification (e.g., creating Issues, merging via PRs), parallel tasks, cross-agent collaboration/peer review (e.g., only opening a PR for another agent to review), and more can also be achieved directly."
 license: MIT
 metadata:
   repository: https://github.com/SwawHQ/gidd
@@ -29,7 +29,7 @@ Run `gidd task.flow.helper`, or see [references/flow/](references/flow/).
 
 ## Using task flow mode
 
-> You can use the prepared tools and perform everyday Git/GitHub operations without creating a task.
+> Simply using the CLI tools, or handling Git/GitHub operations on your own, does not require creating a task.
 
 Check the environment: run `gidd doctor --offline` in the target repository and fix any issues following the hints.
 
@@ -37,7 +37,7 @@ List existing tasks: `gidd task`
 
 Create a blank task: `gidd task.new` to get a task ID and task directory.
 
-Run `gidd <task-id>.steps` to view the steps and permissions. Follow the steps in order. GIDD may prompt you to configure the task flow or complete `issue.md`.
+View the task's steps and authorization rules and proceed in order: `gidd <task-id>.steps` (for example, it prompts to complete the task flow or `issue.md`).
 
 Show full task status: `gidd <task-id>`
 
