@@ -351,7 +351,7 @@ test('local-issue.commit-push checks the push endpoint and requires every new co
     assert.equal(cli('task').tasks[0].delivery_mode, 'local-issue.commit-push');
     s.native(['remote', 'remove', 'origin']);
     const checks = cli('doctor', '--offline', '--lang', 'zh').checks;
-    assert.match(checks.find(item => item.id === 'folder.git.remote').hint, /未配置 Git 远端/);
+    assert.match(checks.find(item => item.id === 'folder.git.remote').hint, /未配置 Git 远端.*github-issue\.publish.*github\.repository/);
     const binding = checks.find(item => item.id === 'folder.gidd.remote');
     assert.equal(binding.severity, 'error');
     assert.deepEqual(binding.details.issues, [{ task: id, code: 'remote_name_unavailable' }]);

@@ -259,8 +259,8 @@ hint.zh-CN = "请检查 Git 远端和目标分支配置。需要为 GIDD 单独�
 commands = ["remotes"]
 
 [checks."folder.git.remote".reasons."remote_not_configured"]
-hint.en = "No Git remote is configured. You can use local-issue.commit and local-issue.merge. Configure a remote before using a mode that pushes commits."
-hint.zh-CN = "未配置 Git 远端。可使用 local-issue.commit 和 local-issue.merge。使用需要推送的模式前，请先配置远端。"
+hint.en = "No Git remote is configured. You can use local-issue.commit and local-issue.merge. To publish an Issue with github-issue.publish, set github.repository to owner/project. Configure a remote before pushing commits."
+hint.zh-CN = "未配置 Git 远端。可使用 local-issue.commit 和 local-issue.merge。使用 github-issue.publish 发布 Issue 时，将 github.repository 设为 owner/project。推送提交前请先配置远端。"
 commands = []
 
 [checks."folder.gidd.remote"]

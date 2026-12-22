@@ -7,7 +7,7 @@ push_from = "work"
 steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
   { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the upstream Issue into issue.md" },
-  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the scope of the contribution and the acceptance criteria" },
+  { action = "issue_confirm",       authorization = "ask", description = "Review the scope of the contribution and the acceptance criteria" },
   { action = "workspace_prepare",   authorization = "ask", description = "Prepare a dedicated workspace and working branch from upstream", before = "Confirm that the local clone belongs to the upstream project or a fork. Read the contribution guide and check the target branch and commit requirements" },
   { action = "development",         authorization = "ask", description = "Implement the changes in the dedicated workspace" },
   { action = "internal_acceptance", authorization = "ask", description = "Run the checks required by the upstream project and verify each acceptance criterion" },

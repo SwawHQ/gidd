@@ -124,6 +124,8 @@ test('task flow templates keep the fixed delivery plans and their authorization 
         order.push('cleanup');
       }
       assert.deepEqual(flow.steps.map(step => step.action), order, file);
+      assert.doesNotMatch(flow.steps[1].description, /ask the user to confirm/i, file);
+      assert.match(flow.steps_prompt, /'ask'.*user's approval/, file);
       assert.deepEqual(sequences[i].prefixItems.map(item => item.properties.action.const), order);
       assert.equal(sequences[i].minItems, order.length);
       assert.equal(sequences[i].maxItems, order.length);

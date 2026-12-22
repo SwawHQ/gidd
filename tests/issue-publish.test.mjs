@@ -36,10 +36,16 @@ test('publish-only targets a community repository without a Git remote or checke
     assert.deepEqual((await d.run('issue.helper')).github, missing.github);
     const flow = fixtureFlow(s.target, mode);
     flow.github.repository = 'Community/Project';
+    flow.steps.find(step => step.action === 'issue_confirm').authorization = 'auto';
     write(d.flow_path, stringify(flow));
     write(d.issue_path, original);
     const repository = 'https://github.com/community/project';
-    const preview = (await d.run('steps')).github;
+    const plan = await d.run('steps');
+    const confirm = plan.steps.find(step => step.action === 'issue_confirm');
+    assert.equal(confirm.authorization, 'auto');
+    assert.match(confirm.description, /title and body/);
+    assert.doesNotMatch(confirm.description, /ask the user/i);
+    const preview = plan.github;
     assert.equal(preview.repository, repository);
     assert.equal(preview.repository_source, 'flow');
     assert.equal(preview.source, 'gh_default');

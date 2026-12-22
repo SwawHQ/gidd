@@ -7,7 +7,7 @@ push_from = "target"   # Use target to push the target branch or work to push th
 steps_prompt = "Perform only the listed steps, in order. If a step has a 'before' field, complete that check first. If authorization is 'ask', stop and get the user's approval before each run of the step."
 steps = [
   { action = "issue_pull",          authorization = "ask", description = "Pull the requirements and acceptance criteria from the GitHub Issue into issue.md" },
-  { action = "issue_confirm",       authorization = "ask", description = "Ask the user to confirm the requirements and acceptance criteria in issue.md" },
+  { action = "issue_confirm",       authorization = "ask", description = "Review the requirements and acceptance criteria in issue.md" },
   { action = "workspace_prepare",   authorization = "ask", description = "Prepare the workspace specified in the flow" },
   { action = "development",         authorization = "ask", description = "Implement the changes" },
   { action = "internal_acceptance", authorization = "ask", description = "Check the implementation against each agreed acceptance criterion" },

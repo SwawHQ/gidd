@@ -720,6 +720,7 @@ test('doctor offline validates real worktrees, config, authors and selected remo
     assert.equal(remote.details.code, 'remote_not_configured');
     assert.equal(remote.severity, 'warning');
     assert.match(remote.hint, /local-issue\.commit.*local-issue\.merge/);
+    assert.match(remote.hint, /github-issue\.publish.*github\.repository.*owner\/project/);
     assert.equal(remote.commands, undefined);
     initializeDataFixture(repository);
     assert.equal(diagnose().status, 'local_ready');

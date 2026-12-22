@@ -29,7 +29,7 @@
 
 `gidd 001.issue.helper` 按当前任务流模板提供编写或核对提示。`recent` 从其他同模板任务中列出最近 3 份可参考的 `issue.md`，包含任务编号、来源、标题和路径。`source` 为 `local` 或 `active` 时按文件修改时间排序，为 `archive` 时按归档时间排序。三种来源合并排序。跳过初始模板、缺失或格式无效的文件以及设置了 `ref exclude` 的任务。用 `gidd 001.issue.helper local-issue.merge` 可改查其他模板的参考文件，编写提示仍按当前任务流生成。
 
-`gidd 001.issue.check` 离线检查 `issue_path` 指向的本地文件。`format` 报告标题、基本格式和是否仍为初始模板。有同步基准时，`issue_sync.local_changed` 表示有效的本地内容是否已变更。格式有效仍需在 `issue_confirm` 步骤核对需求和验收条件。
+`gidd 001.issue.check` 离线检查 `issue_path` 指向的本地文件。`format` 报告标题、基本格式和是否仍为初始模板。有同步基准时，`issue_sync.local_changed` 表示有效的本地内容是否已变更。格式有效仍需在 `issue_confirm` 步骤核对需求和验收条件。`ask` 时，请用户确认内容。`auto` 时，按已约定的需求核对，遇到未明确的事项再向用户澄清。
 
 仅在开发任务关联 GitHub Issue 后，用 `gidd 001.issue.compare` 比较本地副本与 GitHub Issue。按任务流运行 `gidd 001.issue.compare --sync` 可同步无冲突的远端修改或更新同步基准。若任务流包含 `issue_pull`，同步前须先完成首次拉取。覆盖前保存需要的修改。需求变化后重新核对验收条件。
 
