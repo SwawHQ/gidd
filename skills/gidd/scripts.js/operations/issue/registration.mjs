@@ -3,7 +3,7 @@ import { checkIssueCopy, requireIssueBody, requirePulledIssue } from './sync.mjs
 import { usesIssuePull } from '../../shared/flow/steps.mjs';
 import { issueText, verifyIssueBinding } from '../../shared/issue-sync.mjs';
 import { checkCreatedIssueOwner, pendingIssueAccount } from '../../shared/create-pending.mjs';
-import { issueKey } from '../../shared/issue-identity.mjs';
+import { issueKey, issueUrl } from '../../shared/issue-identity.mjs';
 import { readIssue } from '../../shared/issues.mjs';
 import { verifyRemoteBinding } from '../../shared/remote-binding.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
@@ -14,7 +14,7 @@ import { checkWorkspaceBranches, completeTaskRegistration } from '../../shared/t
 async function readWorkspaceIssue(connection, number, document) {
   const issue = await readIssue(connection, number, { document });
   if (issue.state !== 'open') throw new Error('issue_closed');
-  if (document) requireIssueBody(issue, connection.target.repository + '/issues/' + number);
+  if (document) requireIssueBody(issue, issueUrl(connection.target.repository, number));
   return issue;
 }
 
@@ -60,7 +60,7 @@ export async function workspaceIssueConnection({ repository, storage, execute, s
   if (task.delivery.mode === 'github-issue.pr-create') await connection.verifyContribution();
   const missingCopy = !existsSync(issuePath(storage, task));
   const issue = await readWorkspaceIssue(connection, task.issue, pull || missingCopy);
-  if (pull) requirePulledIssue(taskDirectory(storage, task), issue, connection.target.repository + '/issues/' + task.issue);
+  if (pull) requirePulledIssue(taskDirectory(storage, task), issue, issueKey(task));
   else if (missingCopy) saveIssue(storage, task, issueText(issue));
   return connection;
 }

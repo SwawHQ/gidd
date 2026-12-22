@@ -6,6 +6,7 @@ import { validTaskId, taskState, checkTaskArchive } from './task-directory.mjs';
 import { readTaskFlow, inspectFlowRepository } from './task-flow.mjs';
 import { registeredTask } from './task-records.mjs';
 import { verifyIssueBinding } from './issue-sync.mjs';
+import { issueUrl } from './issue-identity.mjs';
 import { assertNoIssueBinding, checkPublicationBinding, creationForTask, pendingIssueAccount } from './create-pending.mjs';
 import { apiRepository, remoteTarget, verifyRemoteBinding } from './remote-binding.mjs';
 
@@ -37,7 +38,7 @@ export async function taskGitHubTarget(task, git) {
   const remote = record ? await verifyRemoteBinding(git, flow.target.repository, record)
     : await inspectFlowRepository(flow, git, mode);
   const issue = flow.github?.issue?.number ?? record?.issue;
-  verifyIssueBinding(task.state.issue_sync, issue, apiRepository(remote) + '/issues/' + issue);
+  verifyIssueBinding(task.state.issue_sync, issue, issueUrl(apiRepository(remote), issue));
   const recorded = record ? record.github_account
     : pendingIssueAccount(directory, { issue, remote, sha256 });
   return { remote, target: { ...remoteTarget(remote, flow.github?.account), recorded } };

@@ -1,7 +1,7 @@
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPendingPath, newCreatePending, readCreatePending, sameCreationRequest, saveCreatePending } from '../../shared/create-pending.mjs';
-import { sameIssue } from '../../shared/issue-identity.mjs';
+import { issueKey, sameIssue } from '../../shared/issue-identity.mjs';
 import { issueText, normalizeIssueText, recordIssueCopy } from '../../shared/issue-sync.mjs';
 import { createIssue } from '../../shared/issues.mjs';
 import { samePath } from '../../shared/managed-storage.mjs';
@@ -17,7 +17,7 @@ export function verifyPublication(pending, remote) {
       normalizeIssueText(remote.body) !== normalizeIssueText(document.body) ||
       (unknown && (typeof remote.author !== 'string' || remote.author.toLowerCase() !== task.github_account.toLowerCase())))
     throw Object.assign(new Error('issue_publication_mismatch'), {
-      details: { issue: remote.number, url: task.delivery.remote.push.repository + '/issues/' + remote.number },
+      details: { issue: remote.number, url: issueKey({ delivery: task.delivery, issue: remote.number }) },
     });
 }
 

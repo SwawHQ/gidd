@@ -45,8 +45,14 @@ export async function remoteSelection(git, path, branch, options = {}) {
   return { config, remotes, branch, dedicated, fetchName, pushName };
 }
 
-// Also used by offline .steps before a task has a recorded binding.
-export function contributionRepository(options, githubRepository) {
+// Offline commands can only use destinations explicitly named in the flow.
+export function configuredIssueRepository(flow) {
+  return flow.github?.repository
+    ? contributionRepository(flow.git, flow.github.repository)
+    : remoteAddress(flow.git?.push_url)?.identity;
+}
+
+function contributionRepository(options, githubRepository) {
   const upstream = remoteAddress(options.fetch_url), push = remoteAddress(options.push_url);
   if (!upstream || !push || typeof githubRepository !== 'string' ||
       upstream.repository !== githubRepository.toLowerCase() || upstream.hostname !== push.hostname)
@@ -130,7 +136,7 @@ export function remoteTarget(binding, account) {
     repository, address: endpoint.url, remote: endpoint.name, account };
 }
 
-export function checkCredentialHost(binding, provider) {
+function checkCredentialHost(binding, provider) {
   if (provider !== 'gh') return;
   const fetch = remoteAddress(binding.fetch.url);
   if (fetch.protocol === 'https' && fetch.hostname !== new URL(binding.push.repository).hostname)
@@ -143,14 +149,19 @@ export function sameRemoteBinding(left, right) {
       .every(field => left[direction][field] === right[direction][field]));
 }
 
-export async function verifyRemoteBinding(git, path, record) {
-  const constraints = record.flow?.git;
-  const actual = await resolveRemoteBinding(git, path, record.target_branch, constraints, record.flow?.github?.repository);
-  if (!sameRemoteBinding(actual, record.delivery.remote)) throw Object.assign(new Error('delivery_remote_changed'), {
-    details: { expected: record.delivery.remote, actual: remoteIdentity(actual) },
+// Registration and retries must use the same rules to select the API and Git destinations.
+export async function resolveTaskRemote(git, path, branch, flow, expected) {
+  const actual = await resolveRemoteBinding(git, path, branch, flow?.git, flow?.github?.repository);
+  if (expected !== undefined && !sameRemoteBinding(actual, expected)) throw Object.assign(new Error('delivery_remote_changed'), {
+    details: { expected, actual: remoteIdentity(actual) },
   });
-  checkCredentialHost(actual, constraints?.credential_provider);
+  checkCredentialHost(actual, flow?.git?.credential_provider);
+  return actual;
+}
+
+export async function verifyRemoteBinding(git, path, record) {
+  if (!record.delivery?.remote) throw new Error('delivery_remote_changed');
   // Working-branch defaults do not select delivery destinations. All managed
   // network operations use this verified target-branch resolution explicitly.
-  return actual;
+  return resolveTaskRemote(git, path, record.target_branch, record.flow, record.delivery.remote);
 }

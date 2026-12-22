@@ -8,7 +8,7 @@ import { parse } from '../vendor/toml.mjs';
 import { plainPath } from './storage.mjs';
 import { parseList } from './git-worktrees.mjs';
 import { samePath } from './managed-storage.mjs';
-import { resolveRemoteBinding, checkCredentialHost } from './remote-binding.mjs';
+import { resolveTaskRemote } from './remote-binding.mjs';
 
 let schema;
 
@@ -170,7 +170,5 @@ export async function inspectFlowRepository(flow, git, mode = validateTaskFlow(f
   }
   // Local Issue tasks resolve their optional Git destination in local-push.mjs.
   if (mode.startsWith('local-issue.')) return;
-  const remote = await resolveRemoteBinding(git, repository, branch, options, flow.github?.repository);
-  checkCredentialHost(remote, options.credential_provider);
-  return remote;
+  return resolveTaskRemote(git, repository, branch, flow);
 }

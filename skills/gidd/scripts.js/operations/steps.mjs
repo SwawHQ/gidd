@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { remoteAddress } from '../shared/config.mjs';
+import { configuredIssueRepository } from '../shared/remote-binding.mjs';
+import { issueUrl } from '../shared/issue-identity.mjs';
 import { stepsWithCommands } from '../shared/flow/steps.mjs';
 import { documentHash, issueText } from '../shared/issue-sync.mjs';
 import { issueDocument } from '../shared/local-tasks.mjs';
@@ -175,11 +177,12 @@ function sharedTargetHint(storage, id, branch, english) {
 }
 
 // Show the proposed direction before registration without contacting GitHub.
-function contributionSummary(directory, { github, git, target }, prNumber) {
-  const upstream = remoteAddress(git.fetch_url).identity;
+function contributionSummary(directory, flow, prNumber) {
+  const { github, git, target } = flow;
+  const upstream = configuredIssueRepository(flow);
   const branch = git.work_branch ?? 'gidd-issue-' + github.issue.number;
   return {
-    issue_url: upstream + '/issues/' + github.issue.number,
+    issue_url: issueUrl(upstream, github.issue.number),
     fetch: { repository: upstream, branch: git.fetch_branch ?? target.branch },
     head: { repository: remoteAddress(git.push_url).identity, branch: git.push_branch ?? branch },
     base: { repository: upstream, branch: target.branch },

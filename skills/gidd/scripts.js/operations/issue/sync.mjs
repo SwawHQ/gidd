@@ -11,9 +11,8 @@ import { repositoryConnection } from '../../shared/repository-remote.mjs';
 import { taskDirectory } from '../../shared/task-records.mjs';
 import { checkCreatedIssueOwner, checkPublicationBinding, creationForTask, pendingIssueAccount } from '../../shared/create-pending.mjs';
 import { inspectFlowRepository } from '../../shared/task-flow.mjs';
-import { issueKey } from '../../shared/issue-identity.mjs';
-import { remoteAddress } from '../../shared/config.mjs';
-import { contributionRepository, remoteIdentity } from '../../shared/remote-binding.mjs';
+import { issueKey, issueUrl } from '../../shared/issue-identity.mjs';
+import { configuredIssueRepository, remoteIdentity } from '../../shared/remote-binding.mjs';
 
 const reviewHint = () => resolveLanguage() === 'en'
   ? 'Review the changed requirements and acceptance criteria. Decide whether to update the plan or repeat any checks.'
@@ -38,10 +37,8 @@ export function localIssueState(directory, flow, record) {
   }
   const saved = state.issue_sync;
   const number = flow.github?.issue?.number ?? record?.issue;
-  const repository = flow.github?.repository
-    ? contributionRepository(flow.git, flow.github.repository)
-    : remoteAddress(flow.git?.push_url)?.identity;
-  verifyIssueBinding(saved, number, record ? issueKey(record) : repository && repository + '/issues/' + number);
+  const repository = configuredIssueRepository(flow);
+  verifyIssueBinding(saved, number, record ? issueKey(record) : issueUrl(repository, number));
   if (!number) return {};
   const cached = usesIssuePull(flow) ? hasPulledIssue(saved) : saved?.sha256;
   if (!cached) return { issue_sync: { status: 'unverified', number } };

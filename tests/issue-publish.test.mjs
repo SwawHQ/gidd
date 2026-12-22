@@ -106,7 +106,8 @@ test('publish-only keeps the POST number until the returned open Issue matches t
       };
       const before = writes(s).length;
       await assert.rejects(d.publish(), error => error.message === 'issue_publication_mismatch' &&
-        error.workspace.issue === number && error.workspace.retry === 'gidd ' + d.task + '.issue.push');
+        error.details.url === remote.html_url && error.workspace.issue === number &&
+        error.workspace.retry === 'gidd ' + d.task + '.issue.push');
       s.control.intercept = null;
       assert.equal(journal(s).phase, 'created');
       assert.equal(journal(s).task.issue, number);

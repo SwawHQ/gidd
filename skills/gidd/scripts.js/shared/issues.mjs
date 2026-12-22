@@ -1,3 +1,5 @@
+import { issueUrl } from './issue-identity.mjs';
+
 const fail = reason => { throw new Error(reason); };
 export const issueNumber = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
 export const validCloseReason = value => value === 'completed' || value === 'not_planned';
@@ -7,7 +9,7 @@ function parseIssue(text, target, number) {
   let issue;
   try { issue = JSON.parse(text); } catch { fail('issue_response_invalid'); }
   if (!issue || issue.number !== number || Object.hasOwn(issue, 'pull_request') || !['open', 'closed'].includes(issue.state) ||
-      typeof issue.html_url !== 'string' || issue.html_url.toLowerCase() !== `${target.repository}/issues/${number}`.toLowerCase())
+      typeof issue.html_url !== 'string' || issue.html_url.toLowerCase() !== issueUrl(target.repository, number)?.toLowerCase())
     fail('issue_response_invalid');
   return issue;
 }

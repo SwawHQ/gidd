@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { resolveRemoteBinding, verifyRemoteBinding, remoteIdentity, validRemoteBinding, sameRemoteBinding, remoteTarget } from '../skills/gidd/scripts.js/shared/remote-binding.mjs';
+import { configuredIssueRepository, resolveRemoteBinding, resolveTaskRemote, verifyRemoteBinding, remoteIdentity, validRemoteBinding, sameRemoteBinding, remoteTarget } from '../skills/gidd/scripts.js/shared/remote-binding.mjs';
 import { issueKey } from '../skills/gidd/scripts.js/shared/issue-identity.mjs';
 import { verifyContributionRepositories } from '../skills/gidd/scripts.js/shared/contribution.mjs';
 import { doctor } from '../skills/gidd/scripts.js/commands/doctor/index.mjs';
@@ -132,6 +132,11 @@ test('contributions bind the upstream Issue independently of the push repository
     assert.equal(validRemoteBinding({ ...remote, github: remote.push.repository }), false);
     const record = { target_branch: 'main', issue: 7, flow: { git, github: { repository } }, delivery: { mode, remote } };
     assert.equal(issueKey(record), remote.github + '/issues/7');
+    assert.equal(configuredIssueRepository(record.flow), remote.github);
+    assert.equal(configuredIssueRepository({ git }), remote.push.repository);
+    assert.equal(configuredIssueRepository({ workspace: 'none' }), undefined);
+    assert.deepEqual(await resolveTaskRemote(s.git, s.root, 'main', record.flow), binding);
+    await assert.rejects(verifyRemoteBinding(s.git, s.root, { ...record, delivery: { mode } }), /delivery_remote_changed/);
     assert.deepEqual(await verifyRemoteBinding(s.git, s.root, record), binding);
     const legacy = await resolveRemoteBinding(s.git, s.root, 'main', { ...git, fetch_branch: 'main' });
     assert.equal(remoteTarget(legacy).address, git.push_url);

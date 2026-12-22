@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { saveCreatePending } from '../../shared/create-pending.mjs';
 import { documentHash, readLocalIssue, verifyIssueBinding } from '../../shared/issue-sync.mjs';
 import { readIssue } from '../../shared/issues.mjs';
+import { issueKey } from '../../shared/issue-identity.mjs';
 import { resolveLanguage } from '../../shared/language.mjs';
 import { issueDocument } from '../../shared/local-tasks.mjs';
 import { repositoryConnection } from '../../shared/repository-remote.mjs';
@@ -54,7 +55,7 @@ export async function publishOnly(context, request, state, pending, own) {
   // without contacting GitHub or advancing the original publication baseline.
   const saved = taskState(directory).issue_sync;
   if (!task.registration?.complete || !saved?.sha256) throw new Error('issue_publication_incomplete');
-  verifyIssueBinding(saved, task.issue, task.delivery.remote.push.repository + '/issues/' + task.issue);
+  verifyIssueBinding(saved, task.issue, issueKey(task));
   const local = readLocalIssue(join(directory, 'issue.md'));
   const changed = local === null || documentHash(local) !== saved.sha256;
   return { schema: 'gidd.task-command/v1', status: 'ready', task: localId, issue: task.issue,
